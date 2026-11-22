@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import { DatePickerInput } from "@mantine/dates";
 import { Button, Box, Grid, Col, Group, Pagination, Stack, Text, TextInput, Select, Menu, ActionIcon, MantineTheme, RingProgress, Divider } from "@mantine/core";
 import { MemberCard } from "../Card/MemberCard";
+import { AGE_CLASS_FILTER_OPTIONS, playerAgeClass } from "../../lib/helpers/ageClass";
 import { searchSortedData, sortedData } from "../../lib/helpers/sort";
 
 interface MemberSectionProps {
@@ -95,7 +96,7 @@ export const MemberSection = (props: MemberSectionProps) => {
             }
 
             if (classFilter) {
-                result = result.filter((item: any) => item?.class === classFilter);
+                result = result.filter((item: any) => playerAgeClass(item) === classFilter);
             }
         }
 
@@ -191,12 +192,7 @@ export const MemberSection = (props: MemberSectionProps) => {
                                         clearable
                                         value={classFilter}
                                         onChange={setClassFilter}
-                                        data={[
-                                            { label: "الفريق الاول", value: "firstDegree" },
-                                            { label: "تحت 23 سنة", value: "secondDegree" },
-                                            { label: "تحت 18 سنة", value: "young" },
-                                            { label: "تحت 16 سنة", value: "rookies" }
-                                        ]}
+                                        data={AGE_CLASS_FILTER_OPTIONS}
                                     />
                                 </Box>
                             )}

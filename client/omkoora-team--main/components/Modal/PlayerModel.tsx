@@ -1,3 +1,5 @@
+import { ageClassLabel, playerAgeClass } from "../../lib/helpers/ageClass";
+import { AgeClassBadge } from "../Card/AgeClassBadge";
 import {
     Alert,
     Box,
@@ -136,15 +138,7 @@ import {
             <Col span={6}>
               <Text>
                 <strong>الفئة العمرية:</strong>{" "}
-                {item?.class === "firstDegree" ? (
-                  <Badge color="lime">الفريق الاول</Badge>
-                ) : item?.class === "young" ? (
-                  <Badge color="grape">تحت 18 سنة</Badge>
-                ) : item?.class === "rookies" ? (
-                  <Badge color="indigo">تحت 16 سنة</Badge>
-                ) : (
-                  "غير متوفر"
-                )}
+                {ageClassLabel(playerAgeClass(item)) ? <AgeClassBadge player={item} /> : "غير متوفر"}
               </Text>
             </Col>
   

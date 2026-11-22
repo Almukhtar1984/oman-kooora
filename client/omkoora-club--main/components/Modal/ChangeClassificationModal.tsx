@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Modal, Select, Button, Group, Stack, Text, Badge, Divider, Box } from '@mantine/core';
+import { Modal, Select, Button, Group, Stack, Text, Badge, Divider, Box, TextInput } from '@mantine/core';
 import { useChangeMemberClassification } from '../../graphql/hooks/members';
 import { Notyf } from 'notyf';
 import { AllPlayers, AllMembers, AllTechnicals } from '../../graphql/queries';
@@ -7,6 +7,7 @@ import {
     BOARD_POSITIONS, ClassificationDetails, PLAYER_CENTERS, PLAYER_CLASSES, TECHNICAL_CLASSIFICATIONS,
     detailsFor, detailsMissing,
 } from '../../lib/helpers/classificationDetails';
+import { ageClassFromBirth, ageClassLabel } from '../../lib/helpers/ageClass';
 
 interface ChangeClassificationModalProps {
     opened: boolean;
@@ -22,7 +23,9 @@ export const ChangeClassificationModal = ({ opened, onClose, data, fromType, onS
     // ما بعد النوع: المركز والفئة العمرية، أو الصفة، أو المنصب.
     const [details, setDetails] = useState<ClassificationDetails>({});
     const [changeClassification, { loading }] = useChangeMemberClassification();
-    const missing = detailsMissing(toType, details);
+    // الفئة العمرية من تاريخ الميلاد (العميل، 2026-11-22) — تُختار يدوياً فقط إن لم يُعرف.
+    const birthClass = ageClassFromBirth((data?.person || data)?.date_birth);
+    const missing = detailsMissing(toType, details, birthClass);
 
     const chooseType = (value: string | null) => {
         setToType(value);
@@ -52,7 +55,7 @@ export const ChangeClassificationModal = ({ opened, onClose, data, fromType, onS
                     id: data.id,
                     fromType,
                     toType,
-                    ...detailsFor(toType, details),
+                    ...detailsFor(toType, details, birthClass),
                 },
                 refetchQueries: [
                     { query: AllPlayers, variables: { idClub } },
@@ -119,15 +122,25 @@ export const ChangeClassificationModal = ({ opened, onClose, data, fromType, onS
 
                 {toType === 'player' ? (
                     <>
-                        <Select
-                            label="الفئة العمرية"
-                            placeholder="اختر الفئة العمرية"
-                            withAsterisk
-                            withinPortal
-                            data={PLAYER_CLASSES}
-                            value={details.class ?? null}
-                            onChange={setDetail('class')}
-                        />
+                        {birthClass ? (
+                            <TextInput
+                                label="الفئة العمرية"
+                                value={ageClassLabel(birthClass)}
+                                description="تُحسب من تاريخ الميلاد، وتنتقل وحدها كل عام"
+                                readOnly
+                            />
+                        ) : (
+                            <Select
+                                label="الفئة العمرية"
+                                placeholder="اختر الفئة العمرية"
+                                description="لا تاريخ ميلاد معروف — اختر الفئة"
+                                withAsterisk
+                                withinPortal
+                                data={PLAYER_CLASSES}
+                                value={details.class ?? null}
+                                onChange={setDetail('class')}
+                            />
+                        )}
                         <Select
                             label="مركز اللاعب"
                             placeholder="اختر المركز الذي يلعب فيه"

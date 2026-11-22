@@ -8,3 +8,4 @@ export * from "./useAddAdminMember";
 export * from "./useUpdateAdminMember";
 export * from "./useAllMembersHasAccount";
 export * from "./useChangeMemberClassification";
+export * from "./useSetMemberRole";

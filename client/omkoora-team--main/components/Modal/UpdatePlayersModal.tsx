@@ -23,6 +23,7 @@ import { Dropzone, IMAGE_MIME_TYPE } from "@mantine/dropzone";
 import { Notyf } from "notyf";
 import { parseDate } from "../../lib/helpers/date";
 import { fileRejected } from "../../lib/fileNotices";
+import { AgeClassField, ageClassToSend } from "../Input/AgeClassField";
 
 type Props = {
     id: string;
@@ -106,7 +107,7 @@ export const UpdatePlayersModal = ({ id, opened, ...props }: Props) => {
                 id,
                 idPerson: idPerson,
                 content: {
-                    class: classes,
+                    class: ageClassToSend(person?.date_birth, classes),
                     activity,
                     player_center,
                     job,
@@ -245,21 +246,10 @@ export const UpdatePlayersModal = ({ id, opened, ...props }: Props) => {
 
 
                         <Col span={6}>
-                            <Select
-                                label="الفئة العمرية"
-                                placeholder="اختر الفئة العمرية"
-                                withAsterisk
-                                rightSection={<ChevronDown size={14} />}
-                                rightSectionWidth={30}
-                                styles={{ rightSection: { pointerEvents: 'none' } }}
-
-                                data={[
-                                    { label: "الفريق الاول", value: "firstDegree" },
-                                    { label: "تحت 23 سنة", value: "secondDegree" },
-                                    { label: "تحت 18 سنة", value: "young" },
-                                    { label: "تحت 16 سنة", value: "rookies" }
-                                ]}
-                                {...form.getInputProps("classes")}
+                            <AgeClassField
+                                birth={form.values.person?.date_birth}
+                                value={form.values.classes}
+                                onChange={(v) => form.setFieldValue("classes", v || "")}
                             />
                         </Col>
 

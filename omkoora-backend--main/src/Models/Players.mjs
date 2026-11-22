@@ -46,7 +46,9 @@ export default (db, types) => {
         },
         class: {
             type: types.ENUM,
-            values: ["young", "rookies", "secondDegree", "firstDegree"],
+            // الفئات الست تُحسب من تاريخ الميلاد (Helpers/ageClass.mjs)؛ والثلاث القديمة
+            // تبقى لمن لا تاريخ ميلاد له.
+            values: ["buds", "cubs", "juniors", "youth", "olympic", "firstDegree", "young", "rookies", "secondDegree"],
             defaultValue: "firstDegree"
         },
         type: {

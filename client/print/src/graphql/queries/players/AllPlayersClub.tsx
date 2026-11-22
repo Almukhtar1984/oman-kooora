@@ -1,8 +1,8 @@
 import {gql} from "@apollo/client";
 
 export const AllPlayersClubByClass = gql`
-    query AllPlayersClubByClass($idClub: ID) {
-        allPlayersClubByClass(idClub: $idClub) {
+    query AllPlayersClubByClass($idClub: ID, $className: String) {
+        allPlayersClubByClass(idClub: $idClub, className: $className) {
             id
             activity
             player_center

@@ -29,6 +29,8 @@ import { EventCarouselModal } from "../components/TeamDetails/EventCarouselModal
 import { MemberSection } from "../components/TeamDetails/MemberSection";
 import { RegisterMemberModal } from "../components/Modal/RegisterMemberModal";
 import { disabledModulesOf, isModuleOn } from "../lib/helpers/clubModules";
+import { SetRoleModal } from "../components/Modal/SetRoleModal";
+import { roleNeedsSetting } from "../lib/helpers/classificationDetails";
 import { RequestReleaseModal } from "../components/Modal/RequestReleaseModal";
 import { FeeNoticeCard } from "../components/TeamDetails/FeeNoticeCard";
 import { CertificateCard } from "../components/TeamDetails/CertificateCard";
@@ -59,6 +61,21 @@ const AddThroughMembership = ({ onRegister }: { onRegister: () => void }) => (
         </Text>
     </Group>
 );
+
+// «يطلب من الفريق تحديد منصب» (العميل، 2026-11-22): من صُنّف قبل أن تُطلب
+// التفاصيل بقي «عضو» أو «جهاز فني» عامّة.
+const RoleReminder = ({ list, type }: { list: any[]; type: "technical" | "member" }) => {
+    const count = list.filter((item) => roleNeedsSetting(item?.classification)).length;
+    if (!count) return null;
+    const what = type === "member" ? "منصبه في مجلس الإدارة" : "صفته في الجهاز الفني";
+    return (
+        <Group position="right" mb="md" spacing={6}>
+            <Text size="sm" color="orange" weight={600}>
+                {count === 1 ? "عضوٌ واحد" : `${count} أعضاء`} بلا {type === "member" ? "منصب" : "صفة"} محددة — حدّد {what} من «⋮» على بطاقته («{type === "member" ? "تحديد المنصب" : "تحديد الصفة"}»).
+            </Text>
+        </Group>
+    );
+};
 
 export default function Home() {
     const theme = useMantineTheme();
@@ -94,6 +111,7 @@ export default function Home() {
     const canRegisterMember = isModuleOn(disabledModulesOf(userData), "members");
     // والمدفوعات من قسم «الفرق»: قسمٌ مُطفأ لا يُطالَب فيه أحد.
     const seesPayments = isModuleOn(disabledModulesOf(userData), "teams");
+    const [roleFor, setRoleFor] = useState<{ data: any; type: "technical" | "member" } | null>(null);
     // طلب استقالة لاعب (اجتماع 2026-11-16).
     const [releasePlayer, setReleasePlayer] = useState<any>(null);
     const [editData, setEditData] = useState<any>(null);
@@ -523,8 +541,10 @@ export default function Home() {
                             <Tabs.Panel value="technicals">
                                 <Box py="lg">
                                     {canRegisterMember && <AddThroughMembership onRegister={() => setOpenRegisterMember(true)} />}
+                                    <RoleReminder type="technical" list={techData?.allTechnicalApparatus || []} />
                                     <MemberSection
                                         type="technical"
+                                        onSetRole={(item) => setRoleFor({ data: item, type: "technical" })}
                                         list={techData?.allTechnicalApparatus || []}
                                         hasPermission={makeHasPermission("technicals")}
                                         onEdit={(item) => handleEdit(item, 'technical')}
@@ -540,8 +560,10 @@ export default function Home() {
                             <Tabs.Panel value="board">
                                 <Box py="lg">
                                     {canRegisterMember && <AddThroughMembership onRegister={() => setOpenRegisterMember(true)} />}
+                                    <RoleReminder type="member" list={membersData?.allMembers || []} />
                                     <MemberSection
                                         type="member"
+                                        onSetRole={(item) => setRoleFor({ data: item, type: "member" })}
                                         list={membersData?.allMembers || []}
                                         hasPermission={makeHasPermission("members")}
                                         onEdit={(item) => handleEdit(item, 'member')}
@@ -644,6 +666,13 @@ export default function Home() {
                 opened={openRegisterMember}
                 onClose={() => setOpenRegisterMember(false)}
                 onRegistered={() => { setActiveTab("members"); setMemberTab("assembly"); }}
+            />
+
+            <SetRoleModal
+                opened={Boolean(roleFor)}
+                onClose={() => setRoleFor(null)}
+                data={roleFor?.data}
+                type={roleFor?.type || "member"}
             />
 
             <ChangeClassificationModal

@@ -1,3 +1,4 @@
+import { AGE_CLASS_FILTER_OPTIONS, playerAgeClass } from "../lib/helpers/ageClass";
 import { useTheme } from "@emotion/react";
 import {ActionIcon, Alert, Box, Button, Container, Group, MantineTheme, Menu, Select, Stack, TextInput, Title, Pagination, Grid, Col, Text} from "@mantine/core";
 import {Filter, Lock, Printer, Search,} from "tabler-icons-react";
@@ -174,7 +175,7 @@ export default function Players() {
         }
 
         if (classFilter) {
-            filtered = filtered.filter((item: any) => item?.class === classFilter);
+            filtered = filtered.filter((item: any) => playerAgeClass(item) === classFilter);
         }
 
         filtered = focusOn(filtered, focus.ids);
@@ -343,12 +344,7 @@ export default function Players() {
                                             clearable
                                             value={classFilter}
                                             onChange={setClassFilter}
-                                            data={[
-                                                { label: 'الفريق الاول', value: 'firstDegree' },
-                                                { label: 'تحت 23 سنة', value: 'secondDegree' },
-                                                { label: 'تحت 18 سنة', value: 'young' },
-                                                { label: 'تحت 16 سنة', value: 'rookies' },
-                                            ]}
+                                            data={AGE_CLASS_FILTER_OPTIONS}
                                         />
                                     </Stack>
                                 </Menu.Dropdown>

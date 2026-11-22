@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { AGE_CLASS_FILTER_OPTIONS, playerAgeClass } from "../../lib/helpers/ageClass";
+import { AgeClassBadge } from "../Card/AgeClassBadge";
 
 import { useTheme } from '@table-library/react-table-library/theme';
 import {DEFAULT_OPTIONS, getTheme,} from '@table-library/react-table-library/mantine';
@@ -125,7 +127,7 @@ export const PlayersTable = ({ loading, list, search, setOpenEditModal, setOpenV
         
         if (dateCheck.length > 0) {
             // Filter members based on whether item.class exists in dateCheck
-            const filterAllMembers = list.filter((item: any) => dateCheck.includes(item?.class));
+            const filterAllMembers = list.filter((item: any) => dateCheck.includes(playerAgeClass(item) ?? ""));
     
             setAllMembers({ nodes: filterAllMembers });
         } else {
@@ -225,18 +227,11 @@ export const PlayersTable = ({ loading, list, search, setOpenEditModal, setOpenV
 
                                             <Menu.Dropdown>
                                                 <Checkbox.Group value={dateCheck} onChange={setDateCheck} defaultValue={[]}>
-                                                    <Menu.Item component={"div"}>
-                                                        <Checkbox value={"firstDegree"} label={"الفريق الاول"} />
-                                                    </Menu.Item>
-                                                    <Menu.Item component={"div"}>
-                                                        <Checkbox value={"secondDegree"} label={"تحت 23 سنة"} />
-                                                    </Menu.Item>
-                                                    <Menu.Item component={"div"}>
-                                                        <Checkbox value={"young"} label={"تحت 18 سنة"} />
-                                                    </Menu.Item>
-                                                    <Menu.Item component={"div"}>
-                                                        <Checkbox value={"rookies"} label={"تحت 16 سنة"} />
-                                                    </Menu.Item>
+                                                    {AGE_CLASS_FILTER_OPTIONS.map((o) => (
+                                                        <Menu.Item component={"div"} key={o.value}>
+                                                            <Checkbox value={o.value} label={o.label} />
+                                                        </Menu.Item>
+                                                    ))}
                                                 </Checkbox.Group>
                                             </Menu.Dropdown>
                                         </Menu>
@@ -325,16 +320,7 @@ export const PlayersTable = ({ loading, list, search, setOpenEditModal, setOpenV
                                     <Cell>{item?.person?.card_number}</Cell>
                                     <Cell>{item?.person?.date_birth} ({dayjs(item?.person?.date_birth).locale("ar").fromNow(true)})</Cell>
                                     <Cell>
-                                        {item?.class == "firstDegree"
-                                            ? <Badge color="lime">الفريق الاول</Badge>
-                                            : item?.class == "secondDegree"
-                                                ? <Badge color="orange">تحت 23 سنة</Badge>
-                                                : item?.class == "young"
-                                                    ? <Badge color="grape">تحت 18 سنة</Badge>
-                                                    :  item?.class == "rookies"
-                                                        ? <Badge color="indigo">تحت 16 سنة</Badge>
-                                                        : null
-                                        }
+                                        <AgeClassBadge player={item} />
                                     </Cell>
                                     <Cell>{item?.activity}</Cell>
                                     <Cell>{item?.player_center}</Cell>

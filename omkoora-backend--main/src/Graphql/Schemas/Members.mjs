@@ -39,6 +39,10 @@ export const typeDefs = gql`
             membership_date: String,
             membership_date_end: String
         ): Member @auth(requires: user)
+
+        # المنصب (مجلس الإدارة) أو الصفة (الجهاز الفني) لمن صُنّف قبل أن تُطلب
+        # التفاصيل. الفريق يحدّده ما دام غير محدد، والنادي متى شاء.
+        setMemberRole(id: ID!, type: String!, classification: String!): statusUpdate @auth(requires: user)
     }
 
     type Member {

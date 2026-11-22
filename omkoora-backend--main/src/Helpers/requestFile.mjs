@@ -8,13 +8,9 @@
 // هذه الدوال قرارات محضة: الـresolver يجلب السجلات، والملف يُبنى هنا.
 
 import { ageFromBirthDate } from "./birthDate.mjs";
+import { AGE_CLASS_LABELS, ageClassForAge } from "./ageClass.mjs";
 
-const CLASS_LABEL = {
-    firstDegree: "الفريق الأول",
-    secondDegree: "تحت 23 سنة",
-    young: "تحت 18 سنة",
-    rookies: "تحت 16 سنة",
-};
+const CLASS_LABEL = AGE_CLASS_LABELS;
 const GENDER_LABEL = { male: "ذكر", female: "أنثى" };
 const TRANSITION_LABEL = { transition: "انتقال", loan: "إعارة", returning: "عودة من الإعارة" };
 const TEAM_CATEGORY = ["الدرجة الأولى", "الدرجة الثانية", "الدرجة الثالثة"];
@@ -144,7 +140,8 @@ export const playerFile = (player, { extras = [], today = new Date() } = {}) => 
             ["تاريخ الميلاد", birthText(person.date_birth, today), true],
             ["رقم الهاتف", person.phone, false],
             ["الفريق", player?.team?.name, false],
-            ["الدرجة", CLASS_LABEL[player?.class] || null, false],
+            // الفئة من العمر نفسه (العميل، 2026-11-22)، والمخزّنة لمن لا يُفهم تاريخ ميلاده.
+            ["الفئة العمرية", CLASS_LABEL[ageClassForAge(age) || player?.class] || null, false],
             ["مركز اللاعب", player?.player_center, false],
             ["النشاط", player?.activity, false],
             ["الوظيفة", player?.job, false],

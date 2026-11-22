@@ -1,6 +1,7 @@
 import React from 'react';
 import dayjs from 'dayjs';
 import 'dayjs/locale/ar';
+import { ageClassLabel, playerAgeClass } from '../../lib/helpers/ageClass';
 
 import { Box, Flex, Text, Badge, Menu, ActionIcon, Group, Tooltip, Avatar, Stack, Divider, Grid, Col } from '@mantine/core';
 import { DotsVertical, EditCircle, Trash, Id, Paperclip, Upload, ChartDots, XboxX, History, Eye, Check, X, ArrowsLeftRight, Printer, LockOpen } from 'tabler-icons-react';
@@ -160,7 +161,7 @@ export function PlayerCard1({
             }}>
               <Group spacing={4}>
                 {renderStatusBadge()}
-                {data?.class && (
+                {ageClassLabel(playerAgeClass(data)) && (
                   <Badge 
                     sx={{ 
                       backgroundColor: '#f4fce3', 
@@ -172,10 +173,7 @@ export function PlayerCard1({
                       height: 20
                     }}
                   >
-                    {data.class === 'firstDegree' ? 'الفريق الاول' : 
-                     data.class === 'secondDegree' ? 'تحت 23 سنة' :
-                     data.class === 'young' ? 'تحت 18 سنة' : 
-                     data.class === 'rookies' ? 'تحت 16 سنة' : data.class}
+                    {ageClassLabel(playerAgeClass(data))}
                   </Badge>
                 )}
               </Group>
@@ -371,13 +369,7 @@ export function PlayerStats1({ data }: PlayerCardProps) {
     { label: 'مركز اللاعب', value: data?.player_center || '-' },
     { label: 'النشاط', value: data?.activity || '-' },
     { label: 'الوظيفة', value: data?.job || '-' },
-    { 
-      label: 'الدرجة', 
-      value: data?.class === 'firstDegree' ? 'الفريق الاول' : 
-             data?.class === 'secondDegree' ? 'تحت 23 سنة' :
-             data?.class === 'young' ? 'تحت 18 سنة' : 
-             data?.class === 'rookies' ? 'تحت 16 سنة' : (data?.class || '-') 
-    },
+    { label: 'الفئة العمرية', value: ageClassLabel(playerAgeClass(data)) || '-' },
     { label: 'ملاحظات', value: data?.note || '-' },
     { label: 'موافقة ولي الأمر', value: data?.parentApproval ? 'عرض المرفق' : '-' },
     { label: 'البطاقة المدنية (أمام)', value: data?.nationalID ? 'عرض المرفق' : '-' },

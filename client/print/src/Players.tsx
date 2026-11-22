@@ -4,6 +4,7 @@ import ListPlayers from "./components/PDF/ListPlayers";
 import {useAllPlayersClub, useAllPlayersTeam, useAllPlayersClubByClass, useAllPlayersTeamByClass} from "./graphql";
 import {useParams} from "react-router-dom";
 import dayjs from 'dayjs';
+import {AGE_CLASS_VALUES} from "./lib/roleLabel";
 
 // Exported for tests: computes a player's whole-year age from their date_birth.
 // Returns null when the date is missing or unparseable so callers can decide
@@ -45,7 +46,7 @@ export default function Players() {
 
     useEffect(() => {
         if (id && id !== "") {
-            if (className && ["young", "rookies", "secondDegree", "firstDegree"].includes(className)) {
+            if (className && AGE_CLASS_VALUES.includes(className)) {
                 if (type && type === "team") {
                     getAllPlayersTeamByClass({
                         variables: {idTeam: id, className},

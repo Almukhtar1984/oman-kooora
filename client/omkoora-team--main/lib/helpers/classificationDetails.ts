@@ -2,6 +2,7 @@
 // الفني ← صفته، ومجلس الإدارة ← منصبه. الملف نفسه في تطبيقي النادي والفريق،
 // والخادم يتحقق من الشيء نفسه (src/Helpers/classificationDetails.mjs).
 import { TECHNICAL_CLASSIFICATIONS } from "../../constants/technicalClassifications";
+import { AGE_CLASS_OPTIONS } from "./ageClass";
 
 export type ClassificationType = "player" | "technical" | "member";
 
@@ -11,13 +12,8 @@ export type ClassificationDetails = {
     classification?: string | null;
 };
 
-/** الفئات العمرية — قيم عمود players.class كما في «إضافة لاعب». */
-export const PLAYER_CLASSES = [
-    { value: "firstDegree", label: "الفريق الأول" },
-    { value: "secondDegree", label: "تحت 23 سنة" },
-    { value: "young", label: "تحت 18 سنة" },
-    { value: "rookies", label: "تحت 16 سنة" },
-];
+/** الفئات العمرية لمن لا يُعرف تاريخ ميلاده — وإلا فهي تُحسب منه (lib/helpers/ageClass.ts). */
+export const PLAYER_CLASSES = AGE_CLASS_OPTIONS;
 
 export const PLAYER_CENTERS = ["حارس", "دفاع", "وسط", "مهاجم"];
 
@@ -28,10 +24,10 @@ export { TECHNICAL_CLASSIFICATIONS };
 const filled = (value?: string | null) => Boolean(String(value ?? "").trim());
 
 /** ما ينقص لإتمام التصنيف — فارغةٌ إن اكتمل. */
-export const detailsMissing = (toType: string | null, details: ClassificationDetails): string[] => {
+export const detailsMissing = (toType: string | null, details: ClassificationDetails, birthClass?: string | null): string[] => {
     if (toType === "player") {
         return [
-            ...(PLAYER_CLASSES.some((c) => c.value === details.class) ? [] : ["الفئة العمرية"]),
+            ...(birthClass || PLAYER_CLASSES.some((c) => c.value === details.class) ? [] : ["الفئة العمرية"]),
             ...(filled(details.player_center) ? [] : ["مركز اللاعب"]),
         ];
     }
@@ -41,8 +37,8 @@ export const detailsMissing = (toType: string | null, details: ClassificationDet
 };
 
 /** ما يُرسل مع التصنيف: تفاصيل النوع المختار وحده. */
-export const detailsFor = (toType: string | null, details: ClassificationDetails) => {
-    if (toType === "player") return { class: details.class, player_center: details.player_center };
+export const detailsFor = (toType: string | null, details: ClassificationDetails, birthClass?: string | null) => {
+    if (toType === "player") return { class: birthClass || details.class, player_center: details.player_center };
     if (toType === "technical" || toType === "member") return { classification: details.classification };
     return {};
 };
@@ -59,3 +55,11 @@ export const roleLabel = (value?: string | null) => {
     const raw = String(value ?? "").trim();
     return ROLE_LABELS[raw.toLowerCase()] || raw;
 };
+
+// صفةٌ كتبها التصنيف القديم بلا اختيار ("member" / "technical") أو فارغة: يُطلب
+// من الفريق تحديد المنصب أو الصفة (العميل، 2026-11-22). "manager" صفةٌ حقيقية.
+const GENERIC_ROLES = ["", "member", "technical"];
+
+/** هل ينتظر هذا العضو أن يُحدَّد منصبه أو صفته؟ */
+export const roleNeedsSetting = (classification?: string | null) =>
+    GENERIC_ROLES.includes(String(classification ?? "").trim().toLowerCase());

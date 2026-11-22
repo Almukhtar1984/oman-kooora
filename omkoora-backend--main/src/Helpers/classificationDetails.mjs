@@ -7,10 +7,14 @@
 // كان التصنيف بلا تفاصيل يكتب "member" و"technical" بالإنجليزية في خانة
 // الصفة، فظهرت «member / 38 سنة» على بطاقة مجلس الإدارة. الآن يُختار كلٌّ منها.
 //
+// والفئة العمرية لا تُختار إن عُرف تاريخ الميلاد: تُحسب منه (العميل، 2026-11-22).
+// تُطلب يدوياً فقط لمن لا يُفهم تاريخ ميلاده، ومن الفئات الست وحدها.
+//
 // قرارات محضة: لا قاعدة ولا IO.
+import { AGE_CLASS_VALUES } from "./ageClass.mjs";
 
-/** الفئات العمرية كما في عمود players.class (ENUM). */
-export const PLAYER_CLASSES = ["firstDegree", "secondDegree", "young", "rookies"];
+/** الفئات العمرية التي تُختار يدوياً (لمن لا تاريخ ميلاد له). */
+export const PLAYER_CLASSES = AGE_CLASS_VALUES;
 
 const MAX_TEXT = 50; // players.player_center و classification كلاهما STRING(50)
 
@@ -21,11 +25,12 @@ const text = (value) => String(value ?? "").trim();
  *
  * @param {string} toType   player | technical | member
  * @param {object} content  { class, player_center, classification }
+ * @param {object} birth    { birthClass } الفئة من تاريخ الميلاد إن عُرف
  */
-export const classificationDetailsProblem = (toType, content = {}) => {
+export const classificationDetailsProblem = (toType, content = {}, { birthClass = null } = {}) => {
     if (toType === "player") {
         const missing = [];
-        if (!PLAYER_CLASSES.includes(text(content.class))) missing.push("الفئة العمرية");
+        if (!birthClass && !PLAYER_CLASSES.includes(text(content.class))) missing.push("الفئة العمرية");
         if (!text(content.player_center)) missing.push("مركز اللاعب");
         if (missing.length) return `اختر ${missing.join(" و")}`;
         if (text(content.player_center).length > MAX_TEXT) return "مركز اللاعب أطول من المسموح";
@@ -41,8 +46,17 @@ export const classificationDetailsProblem = (toType, content = {}) => {
 };
 
 /** القيم المنظّفة التي تُكتب — بعد أن يمرّ classificationDetailsProblem. */
-export const classificationDetails = (toType, content = {}) => {
-    if (toType === "player") return { class: text(content.class), player_center: text(content.player_center) };
+export const classificationDetails = (toType, content = {}, { birthClass = null } = {}) => {
+    if (toType === "player") return { class: birthClass || text(content.class), player_center: text(content.player_center) };
     if (toType === "technical" || toType === "member") return { classification: text(content.classification) };
     return {};
 };
+
+// صفةٌ كتبها التصنيف القديم بلا اختيار ("member" / "technical") أو فارغة: يُطلب
+// من الفريق تحديد المنصب أو الصفة (العميل، 2026-11-22). "manager" صفةٌ حقيقية
+// (مدير الفريق) فلا تُطلب.
+const GENERIC_ROLES = ["", "member", "technical"];
+
+/** هل ينتظر هذا العضو أن يُحدَّد منصبه أو صفته؟ */
+export const roleNeedsSetting = (classification) =>
+    GENERIC_ROLES.includes(text(classification).toLowerCase());

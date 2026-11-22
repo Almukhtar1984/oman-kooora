@@ -40,6 +40,7 @@ import senctions        from"./Sanctions.mjs";
 import actionLogs        from"./ActionLogs.mjs";
 import notification     from"./Notification.mjs";
 import playerExternal from "./PlayerExternal.mjs"
+import { installAgeClassHooks } from "./ageClassHooks.mjs";
 import penalty from './Penalty.mjs'
 import eventModel from './Event.mjs';
 import committeeModel from './Committee.mjs';
@@ -673,6 +674,9 @@ RequestFlow.belongsTo(Team, { foreignKey: { name: 'id_team' }, onDelete: 'CASCAD
 // حذف المسار يحذف خطّه — لا خط بلا طلب.
 RequestFlow.hasMany(RequestFlowEvent, { as: 'events', foreignKey: { name: 'id_flow' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
 RequestFlowEvent.belongsTo(RequestFlow, { as: 'flow', foreignKey: { name: 'id_flow' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
+
+// الفئة العمرية من تاريخ الميلاد، في كل طريقٍ يكتب لاعباً أو تاريخ ميلاده.
+installAgeClassHooks({ Players, Person })
 
 export {
     User, Club, Team, Person, Members, Players, TechnicalApparatus, ClubManagement, Transfer, Request,Penalty,

@@ -11,6 +11,7 @@ import dayjs from "dayjs";
 // الفارغ يُرسَل null، لا «Invalid Date» ولا تاريخ اليوم (lib/helpers/date: dateForSave).
 import { dateForSave } from "../../lib/helpers/date";
 import {Notyf} from "notyf";
+import {AgeClassField, ageClassToSend} from "../Input/AgeClassField";
 
 type Props = {
     id: any;
@@ -62,7 +63,7 @@ export const AddPlayerModal = ({ id, ...props }: Props) => {
                     player_center,
                     job,
                     type,
-                    class: className,
+                    class: ageClassToSend(person?.date_birth, className),
                     nationalID,
                     nationalIDBack,
                     parentApproval,
@@ -185,18 +186,10 @@ export const AddPlayerModal = ({ id, ...props }: Props) => {
                         </Col>
 
                         <Col span={6}>
-                             <Select
-                                label="الفئة العمرية"
-                                placeholder="اختر الفئة العمرية"
-                                withAsterisk
-                                rightSection={<ChevronDown size={14} />}
-                                data={[
-                                    { label: 'الدرجة الاولى', value: 'firstDegree' },
-                                    { label: 'الدرجة الثانية', value: 'secondDegree' },
-                                    { label: 'الشباب', value: 'young' },
-                                    { label: 'الناشئين', value: 'rookies' },
-                                ]}
-                                {...form.getInputProps("class")}
+                            <AgeClassField
+                                birth={form.values.person?.date_birth}
+                                value={form.values.class}
+                                onChange={(v) => form.setFieldValue("class", v || "")}
                             />
                         </Col>
                         <Col span={6}>

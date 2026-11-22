@@ -17,7 +17,10 @@ const ROLE_CODES: Record<string, string> = {
     admin: "إداري",
 };
 
-const NOT_A_ROLE = new Set(["firstDegree", "secondDegree", "young", "rookies"]);
+/** قيم players.class: الفئات الست من تاريخ الميلاد (2026-11-22) والقديمة. */
+export const AGE_CLASS_VALUES = ["buds", "cubs", "juniors", "youth", "olympic", "firstDegree", "secondDegree", "young", "rookies"];
+
+const NOT_A_ROLE = new Set(AGE_CLASS_VALUES);
 
 /** The role to print as "الصفة", or null when there is nothing printable. */
 export const roleLabel = (entity: any): string | null => {

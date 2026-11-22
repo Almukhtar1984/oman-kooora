@@ -17,7 +17,7 @@ export const ConvertTechnicalToPlayerModal = ({ id, ...props }: Props) => {
         initialValues: {
             activity: "",
             player_center: "",
-            class: "firstDegree", // Default class
+            class: "firstDegree", // لمن لا تاريخ ميلاد له — وإلا فالخادم يحسبها منه
         },
         validate: {
             activity: (value) => (value ? null : "يجب اختيار النشاط"),
@@ -106,22 +106,8 @@ export const ConvertTechnicalToPlayerModal = ({ id, ...props }: Props) => {
                     {...form.getInputProps("player_center")}
                 />
 
-                <Select
-                    label="فئة اللاعب"
-                    placeholder="اختر الفئة"
-                    withAsterisk
-                    required
-                    rightSection={<ChevronDown size={14} />}
-                    rightSectionWidth={30}
-                    styles={{ rightSection: { pointerEvents: "none" } }}
-                    data={[
-                        { value: "firstDegree", label: "الفريق الأول" },
-                        { value: "secondDegree", label: "تحت 23 سنة" },
-                        { value: "young", label: "تحت 18 سنة" },
-                        { value: "rookies", label: "تحت 16 سنة" }
-                    ]}
-                    {...form.getInputProps("class")}
-                />
+                {/* الفئة العمرية تُحسب من تاريخ ميلاده المسجّل (العميل، 2026-11-22)؛ والخادم يكتبها. */}
+                <Text size="sm" color="dimmed" mt="sm">الفئة العمرية تُحسب من تاريخ ميلاده المسجّل، وتنتقل وحدها كل عام.</Text>
             </Box>
         </Modal>
     );

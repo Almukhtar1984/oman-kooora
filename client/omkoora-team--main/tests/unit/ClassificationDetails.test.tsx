@@ -43,9 +43,9 @@ import { roleLabel } from "../../lib/helpers/classificationDetails";
 
 const member = { id: "a1", first_name: "سعيد", second_name: "محمد", third_name: "حسان", tribe: "المالكي" };
 
-const renderModal = (onClose = vi.fn()) => render(
+const renderModal = (onClose = vi.fn(), data: any = member) => render(
     <MantineProvider theme={{ dir: "rtl" }}>
-        <ChangeClassificationModal opened onClose={onClose} data={member} fromType="assembly" onSuccess={() => {}} idTeam="team-1" />
+        <ChangeClassificationModal opened onClose={onClose} data={data} fromType="assembly" onSuccess={() => {}} idTeam="team-1" />
     </MantineProvider>
 );
 
@@ -61,16 +61,16 @@ beforeEach(() => {
 });
 
 describe("«اختيار التصنيف» وتفاصيله", () => {
-    it("اللاعب: الفئة العمرية ومركزه — ولا تأكيد قبلهما", async () => {
+    it("اللاعب بلا تاريخ ميلاد: الفئة العمرية تُختار من الست، ومركزه — ولا تأكيد قبلهما", async () => {
         renderModal();
         expect(screen.queryByLabelText("الفئة العمرية")).toBeNull();
 
         choose("التصنيف الجديد", "player");
-        expect(options("الفئة العمرية")).toEqual(["الفريق الأول", "تحت 23 سنة", "تحت 18 سنة", "تحت 16 سنة"]);
+        expect(options("الفئة العمرية")).toEqual(["البراعم", "الأشبال", "الناشئون", "الشباب", "الفريق الأولمبي", "الفريق الأول"]);
         expect(options("مركز اللاعب")).toEqual(["حارس", "دفاع", "وسط", "مهاجم"]);
         expect(confirm()).toBeDisabled();
 
-        choose("الفئة العمرية", "young");
+        choose("الفئة العمرية", "juniors");
         expect(confirm()).toBeDisabled();
         choose("مركز اللاعب", "حارس");
         expect(confirm()).toBeEnabled();
@@ -78,7 +78,23 @@ describe("«اختيار التصنيف» وتفاصيله", () => {
         fireEvent.click(confirm());
         await waitFor(() => expect(h.change).toHaveBeenCalledTimes(1));
         expect(h.change.mock.calls[0][0].variables).toEqual({
-            id: "a1", fromType: "assembly", toType: "player", class: "young", player_center: "حارس",
+            id: "a1", fromType: "assembly", toType: "player", class: "juniors", player_center: "حارس",
+        });
+    });
+
+    it("اللاعب بتاريخ ميلاد: الفئة تُحسب منه ولا تُختار (العميل، 2026-11-22)", async () => {
+        const born = `${new Date().getFullYear() - 15}-01-01`; // 14 أو 15 — ناشئ في الحالين
+        renderModal(vi.fn(), { ...member, date_birth: born });
+        choose("التصنيف الجديد", "player");
+        expect(screen.getByLabelText("الفئة العمرية").tagName).toBe("INPUT");
+        expect(screen.getByDisplayValue("الناشئون")).toBeInTheDocument();
+        expect(confirm()).toBeDisabled();
+
+        choose("مركز اللاعب", "وسط");
+        fireEvent.click(confirm());
+        await waitFor(() => expect(h.change).toHaveBeenCalledTimes(1));
+        expect(h.change.mock.calls[0][0].variables).toEqual({
+            id: "a1", fromType: "assembly", toType: "player", class: "juniors", player_center: "وسط",
         });
     });
 

@@ -12,8 +12,9 @@ import { futureBirthProblem } from "../../Helpers/personDates.mjs";
 import {Assembly, Members, Person, Players, Team, User, TechnicalApparatus, Permission} from '../../Models/index.mjs';
 import { callerClubId, callerTeamId, isForeignTeam } from "../../Helpers/clubScope.mjs";
 import { classifyProblem } from "../../Helpers/memberRegistration.mjs";
-import { classificationDetails, classificationDetailsProblem } from "../../Helpers/classificationDetails.mjs";
+import { classificationDetails, classificationDetailsProblem, roleNeedsSetting } from "../../Helpers/classificationDetails.mjs";
 import { muscatDate } from "../../Helpers/omanTime.mjs";
+import { ageClassFromBirth } from "../../Helpers/ageClass.mjs";
 import {alreadyExistUser, hashPassword} from "../../Helpers/index.mjs";
 import {CreateNotificationTeam} from "../../Helpers/index.mjs"
 import {
@@ -35,6 +36,16 @@ const {Op, col} = sequelize;
  * اعتمد النادي العضوية — ورسومها — فالتصنيف بعدها تنظيمٌ داخلي للفريق يُعتمد
  * مباشرة («النادي ما يهمه لاعب أو جهاز فني»). وسجلّ العضوية يبقى كما هو.
  */
+// فئة الشخص العمرية من تاريخ ميلاده، أيّاً كان سجله الحالي — أو null.
+const birthClassOf = async (fromType, id) => {
+    const model = { technical: TechnicalApparatus, member: Members, player: Players }[fromType];
+    if (!model) return null;
+    const record = await model.findByPk(id, { attributes: ["id_person"] });
+    if (!record?.id_person) return null;
+    const person = await Person.findByPk(record.id_person, { attributes: ["date_birth"], paranoid: false });
+    return ageClassFromBirth(person?.date_birth);
+};
+
 const classifyAssemblyMember = async ({ id, toType, content, context }) => {
     const assembly = await Assembly.findByPk(id);
     if (!assembly) throw new ApolloError("العضو غير موجود", "RECORD_NOT_FOUND");
@@ -64,9 +75,11 @@ const classifyAssemblyMember = async ({ id, toType, content, context }) => {
     });
     if (problem) throw new ApolloError(problem, "CLASSIFY_REFUSED");
     // المركز والفئة العمرية، أو الصفة، أو المنصب — لا تصنيف بلا تفاصيله.
-    const missing = classificationDetailsProblem(toType, content);
+    // والفئة العمرية من تاريخ الميلاد إن عُرف.
+    const birth = { birthClass: ageClassFromBirth(person?.date_birth || assembly.date_birth) };
+    const missing = classificationDetailsProblem(toType, content, birth);
     if (missing) throw new ApolloError(missing, "DETAILS_REQUIRED");
-    const details = classificationDetails(toType, content);
+    const details = classificationDetails(toType, content, birth);
 
     const fit = (value) => String(value || "").trim().slice(0, 20);
     const today = muscatDate();
@@ -535,6 +548,27 @@ export const resolvers = {
             }
         },
 
+        setMemberRole: async (obj, { id, type, classification }, context) => {
+            // الدور والنطاق كسائر الكتابات (Helpers/accessScope.mjs): السوبر أدمن، والنادي في
+            // فرق ناديه، والفريق في فريقه هو.
+            assertRole(context, [SUPER_ADMIN, CLUB, TEAM], "تحديد المنصب من صلاحيات النادي والفريق");
+            const model = { technical: TechnicalApparatus, member: Members }[type];
+            if (!model) throw new ApolloError("نوعٌ غير معروف", "INVALID_TYPE");
+            const record = await model.findByPk(id);
+            if (!record) throw new ApolloError("السجل غير موجود", "RECORD_NOT_FOUND");
+            // بلا قفل الاعتماد: المنصب العامّ («عضو»، «جهاز فني») على سجلٍّ معتمد هو بالضبط ما
+            // يُطلب من الفريق تحديده (العميل، 2026-11-22). وتعديل المحدّد بعده للنادي.
+            await assertRecordScope(context, record, { lock: false });
+            if (callerRole(context) === TEAM && !roleNeedsSetting(record.classification)) {
+                forbid("المنصب محدد — تعديله بعد الاعتماد من صلاحية النادي", "ROLE_ALREADY_SET");
+            }
+
+            const problem = classificationDetailsProblem(type, { classification });
+            if (problem) throw new ApolloError(problem, "DETAILS_REQUIRED");
+            await record.update({ classification: classificationDetails(type, { classification }).classification });
+            return { status: true };
+        },
+
         changeMemberClassification: async (obj, args, context, info) => {
             const { id, fromType, toType, ...content } = args;
             assertRole(context, [SUPER_ADMIN, CLUB, TEAM], "التصنيف من صلاحيات النادي والفريق");
@@ -549,9 +583,11 @@ export const resolvers = {
             if (fromType === toType) {
                 throw new ApolloError("From and to types are identical", "INVALID_TYPE_CHANGE");
             }
-            const missing = classificationDetailsProblem(toType, content);
+            // الفئة العمرية من تاريخ ميلاد الشخص إن عُرف.
+            const birth = { birthClass: toType === "player" ? await birthClassOf(fromType, id) : null };
+            const missing = classificationDetailsProblem(toType, content, birth);
             if (missing) throw new ApolloError(missing, "DETAILS_REQUIRED");
-            const details = classificationDetails(toType, content);
+            const details = classificationDetails(toType, content, birth);
 
             const t = await db.transaction();
             try {

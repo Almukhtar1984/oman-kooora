@@ -11,6 +11,7 @@ import {
 import { createDistinctCounter, identityKey } from "../../Helpers/peopleIdentity.mjs";
 import { countActivities } from "../../Helpers/activities.mjs";
 import { muscatYear } from "../../Helpers/omanTime.mjs";
+import { AGE_CLASS_LABELS, AGE_CLASS_ENTRIES, AGE_CLASS_BY_LABEL, ageCategoryRows } from "../../Helpers/ageClass.mjs";
 
 dotenv.config();
 
@@ -67,12 +68,7 @@ export const resolvers = {
       }
 
       // Arabic labels for the fixed player age categories (Players.class enum).
-      const AGE_LABELS = {
-        firstDegree: "الفريق الأول",
-        secondDegree: "تحت 23 سنة",
-        rookies: "تحت 18 سنة",
-        young: "تحت 16 سنة",
-      };
+      const AGE_LABELS = AGE_CLASS_LABELS;
       const STATUS_LABELS = {
         accepted: "مقبول",
         waiting: "قيد الانتظار",
@@ -197,9 +193,7 @@ export const resolvers = {
             // person once per register.
             total: distinctPeople.count(c.id),
             activities: toChart(_activities),
-            ageCategories: Object.keys(AGE_LABELS)
-              .map((k) => AGE_LABELS[k])
-              .map((label) => ({ name: label, count: _ages[label] || 0 })),
+            ageCategories: ageCategoryRows(_ages),
           }))
           .sort((a, b) => b.total - a.total);
 
@@ -246,9 +240,7 @@ export const resolvers = {
           totalPeople,
           activities: toChart(activitiesAcc),
           // keep age categories in their natural order (not count-sorted)
-          ageCategories: Object.keys(AGE_LABELS).map((k) => ({
-            name: AGE_LABELS[k], count: ageAcc[AGE_LABELS[k]] || 0,
-          })),
+          ageCategories: ageCategoryRows(ageAcc),
           playersByStatus: toChart(statusAcc),
           clubsByGovernorate: toChart(govAcc),
           usersByRole: toChart(roleAcc),
@@ -268,12 +260,7 @@ export const resolvers = {
         return new AuthenticationError("Authentication required");
       }
 
-      const AGE_LABELS = {
-        firstDegree: "الفريق الأول",
-        secondDegree: "تحت 23 سنة",
-        rookies: "تحت 18 سنة",
-        young: "تحت 16 سنة",
-      };
+      const AGE_LABELS = AGE_CLASS_LABELS;
       const STATUS_LABELS = {
         accepted: "مقبول",
         waiting: "قيد الانتظار",
@@ -378,7 +365,7 @@ export const resolvers = {
           transfers,
           totalPeople,
           activities: toChart(activitiesAcc),
-          ageCategories: Object.keys(AGE_LABELS).map((k) => ({ name: AGE_LABELS[k], count: ageAcc[AGE_LABELS[k]] || 0 })),
+          ageCategories: ageCategoryRows(ageAcc),
           playersByStatus: toChart(statusAcc),
         };
       } catch (error) {
@@ -407,12 +394,7 @@ export const resolvers = {
     },
     SearchData: async (parent, args, context, info) => {
       console.log("==== nami");
-      let AgeDict = {
-        "الفريق الاول": "firstDegree",
-        "تحت 23 سنة": "secondDegree",
-        "تحت 18 سنة": "rookies",
-        "تحت 16 سنة": "young",
-      };
+      const AgeDict = AGE_CLASS_BY_LABEL;
       const { filters } = args;
       //console.log("filters:", filters);
 
@@ -635,12 +617,7 @@ export const resolvers = {
         );
 
         // Count the number of players for each age group
-        const AgeDict = {
-          "الفريق الاول": "firstDegree",
-          "تحت 23 سنة": "secondDegree",
-          "تحت 18 سنة": "rookies",
-          "تحت 16 سنة": "young",
-        };
+        const AgeDict = Object.fromEntries(AGE_CLASS_ENTRIES);
 
         const playerCountsByAge = await Promise.all(
           Object.entries(AgeDict).map(async ([ageLabel, ageKey]) => {

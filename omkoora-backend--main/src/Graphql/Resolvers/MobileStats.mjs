@@ -5,15 +5,12 @@ import {
     Club, Team, Players, TechnicalApparatus, ClubManagement,
     Event, Reservations, League, Person, Transfer,
 } from '../../Models/index.mjs';
+import { AGE_CLASS_LABELS } from "../../Helpers/ageClass.mjs";
 
 const { Op, fn, col } = sequelize;
 
-const AGE_LABELS = {
-    firstDegree: "الفريق الأول",
-    secondDegree: "تحت 23 سنة",
-    rookies: "تحت 18 سنة",
-    young: "تحت 16 سنة",
-};
+// الفئات العمرية من تاريخ الميلاد (Helpers/ageClass.mjs).
+const AGE_LABELS = AGE_CLASS_LABELS;
 
 export const resolvers = {
     Query: {

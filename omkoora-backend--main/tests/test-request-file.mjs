@@ -103,7 +103,7 @@ const minor = playerFile({
     team: { name: "فريق الشباب" },
 }, { extras: ["x.pdf"], today });
 check("القاصر بلا موافقة ولي الأمر → ناقص", minor.missing, ["موافقة ولي الأمر"]);
-check("درجته بالعربية", valueOf(minor, "الدرجة"), "تحت 16 سنة");
+check("فئته العمرية من عمره لا من المخزّن", valueOf(minor, "الفئة العمرية"), "الناشئون");
 check("مرفقاته الأخرى تُعرض", docLabels(minor), ["البطاقة المدنية — الوجه الأمامي", "البطاقة المدنية — الوجه الخلفي", "مرفق 1"]);
 const adult = playerFile({
     nationalID: "f.jpg", nationalIDBack: null,

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { AGE_CLASS_FILTER_OPTIONS, playerAgeClass } from "../../lib/helpers/ageClass";
 
 import { CompactTable } from '@table-library/react-table-library/compact';
 import { useTheme } from '@table-library/react-table-library/theme';
@@ -72,12 +73,8 @@ interface Props {
     setopenConvertToTichnicaleModal: (open: boolean) => void;
 }
 
-const allClasses = [
-    {label: "الفريق الاول", value: "firstDegree"},
-    {label: "تحت 23 سنة", value: "secondDegree"},
-    {label: "تحت 18 سنة", value: "young"},
-    {label: "تحت 16 سنة", value: "rookies"}
-]
+// الفئات العمرية من عمر اللاعب (العميل، 2026-11-22).
+const allClasses = AGE_CLASS_FILTER_OPTIONS
 
 export const PlayersTableMobile = ({ loading, list, search, setOpenEditModal, setOpenAddImageModal,setOpenVerifyIdentityModal, setOpenDeleteModal, setSelectedRow, setOpenTransferModal, setOpenLoanModal, hasPermission, setOpenAddAttachmentPlayerModal, setOpenShowAttachmentPlayerModal,setStatPlayerModal,setopenConvertToTichnicaleModal }: Props) => {
     const [allMembers, setAllMembers] = useState<{nodes: any}>({
@@ -156,13 +153,13 @@ export const PlayersTableMobile = ({ loading, list, search, setOpenEditModal, se
                 let filterAllMembers = list.filter((item: any) => {
                     return (
                         valueCheck.includes(item?.team?.name) &&
-                        valueClasseCheck.includes(item?.class) &&
+                        valueClasseCheck.includes(playerAgeClass(item) ?? "") &&
                         allstatus.includes(item?.status)
                     );
                 });
     
                 // Apply the fixed dateCheck filtering
-                filterAllMembers = filterAllMembers.filter((item: any) => dateCheck.includes(item?.class));
+                filterAllMembers = filterAllMembers.filter((item: any) => dateCheck.includes(playerAgeClass(item) ?? ""));
     
                 setAllMembers({ nodes: [...filterAllMembers] });
             } else {
@@ -170,19 +167,19 @@ export const PlayersTableMobile = ({ loading, list, search, setOpenEditModal, se
                     let filterAllMembers1 = list.filter((item: any) => valueCheck.includes(item?.team?.name));
     
                     if (valueClasseCheck.length > 0) {
-                        let filterAllMembers = filterAllMembers1.filter((item: any) => valueClasseCheck.includes(item?.class));
+                        let filterAllMembers = filterAllMembers1.filter((item: any) => valueClasseCheck.includes(playerAgeClass(item) ?? ""));
     
                         if (allstatus.length > 0) {
                             filterAllMembers = filterAllMembers.filter((item: any) => allstatus.includes(item?.status));
                         }
     
                         if (dateCheck.length > 0) {
-                            filterAllMembers = filterAllMembers.filter((item: any) => dateCheck.includes(item?.class));
+                            filterAllMembers = filterAllMembers.filter((item: any) => dateCheck.includes(playerAgeClass(item) ?? ""));
                         }
     
                         setAllMembers({ nodes: [...filterAllMembers] });
                     } else if (dateCheck.length > 0) {
-                        let filterAllMembers = filterAllMembers1.filter((item: any) => dateCheck.includes(item?.class));
+                        let filterAllMembers = filterAllMembers1.filter((item: any) => dateCheck.includes(playerAgeClass(item) ?? ""));
     
                         if (allstatus.length > 0) {
                             filterAllMembers = filterAllMembers.filter((item: any) => allstatus.includes(item?.status));
@@ -199,10 +196,10 @@ export const PlayersTableMobile = ({ loading, list, search, setOpenEditModal, se
                     }
                 } else {
                     if (valueClasseCheck.length > 0) {
-                        let filterAllMembers1 = list.filter((item: any) => valueClasseCheck.includes(item?.class));
+                        let filterAllMembers1 = list.filter((item: any) => valueClasseCheck.includes(playerAgeClass(item) ?? ""));
     
                         if (dateCheck.length > 0) {
-                            let filterAllMembers = filterAllMembers1.filter((item: any) => dateCheck.includes(item?.class));
+                            let filterAllMembers = filterAllMembers1.filter((item: any) => dateCheck.includes(playerAgeClass(item) ?? ""));
     
                             if (allstatus.length > 0) {
                                 filterAllMembers = filterAllMembers.filter((item: any) => allstatus.includes(item?.status));
@@ -219,7 +216,7 @@ export const PlayersTableMobile = ({ loading, list, search, setOpenEditModal, se
                         }
                     } else {
                         if (dateCheck.length > 0) {
-                            let filterAllMembers = list.filter((item: any) => dateCheck.includes(item?.class));
+                            let filterAllMembers = list.filter((item: any) => dateCheck.includes(playerAgeClass(item) ?? ""));
     
                             if (allstatus.length > 0) {
                                 filterAllMembers = filterAllMembers.filter((item: any) => allstatus.includes(item?.status));
@@ -254,7 +251,7 @@ export const PlayersTableMobile = ({ loading, list, search, setOpenEditModal, se
         if (dateCheck.length === 0) return list;
     
         // Filter members based on whether item.class exists in dateCheck
-        return list.filter((item) => dateCheck.includes(item?.class));
+        return list.filter((item) => dateCheck.includes(playerAgeClass(item) ?? ""));
     };
 
     function onPaginationChange(action, state) {

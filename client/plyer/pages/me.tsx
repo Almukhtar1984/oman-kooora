@@ -33,11 +33,17 @@ const STATUS_COLOR: Record<string, string> = {
     suspended: "orange",
 };
 
+// الفئات العمرية من تاريخ الميلاد (2026-11-22)، والقديمة لمن لا تاريخ ميلاد له.
 const CLASS_LABEL: Record<string, string> = {
-    young: "براعم",
-    rookies: "ناشئين",
-    secondDegree: "الدرجة الثانية",
-    firstDegree: "الدرجة الأولى",
+    buds: "البراعم",
+    cubs: "الأشبال",
+    juniors: "الناشئون",
+    youth: "الشباب",
+    olympic: "الفريق الأولمبي",
+    firstDegree: "الفريق الأول",
+    secondDegree: "تحت 23 سنة",
+    young: "تحت 18 سنة",
+    rookies: "تحت 16 سنة",
 };
 
 const fullName = (person: any) =>
@@ -128,7 +134,7 @@ export default function Me() {
                                             <Stack spacing={4}>
                                                 <InfoRow label="النادي" value={m.club?.name} />
                                                 <InfoRow label="الفريق" value={m.team?.name} />
-                                                {m.class && <InfoRow label="الفئة" value={CLASS_LABEL[m.class] || m.class} />}
+                                                {m.class && <InfoRow label="الفئة العمرية" value={CLASS_LABEL[m.class] || m.class} />}
                                                 {m.classification && <InfoRow label="النشاط" value={m.classification} />}
                                                 {m.occupation && <InfoRow label="المهنة/الوظيفة" value={m.occupation} />}
                                             </Stack>

@@ -12,13 +12,16 @@ import { getImageUrl } from '../../lib/helpers/image';
 import { openPrint } from '../../lib/helpers/openPrint';
 import useStore from '../../store/useStore';
 import { ageInYears } from "../../lib/helpers/date";
-import { roleLabel } from "../../lib/helpers/classificationDetails";
+import { roleLabel, roleNeedsSetting } from "../../lib/helpers/classificationDetails";
+import { ageClassLabel, playerAgeClass } from "../../lib/helpers/ageClass";
 
 interface MemberCardProps {
     data: any;
     type: 'player' | 'technical' | 'member' | 'assembly' | 'transfer' | 'loan';
     hasPermission: (permission: string) => boolean;
     onEdit?: (data: any) => void;
+    // «يطلب من الفريق تحديد منصب» — لمن بقي «عضو» أو «جهاز فني» عامّة.
+    onSetRole?: (data: any) => void;
     onDelete?: (id: string) => void;
     onChangeStatus?: (id: string, status: string) => void;
     onVerifyIdentity?: (data: any) => void;
@@ -39,13 +42,6 @@ interface MemberCardProps {
     onFreePlayer?: (id: string) => void;
     onShowDetails?: (data: any) => void;
 }
-
-const CLASS_LABELS: Record<string, string> = {
-    firstDegree: "الفريق الاول",
-    secondDegree: "تحت 23 سنة",
-    young: "تحت 18 سنة",
-    rookies: "تحت 16 سنة",
-};
 
 const TYPE_LABELS: Record<MemberCardProps['type'], string> = {
     player: 'لاعب',
@@ -104,7 +100,7 @@ const TeamLine = ({ teams, clubName }: { teams: TeamRef[]; clubName: string }) =
 
 export const MemberCard = ({
     data, type, hasPermission,
-    onEdit, onDelete, onChangeStatus, onVerifyIdentity, onShowAttachments,
+    onEdit, onSetRole, onDelete, onChangeStatus, onVerifyIdentity, onShowAttachments,
     onAddAttachment, onStatPlayer, onTransferPlayer, onLoanPlayer,
     onOpenTransferHistory, onAddSanction, onUpdateSanction, onRenewSubscription,
     onChangeClassification, onAddImage, onConvertToTechnical, onFreePlayer, onShowDetails, onRequestRelease
@@ -126,6 +122,10 @@ export const MemberCard = ({
     // ولا يحرّره — وإلا اختلفت البطاقة التي اعتمدها النادي عن الموجودة فعلاً.
     const lockedByClub = (type === 'player' || type === 'technical' || type === 'member')
         && status === 'accepted';
+
+    // صُنّف قبل أن تُطلب التفاصيل: يُطلب من الفريق تحديد منصبه أو صفته (العميل، 2026-11-22).
+    const needsRole = (type === 'technical' || type === 'member') && roleNeedsSetting(data?.classification);
+    const setRoleText = type === 'member' ? 'تحديد المنصب' : 'تحديد الصفة';
 
     // The subscription covers the calendar year it was paid in. A row with no
     // subscription date was never subscribed.
@@ -174,7 +174,8 @@ export const MemberCard = ({
     const teamsText = teams.length > 0 ? teams.map((t) => t.name).filter(Boolean).join('، ') : 'غير مسجل في فريق';
 
     const joinDate = formatDate(data?.membership_date || data?.createdAt);
-    const classLabel = data?.class ? (CLASS_LABELS[data.class] || data.class) : '-';
+    // الفئة العمرية من عمره (العميل، 2026-11-22)، والمخزّنة لمن لا تاريخ ميلاد له.
+    const classLabel = ageClassLabel(playerAgeClass(data)) || '-';
 
     // Short "what they do" line under the name.
     const roleText = (() => {
@@ -226,7 +227,7 @@ export const MemberCard = ({
         { label: 'رقم الهاتف', value: person?.phone || '-' },
         ...(type === 'player' ? [
             { label: 'مركز اللاعب', value: data?.player_center || '-' },
-            { label: 'الدرجة', value: classLabel },
+            { label: 'الفئة العمرية', value: classLabel },
             { label: 'الفريق', value: teamsText },
             { label: 'النادي', value: clubName },
             { label: 'تاريخ الانضمام', value: joinDate },
@@ -270,7 +271,7 @@ export const MemberCard = ({
         ] : []),
         ...((type === 'transfer' || type === 'loan') ? [
             { label: 'مركز اللاعب', value: data?.player_center || '-' },
-            { label: 'الدرجة', value: classLabel },
+            { label: 'الفئة العمرية', value: classLabel },
             { label: 'الفريق الحالي', value: teamsText },
             { label: 'من', value: transferInfo?.fromClub || '-' },
             { label: 'إلى', value: transferInfo?.toClub || '-' },
@@ -425,6 +426,7 @@ export const MemberCard = ({
                                 <Group spacing={4}>
                                     {renderStatusBadge()}
                                     {data?.classification && <Badge color="gray" variant="outline" size="xs">{roleLabel(data.classification)}</Badge>}
+                                    {needsRole && <Badge color="orange" size="xs">{type === 'member' ? 'حدّد المنصب' : 'حدّد الصفة'}</Badge>}
                                 </Group>
                                 <Group spacing={4} onClick={(e) => e.stopPropagation()}>
                                     <Tooltip label="عرض التفاصيل">
@@ -482,6 +484,7 @@ export const MemberCard = ({
                                                 </>
                                             ) : (
                                                 <>
+                                                    {needsRole && onSetRole && hasPermission("3") && <Menu.Item icon={<EditCircle size={14} />} color="orange" onClick={() => onSetRole(data)}>{setRoleText}</Menu.Item>}
                                                     {lockedByClub && <Menu.Label>التعديل والحذف بعد الاعتماد من صلاحية النادي</Menu.Label>}
                                                     {!lockedByClub && hasPermission("3") && <Menu.Item icon={<EditCircle size={14} />} onClick={() => onEdit && onEdit(data)}>تعديل المعلومات</Menu.Item>}
                                                     {hasPermission("3") && <Menu.Item icon={<Upload size={14} />} onClick={() => onAddImage && onAddImage(data?.person?.id)}>إضافة صورة</Menu.Item>}

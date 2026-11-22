@@ -6,6 +6,7 @@ import { sendDueReminders as remindUpcomingMeetings } from "./meetingReminders.m
 import { sendDecisionNotices as remindDecisionOwners } from "./decisionReminders.mjs"
 import { openMissingMemberFlows } from "./memberFlowRepair.mjs"
 import { cleanUp as removeOldImportFiles } from "./importFilesCleanup.mjs"
+import {cleanUp as refreshAgeClasses} from "./ageClassRefresh.mjs"
 
 // A stand-by instance (started during a zero-downtime deploy) must not run the
 // nightly clean-up as well, or expired loans/sanctions get processed twice.
@@ -30,6 +31,10 @@ if (process.env.DISABLE_CRON === "true") {
         // وقرارات الاجتماعات: اقتراب الاستحقاق، والتأخير.
         remindDecisionOwners();
     });
+    // اللاعب الذي أكمل سنته اليوم ينتقل إلى فئته العمرية التالية.
+    cron.schedule('10 0 * * *', () => {
+        refreshAgeClasses();
+    }, { timezone: 'Asia/Muscat' });
 }
 
 // ملفات استيراد Excel الأصلية: تُحذف بعد 12 شهراً، ويبقى سجلّ الاستيراد (2026-12-30). في 03:40 بتوقيت

@@ -24,6 +24,7 @@ import dayjs from "dayjs";
 import {Dropzone, IMAGE_MIME_TYPE} from "@mantine/dropzone";
 import {dateDiff } from "date-differencer";
 import {Notyf} from "notyf";
+import {AgeClassField, ageClassToSend} from "@/component/Input/AgeClassField";
 import Head from "next/head";
 import {NavBar} from "@/component/Header";
 import { fileRejected } from "../lib/fileNotices";
@@ -117,7 +118,7 @@ export default function AddPlayer (props: Props) {
         createPlayer({
             variables: {
                 content: {
-                    class: classes,
+                    class: ageClassToSend(age, classes),
                     activity: "كرة قدم",
                     player_center,
                     job,
@@ -301,20 +302,10 @@ export default function AddPlayer (props: Props) {
 
 
                             <Col  xs={12} md={6}>
-                                <Select
-                                    label="الفئة العمرية"
-                                    placeholder="اختر الفئة العمرية"
-                                    withAsterisk
-                                    rightSection={<ChevronDown size={14} />}
-                                    rightSectionWidth={30}
-                                    styles={{ rightSection: { pointerEvents: 'none' } }}
-
-                                    data={[
-                                        {label: "الدرجة الاولى", value: "firstDegree"},
-                                        {label: "الشباب", value: "young"},
-                                        {label: "الناشئين", value: "rookies"}
-                                    ]}
-                                    {...form.getInputProps("classes")}
+                                <AgeClassField
+                                    birth={age}
+                                    value={form.values.classes}
+                                    onChange={(v) => form.setFieldValue("classes", v || "")}
                                 />
                             </Col>
 

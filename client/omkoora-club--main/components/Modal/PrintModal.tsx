@@ -1,3 +1,4 @@
+import { AGE_CLASS_OPTIONS } from "../../lib/helpers/ageClass";
 import {Box, Button, Col, Grid, Group, Select, Text, TextInput, useMantineTheme} from "@mantine/core";
 import { Check, X } from "tabler-icons-react";
 import React, { useEffect, useState } from "react";
@@ -85,10 +86,8 @@ export const PrintModal = ({ data, ...props }: Props) => {
                             placeholder="الفئة العمرية"
                             data={[
                                 {label: "الكل", value: "all"},
-                                {label: "الفريق الاول", value: "firstDegree"},
-                                {label: "تحت 23 سنة", value: "secondDegree"},
-                                {label: "تحت 18 سنة", value: "young"},
-                                {label: "تحت 16 سنة", value: "rookies"},
+                                // الفئات من تاريخ الميلاد (العميل، 2026-11-22).
+                                ...AGE_CLASS_OPTIONS,
                                 {label: "فئة خاصة", value: "custom"}
                             ]}
                             withAsterisk
