@@ -9,6 +9,7 @@ import { useAdvanceRequestFlow, useRequestFlow, useRequestFlowStages } from "../
 import { remainingRoad, SIDE_PANEL_KINDS, turnText } from "../../lib/helpers/requestFlow";
 import { SidePanel } from "./SidePanel";
 import { RequestFile } from "./RequestFile";
+import { RequestEdit } from "./RequestEdit";
 
 // تتبّع الطلب — الخط الذي يُقرأ، لا الشارة التي تمحو ما قبلها.
 //
@@ -156,6 +157,9 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
                         )}
                         {turn && <Text size="xs" color="gray.7" mt={6}>{turn}</Text>}
                     </Paper>
+
+                    {/* مقدّم الطلب يعدّله من هنا ما دام مفتوحاً — بجانب السبب والملف. */}
+                    <RequestEdit flow={flow} onSaved={load} />
 
                     <RequestFile file={flow.file} />
 

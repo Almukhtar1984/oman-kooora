@@ -26,6 +26,7 @@ export const SIDE_PANEL_KINDS = ["bill", "waive", "return_receipt", "transfer_ac
 export const WAIVER_SUGGESTIONS = ["إعارة مجانية", "إعفاء بقرار النادي"];
 
 export interface Flow {
+    entity_type?: string | null;
     stage?: string | null;
     done?: boolean | null;
     actor?: string | null;
@@ -85,4 +86,24 @@ export const turnText = (flow?: Flow | null): string | null => {
     if (flow.side === "observer") return "تتابع هذا الطلب — والقرار فيه لغيرك";
     if (flow.actor && flow.actor === flow.side) return "الدور عليك";
     return `الدور على ${ACTOR[flow.actor || ""] || "الطرف الآخر"}`;
+};
+
+// الطلبات التي يُعدّل الفريق ملفّها من درج الطلب نفسه: العضو واللاعب.
+export const EDITABLE_ENTITIES = ["assembly", "player"];
+// ما أُغلق لا يُعدَّل: اعتُمد، أو رُفض نهائياً، أو أُلغي.
+const SEALED = [APPROVED, "rejected_final", "cancelled"];
+
+/**
+ * هل يعدّل المستدعي ملفّ هذا الطلب الآن؟
+ *
+ * «يكون هنا مقدّم الطلب… أيقونة التعديل تكون واضحة… إذا اعتُمد نهائياً خلاص،
+ * التعديل يختفي» (العميل، 2026-12-01). كان الفريق يرى «مرفوض مبدئياً — الرجاء
+ * إرفاق المستندات» ولا يعرف أين يذهب ليُرفقها. فالتعديل لمقدّم الطلب ما دام
+ * الطلب مفتوحاً، ويختفي حين يُغلق.
+ */
+export const canEditRequest = (flow?: Flow | null): boolean => {
+    if (!flow || flow.done) return false;
+    if (flow.side !== "team") return false;
+    if (!EDITABLE_ENTITIES.includes(flow.entity_type || "")) return false;
+    return !SEALED.includes(flow.stage || "");
 };

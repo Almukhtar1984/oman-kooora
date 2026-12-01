@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
     push: vi.fn(),
     notyfError: vi.fn(),
     notyfSuccess: vi.fn(),
+    getAssembly: vi.fn(),
+    assemblyResult: { data: undefined as any },
 }));
 
 const STAGES = [
@@ -38,6 +40,11 @@ vi.mock("../../graphql", () => ({
     useRequestFlowStages: () => ({ data: { requestFlowStages: STAGES }, loading: false }),
     useAdvanceRequestFlow: () => [h.advance, { loading: false }],
     useSubmitPaymentReceipt: () => [h.submitReceipt, { loading: false }],
+    // نافذة تعديل العضو، تُركَّب حين يُضغط «تعديل» في الدرج.
+    useAssembly: () => [h.getAssembly, h.assemblyResult],
+    useUpdateAssembly: () => [vi.fn()],
+    useAddAssembly: () => [vi.fn()],
+    AllAssembly: {},
 }));
 
 vi.mock("next/router", () => ({ useRouter: () => ({ push: h.push }) }));
@@ -90,6 +97,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     h.flowsResult = { data: { myRequestFlows: [flow(), atClub, closed] }, loading: false };
     h.flowResult = { data: undefined, loading: false };
+    h.assemblyResult = { data: undefined };
 });
 
 describe("صفحة تتبّع الطلبات (الفريق)", () => {
@@ -240,6 +248,86 @@ describe("صفحة تتبّع الطلبات (الفريق)", () => {
         await waitFor(() => expect(h.advance).toHaveBeenCalledTimes(1));
         expect(h.advance.mock.calls[0][0].variables).toEqual({
             id: "flow-1", to: "cancelled", reason: "اللاعب سافر",
+        });
+    });
+
+    describe("«تعديل» لمقدّم الطلب في الدرج نفسه", () => {
+        // «يكون هنا مقدّم الطلب… أيقونة التعديل تكون واضحة… إذا اعتُمد نهائياً
+        // خلاص، التعديل يختفي» (العميل، 2026-12-01).
+        const memberFlow = (over: any = {}) => flow({
+            request_type: "member_registration",
+            request_label: "تسجيل عضو جديد",
+            entity_type: "assembly",
+            entity_id: "assembly-1",
+            subject: "عضو بن تجربة التجريبي",
+            stage: "rejected_initial",
+            label: "مرفوض مبدئياً — يتطلب المعالجة",
+            reason: "الرجاء إرفاق المستندات",
+            actor: "team",
+            payment: null,
+            events: [],
+            actions: [
+                { to: "submitted", label: "إعادة إرسال الطلب", needsReason: false },
+                { to: "cancelled", label: "إلغاء الطلب", needsReason: false },
+            ],
+            ...over,
+        });
+
+        const openDrawer = async () => {
+            renderPage();
+            fireEvent.click((await screen.findAllByRole("button", { name: "تتبّع الطلب" }))[0]);
+        };
+
+        it("الطلب المردود يقول ما يُفعل، وزرّ التعديل بجانبه", async () => {
+            h.flowsResult = { data: { myRequestFlows: [memberFlow()] }, loading: false };
+            h.flowResult = { data: { requestFlow: memberFlow() }, loading: false };
+            await openDrawer();
+
+            expect(await screen.findByRole("button", { name: "تعديل البيانات والمرفقات" })).toBeInTheDocument();
+            expect(screen.getByText(/ثم اضغط «إعادة إرسال الطلب»/)).toBeInTheDocument();
+        });
+
+        it("والزرّ يفتح نافذة العضو بسجلّه", async () => {
+            h.flowsResult = { data: { myRequestFlows: [memberFlow()] }, loading: false };
+            h.flowResult = { data: { requestFlow: memberFlow() }, loading: false };
+            h.assemblyResult = {
+                data: { assembly: { id: "assembly-1", first_name: "عضو", second_name: "تجربة", third_name: "أول", tribe: "التجريبي", card_number: "99000201" } },
+            };
+            await openDrawer();
+            fireEvent.click(await screen.findByRole("button", { name: "تعديل البيانات والمرفقات" }));
+
+            await waitFor(() => expect(h.getAssembly).toHaveBeenCalledWith(
+                expect.objectContaining({ variables: { id: "assembly-1" } }),
+            ));
+            expect(await screen.findByText("تعديل بيانات العضو ومرفقاته")).toBeInTheDocument();
+        });
+
+        it("وللاعب: البيانات والبطاقة، والصورة، والمرفقات", async () => {
+            h.flowResult = { data: { requestFlow: flow({ events: [], stage: "submitted", actor: "club" }) }, loading: false };
+            await openDrawer();
+
+            expect(await screen.findByRole("button", { name: "تعديل البيانات والبطاقة" })).toBeInTheDocument();
+            expect(screen.getByRole("button", { name: "الصورة الشخصية" })).toBeInTheDocument();
+            expect(screen.getByRole("button", { name: "إضافة مرفقات" })).toBeInTheDocument();
+        });
+
+        it("ويختفي حين يُعتمد الطلب نهائياً", async () => {
+            h.flowResult = {
+                data: { requestFlow: memberFlow({ stage: "approved", label: "معتمد نهائياً", actor: null, done: true, reason: null, actions: [] }) },
+                loading: false,
+            };
+            await openDrawer();
+
+            expect(await screen.findAllByText("معتمد نهائياً")).not.toHaveLength(0);
+            expect(screen.queryByRole("button", { name: "تعديل البيانات والمرفقات" })).not.toBeInTheDocument();
+        });
+
+        it("ولا يظهر لمن ليس مقدّم الطلب", async () => {
+            h.flowResult = { data: { requestFlow: memberFlow({ side: "observer" }) }, loading: false };
+            await openDrawer();
+
+            expect(await screen.findByText("تتابع هذا الطلب — والقرار فيه لغيرك")).toBeInTheDocument();
+            expect(screen.queryByRole("button", { name: "تعديل البيانات والمرفقات" })).not.toBeInTheDocument();
         });
     });
 
