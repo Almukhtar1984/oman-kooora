@@ -47,6 +47,7 @@ export const CURRENT_USER = gql`
             id
             name
             logo
+            disabled_modules
           }
         }
       }

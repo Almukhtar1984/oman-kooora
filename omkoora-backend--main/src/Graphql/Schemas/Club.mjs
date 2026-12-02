@@ -5,6 +5,8 @@ export const typeDefs = gql`
     extend type Query {
         club(id: ID): Club   # public: club detail page (mobile app browsing)
         allClub: [Club!] #@auth(requires: user)
+        # الباقات الجاهزة فوق أقسام النادي — أزرار في لوحة السوبر أدمن.
+        clubModulePresets: [ClubModulePreset!]
     }
 
     extend type Mutation {
@@ -18,6 +20,9 @@ export const typeDefs = gql`
         # Robust: maps columns by header name, splits Arabic names, and
         # preserves the club's own membership number (رقم العضوية).
         uploadAssemblySheet(idClub: ID!, file: Upload!): UploadAssemblySheetResult! @auth(requires: user)
+
+        # أقسام النادي — السوبر أدمن وحده. disabled: ما يُطفأ؛ [] يعني المنصة كاملة.
+        setClubModules(idClub: ID!, disabled: [String!]!): Club @auth(requires: user)
 
     }
 
@@ -39,10 +44,29 @@ export const typeDefs = gql`
         star_players:           [StarPlayer]  # يُشتقّ من الهدّافين، وإلا من اللاعبين المعتمدين
 
         admin:          User
+
+        # أقسام النادي التي أطفأها السوبر أدمن — والنادي وفرقه لا يرونها.
+        disabled_modules: [String!]
+        modules:          [ClubModule!]
+        # full | news_only | custom
+        modules_preset:   String
         
         createdAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")
         updatedAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")
         deletedAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")
+    }
+
+    type ClubModule {
+        key:     String!
+        label:   String!
+        hint:    String
+        enabled: Boolean!
+    }
+
+    type ClubModulePreset {
+        key:     String!
+        label:   String!
+        enabled: [String!]!
     }
 
     type StarPlayer {

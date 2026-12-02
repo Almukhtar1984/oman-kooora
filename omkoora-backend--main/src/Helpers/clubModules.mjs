@@ -1,0 +1,142 @@
+// أقسام النادي — ما يظهر للنادي وفرقه وما لا يظهر، يقرّره السوبر أدمن وحده.
+//
+// العميل أراد باقات ثلاثاً: «أخبار فقط»، وأقسام مختارة (المالية، المحاضر،
+// المراسلات…)، و«المنصة كاملة» (2026-12-02). والمستخدم رأى نظام صلاحيات أوسع
+// منها: لكل نادٍ مفتاح لكل قسم، والباقات أزرارٌ جاهزة فوقه.
+//
+// يُخزَّن ما أُطفئ، لا ما شُغّل: النادي بلا قائمة يرى كل شيء — فلا يتغيّر شيء
+// للأندية الحالية، وقسمٌ يُضاف بعد اليوم يظهر لها تلقائياً.
+//
+// قرارات محضة: لا قاعدة بيانات.
+
+/** الأقسام بترتيب عرضها في لوحة السوبر أدمن. */
+export const CLUB_MODULES = [
+    { key: "teams",        label: "الفرق واللاعبون والطلبات", hint: "الفرق، اللاعبون، الأجهزة، الانتقالات والإعارات، الطلبات والرسوم" },
+    { key: "members",      label: "الأعضاء والجمعية العمومية", hint: "سجلات الأعضاء، العضوية، تسجيل عضو جديد، حسابات الأعضاء" },
+    { key: "messages",     label: "المراسلات",                hint: "الرسائل الواردة والصادرة" },
+    { key: "meetings",     label: "الاجتماعات والمحاضر",      hint: "الاجتماعات ومحاضرها" },
+    { key: "news",         label: "الأخبار",                  hint: "أخبار النادي وفرقه" },
+    { key: "forms",        label: "الاستمارات",               hint: "الاستمارات والنماذج" },
+    { key: "finance",      label: "المصروفات",                hint: "مصروفات الفرق" },
+    { key: "competitions", label: "المسابقات",                hint: "المسابقات والدوريات" },
+];
+
+export const MODULE_KEYS = CLUB_MODULES.map((module) => module.key);
+
+/** الباقات الجاهزة: ما يبقى مُشغَّلاً في كلّ منها. */
+export const MODULE_PRESETS = [
+    { key: "full",      label: "المنصة كاملة", enabled: MODULE_KEYS },
+    { key: "news_only", label: "أخبار فقط",    enabled: ["news"] },
+];
+
+// قسمٌ لا يعمل بغير آخر: الفريق لا يضيف لاعباً إلا من «تسجيل عضو جديد»، ثم
+// «اختيار التصنيف» (العميل، 2026-11-19) — فالفرق بلا الأعضاء لا تضيف أحداً.
+export const MODULE_REQUIRES = { teams: ["members"] };
+
+/** سبب رفض هذا الاختيار لقسمٍ يحتاج قسماً مُطفأً، أو null. */
+export const requirementProblem = (disabledKeys) => {
+    const disabled = disabledKeys || [];
+    for (const [key, needs] of Object.entries(MODULE_REQUIRES)) {
+        if (disabled.includes(key)) continue;
+        const missing = needs.filter((need) => disabled.includes(need));
+        if (missing.length) {
+            const label = (k) => CLUB_MODULES.find((module) => module.key === k)?.label || k;
+            return `«${label(key)}» يحتاج «${missing.map(label).join("»، «")}»: الفرق تضيف لاعبيها من «تسجيل عضو جديد»`;
+        }
+    }
+    return null;
+};
+
+export const MODULE_DISABLED_CODE = "MODULE_DISABLED";
+export const moduleDisabledMessage = (key) => {
+    const label = CLUB_MODULES.find((module) => module.key === key)?.label || "هذا القسم";
+    return `قسم «${label}» غير مفعّل لناديكم — للتفعيل تواصلوا مع إدارة المنصة`;
+};
+
+/**
+ * ما أُطفئ لهذا النادي، كما خُزِّن (نص JSON أو مصفوفة أو لا شيء).
+ * القيمة التالفة تُقرأ «لا شيء مُطفأ»: خطأٌ في عمود لا يغلق نادياً.
+ */
+export const parseDisabled = (stored) => {
+    let list = stored;
+    if (typeof stored === "string") {
+        try { list = JSON.parse(stored); } catch { return []; }
+    }
+    if (!Array.isArray(list)) return [];
+    return [...new Set(list.filter((key) => MODULE_KEYS.includes(key)))];
+};
+
+/** يُخزَّن: مصفوفة مرتّبة بترتيب الأقسام، أو null حين لا شيء مُطفأ. */
+export const serializeDisabled = (keys) => {
+    const clean = MODULE_KEYS.filter((key) => (keys || []).includes(key));
+    return clean.length ? JSON.stringify(clean) : null;
+};
+
+/** أسماء غير معروفة تُرفض صراحةً، لا تُبتلع: السوبر أدمن يرى ما أخطأ فيه. */
+export const unknownModules = (keys) => (keys || []).filter((key) => !MODULE_KEYS.includes(key));
+
+export const isModuleEnabled = (stored, key) => !parseDisabled(stored).includes(key);
+
+/** عرض الأقسام لنادٍ: كل قسم ومفتاحه. */
+export const modulesView = (stored) => {
+    const disabled = parseDisabled(stored);
+    return CLUB_MODULES.map((module) => ({ ...module, enabled: !disabled.includes(module.key) }));
+};
+
+/** اسم الباقة التي تطابق هذا الاختيار، أو «custom». */
+export const presetOf = (stored) => {
+    const disabled = parseDisabled(stored);
+    const enabled = MODULE_KEYS.filter((key) => !disabled.includes(key));
+    const match = MODULE_PRESETS.find((preset) =>
+        preset.enabled.length === enabled.length && preset.enabled.every((key) => enabled.includes(key)));
+    return match?.key || "custom";
+};
+
+// عمليات كل قسم (Mutation) — يرفضها الخادم لنادٍ أطفأ قسمها، ولفرقه.
+//
+// إخفاء الصفحة وحده لا يكفي: من يعرف الرابط أو الطلب يصل إليه. والقراءة تبقى:
+// ما في النادي من بيانات قسمٍ أُطفئ يبقى له، يرجع إليه كاملاً حين يُشغَّل.
+// والإنشاء العام (صفحة «تسجيل لاعب» بلا حساب) لا يمرّ من هنا: المنع لحسابات
+// النادي (دور ٢) والفريق (دور ٣) وحدها.
+export const MODULE_MUTATIONS = {
+    teams: [
+        "createTeam", "createTeamWithAdmin", "updateTeam", "deleteTeam", "uploadPlayersSheet",
+        "createPlayer", "createListPlayer", "updatePlayer", "changeStatusPlayer", "changeStatusPlayersBulk",
+        "deletePlayer", "addAttachmentPlayer", "updateAttachmentPlayer", "deleteAttachmentPlayer",
+        "convertPlayerToTechnical", "convertTechnicalToPlayer", "associatePlayer",
+        "createTechnicalApparatus", "updateTechnicalApparatus", "changeStatusTechnicalApparatus",
+        "changeStatusTechnicalApparatusBulk", "changeClassificationTechnicalApparatusBulk",
+        "deleteTechnicalApparatus", "addAttachmentTechnical", "deleteAttachmentTechnical",
+        "createMember", "createAdminMember", "updateAdminMember", "updateMember", "changeStatusMember",
+        "changeStatusMembersBulk", "deleteMember", "changeMemberClassification",
+        "createTransfer", "updateTransfer", "deleteTransfer", "BackToOldTeamTransfer", "updateLoan",
+        "createRequest", "updateRequest", "deleteRequest", "createRequestExternal",
+        "createPlayerRelease", "decidePlayerRelease",
+        "saveClubFee", "createRequestPayment", "submitPaymentReceipt", "submitPaymentsReceipt", "decidePayment",
+        "advanceRequestFlow",
+    ],
+    members: [
+        "createAssembly", "registerMember", "updateAssembly", "deleteAssembly", "addClubPeopleToAssembly",
+        "uploadAssemblySheet", "createMemberPayment", "deleteMemberPayment",
+    ],
+    messages: [
+        "createMessage", "updateMessage", "deleteMessage", "createComment", "updateComment", "deleteComment",
+        "draftMessage",
+    ],
+    meetings: ["createMeeting", "updateMeeting", "deleteMeeting"],
+    news: ["createBlog", "updateBlog", "deleteBlog", "draftNews", "generateMatchNews", "draftMatchNews"],
+    forms: ["createForm", "updateForm", "deleteForm"],
+    finance: ["createExpense", "updateExpense", "deleteExpense"],
+    competitions: [
+        "createParticipatingTeams", "updateParticipatingTeams", "deleteParticipatingTeams",
+        "createParticipatingPlayers", "updateParticipatingPlayers", "deleteParticipatingPlayers",
+        "createParticipatingTechnicalStaff", "updateParticipatingTechnicalStaff", "deleteParticipatingTechnicalStaff",
+    ],
+};
+
+const MODULE_OF = new Map(
+    Object.entries(MODULE_MUTATIONS).flatMap(([key, names]) => names.map((name) => [name, key])),
+);
+
+/** قسم هذه العملية، أو null لعمليةٍ لا تتبع قسماً (الحساب، الإشعارات، الصلاحيات…). */
+export const moduleOfMutation = (name) => MODULE_OF.get(name) || null;

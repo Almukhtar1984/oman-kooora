@@ -87,6 +87,7 @@ import {
 } from "./Schemas/index.mjs"
 
 import {dateDirectiveTransformer, authDirectiveTransformer, imgUrlDirectiveTransformer} from "./Directives/index.mjs"
+import { clubModuleGuardTransformer } from "../Helpers/clubModuleGuard.mjs"
 
 const typeDefs = gql`
     directive @date(format: String = "dd/mm/yyyy HH:MM:ss") on FIELD_DEFINITION
@@ -190,6 +191,8 @@ let schema = makeExecutableSchema({
 schema = dateDirectiveTransformer(schema)
 schema = authDirectiveTransformer(schema)
 schema = imgUrlDirectiveTransformer(schema)
+// أقسام النادي: عمليات القسم المُطفأ تُرفض لحسابات النادي وفرقه.
+schema = clubModuleGuardTransformer(schema)
 
 export default schema
 

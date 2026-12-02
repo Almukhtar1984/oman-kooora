@@ -2,6 +2,7 @@ import {Box, createStyles} from "@mantine/core";
 import React, { ReactElement } from "react";
 import Header from "./Header";
 import HorizontalNavbar from "./HorizontalNavbar";
+import { ModuleGate } from "./ModuleGate";
 import { useDisclosure } from '@mantine/hooks';
 import {useRouter} from "next/router";
 import useStore from "../../store/useStore";
@@ -50,7 +51,7 @@ const Layout = (props: Props) => {
             )}
             {isAuthRoute
                 ? <Box dir="rtl">{props.children}</Box>
-                : <Box p={"xl"} dir="rtl">{props.children}</Box>
+                : <Box p={"xl"} dir="rtl"><ModuleGate app="team">{props.children}</ModuleGate></Box>
             }
         </Box>
     );

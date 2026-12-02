@@ -33,6 +33,12 @@ export default (db, types) => {
             defaultValue: true
         }
         ,
+        // أقسام النادي المُطفأة (JSON) يقرّرها السوبر أدمن — null: كل الأقسام.
+        // Helpers/clubModules.mjs
+        disabled_modules: {
+            type: types.TEXT,
+            allowNull: true
+        },
         mohafada: {
             type: types.ENUM,
             values: [ "ظفار",

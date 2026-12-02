@@ -28,6 +28,7 @@ import { EventForm } from "../components/TeamDetails/EventForm";
 import { EventCarouselModal } from "../components/TeamDetails/EventCarouselModal";
 import { MemberSection } from "../components/TeamDetails/MemberSection";
 import { RegisterMemberModal } from "../components/Modal/RegisterMemberModal";
+import { disabledModulesOf, isModuleOn } from "../lib/helpers/clubModules";
 import { RequestReleaseModal } from "../components/Modal/RequestReleaseModal";
 import {
     UpdatePlayersModal, UpdateTechnicalModal, UpdateMembersModal, UpdateAssemblyModal,
@@ -82,6 +83,8 @@ export default function Home() {
     const [memberTab, setMemberTab] = useState<string | null>("players");
     // «تسجيل عضو جديد» — الباب الواحد، بجانب «الفعاليات» (العميل، 2026-11-08).
     const [openRegisterMember, setOpenRegisterMember] = useState(false);
+    // والباب نفسه يُغلق حين يُطفئ السوبر أدمن «الأعضاء» لنادي الفريق.
+    const canRegisterMember = isModuleOn(disabledModulesOf(userData), "members");
     // طلب استقالة لاعب (اجتماع 2026-11-16).
     const [releasePlayer, setReleasePlayer] = useState<any>(null);
     const [editData, setEditData] = useState<any>(null);
@@ -318,6 +321,7 @@ export default function Home() {
                         <Tabs.Tab value="overview" icon={<LayoutDashboard size={18} />}>نظرة عامة</Tabs.Tab>
                         <Tabs.Tab value="members" icon={<Users size={18} />}>الأعضاء</Tabs.Tab>
                         <Tabs.Tab value="events" icon={<CalendarEvent size={18} />}>الفعاليات</Tabs.Tab>
+                        {canRegisterMember && (
                         <Button
                             size="md"
                             radius="md"
@@ -328,6 +332,7 @@ export default function Home() {
                         >
                             تسجيل عضو جديد
                         </Button>
+                        )}
                     </Tabs.List>
 
                     {/* ─── Overview Tab ─── */}
@@ -477,7 +482,7 @@ export default function Home() {
 
                             <Tabs.Panel value="players">
                                 <Box py="lg">
-                                    <AddThroughMembership onRegister={() => setOpenRegisterMember(true)} />
+                                    {canRegisterMember && <AddThroughMembership onRegister={() => setOpenRegisterMember(true)} />}
                                     <MemberSection
                                         type="player"
                                         list={playersData?.allPlayers || []}
@@ -502,7 +507,7 @@ export default function Home() {
                             </Tabs.Panel>
                             <Tabs.Panel value="technicals">
                                 <Box py="lg">
-                                    <AddThroughMembership onRegister={() => setOpenRegisterMember(true)} />
+                                    {canRegisterMember && <AddThroughMembership onRegister={() => setOpenRegisterMember(true)} />}
                                     <MemberSection
                                         type="technical"
                                         list={techData?.allTechnicalApparatus || []}
@@ -519,7 +524,7 @@ export default function Home() {
                             </Tabs.Panel>
                             <Tabs.Panel value="board">
                                 <Box py="lg">
-                                    <AddThroughMembership onRegister={() => setOpenRegisterMember(true)} />
+                                    {canRegisterMember && <AddThroughMembership onRegister={() => setOpenRegisterMember(true)} />}
                                     <MemberSection
                                         type="member"
                                         list={membersData?.allMembers || []}

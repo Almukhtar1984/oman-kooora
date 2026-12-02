@@ -15,6 +15,7 @@ import {
 import {
     IconDotsVertical,
     IconEdit,
+    IconLayoutGrid,
     IconLock,
     IconLockOpen,
     IconPhone,
@@ -33,10 +34,14 @@ type Props = {
     onChangeStatusModal: (callback?: () => any) => void;
     setOpenAddAdminModal: (callback?: () => any) => void;
     setOpenEditAdminModal: (callback?: () => any) => void;
+    // أقسام النادي — ما يظهر له ولفرقه.
+    onModulesModal?: (callback?: () => any) => void;
 } & BoxProps &
     React.AnchorHTMLAttributes<HTMLDivElement>;
 
-const CardClub = ({ data, onEditModal, onDeleteModal, onChangeStatusModal, setOpenAddAdminModal, setOpenEditAdminModal, ...props }: Props) => {
+const PRESET_LABEL: Record<string, string> = { news_only: "أخبار فقط", custom: "أقسام مختارة" };
+
+const CardClub = ({ data, onEditModal, onDeleteModal, onChangeStatusModal, setOpenAddAdminModal, setOpenEditAdminModal, onModulesModal, ...props }: Props) => {
     const [openCardOptionMenu, setopenCardOptionMenu] = useState<boolean>(false);
 
     const theme = useTheme() as MantineTheme;
@@ -63,6 +68,9 @@ const CardClub = ({ data, onEditModal, onDeleteModal, onChangeStatusModal, setOp
                             <Flex direction={"column"} gap="0">
                                 <Text size={"md"} color={"gray.6"}>{data?.name}</Text>
                                 <Text size={"xs"} color={"gray.5"}>{data?.governorate}</Text>
+                                {PRESET_LABEL[data?.modules_preset] && (
+                                    <Badge size="xs" variant="light" color="orange" mt={2}>{PRESET_LABEL[data?.modules_preset]}</Badge>
+                                )}
                             </Flex>
                         </Flex>
                         <Menu withArrow shadow="md" opened={openCardOptionMenu} onOpen={() => setopenCardOptionMenu(true)} onClose={() => setopenCardOptionMenu(false)} closeOnClickOutside>
@@ -82,6 +90,17 @@ const CardClub = ({ data, onEditModal, onDeleteModal, onChangeStatusModal, setOp
                                 >
                                     تعديل النادي
                                 </Menu.Item>
+                                {onModulesModal && (
+                                    <Menu.Item
+                                        icon={<IconLayoutGrid size={14} />}
+                                        color="gray.6"
+                                        onClick={() => {
+                                            onModulesModal(() => data);
+                                        }}
+                                    >
+                                        أقسام النادي
+                                    </Menu.Item>
+                                )}
                                 <Menu.Item
                                     icon={data.account_status ? <IconLock size={14} /> : <IconLockOpen size={14} /> }
                                     color="gray.6"

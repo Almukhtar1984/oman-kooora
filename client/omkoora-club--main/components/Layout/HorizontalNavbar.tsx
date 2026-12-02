@@ -30,6 +30,7 @@ import {
     hasRailAfter, hasRailBefore, railDelta, railOverflows,
 } from "../../lib/helpers/navRail";
 import { activeSection, isItemActive, NavItem, resolveNav } from "../../lib/helpers/navSections";
+import { applyModules, disabledModulesOf, ModuleKey } from "../../lib/helpers/clubModules";
 
 const useStyles = createStyles((theme) => ({
     navbar: {
@@ -183,7 +184,7 @@ const HorizontalNavbar = () => {
     const { data: pendingData } = useClubPendingRequests();
     const pendingTotal = pendingData?.clubPendingRequests?.total || 0;
 
-    const navItems: NavItem[] = [
+    const navItems: (NavItem & { module?: ModuleKey })[] = [
         { path: '/', label: 'الرئيسية', icon: <Home size={20} />, show: true },
         { path: '/statistics', label: 'الإحصاء', icon: <ChartBar size={20} />, show: role === "1" },
         { path: '/committees', label: 'اللجان', icon: <Scale size={20} />, show: role === "1" },
@@ -213,14 +214,15 @@ const HorizontalNavbar = () => {
         },
         { path: '/messages', label: ' الرسائل', icon: <Inbox size={20} />, show: hasPermission("inbox", "1") },
         { path: '/meetings', label: 'الاجتماعات', icon: <CalendarEvent size={20} />, show: hasPermission("meetings", "1") },
-        { path: LEAGUE_URL, label: 'المسابقات', icon: <Trophy size={20} />, external: true, show: true },
+        { path: LEAGUE_URL, label: 'المسابقات', icon: <Trophy size={20} />, external: true, show: true, module: "competitions" },
         { path: '/blog', label: 'الأخبار', icon: <Article size={20} />, show: hasPermission("blogs", "1") },
         { path: '/forms', label: 'الاستمارات', icon: <FileText size={20} />, show: hasPermission("forms", "1") },
         { path: '/powers', label: 'الصلاحيات', icon: <ShieldLock size={20} />, show: hasPermission("permissions", "1") },
         { path: '/monitor', label: 'المراقبة', icon: <Activity size={20} />, show: hasPermission("monitor", "1") },
     ];
 
-    const visible = resolveNav(navItems);
+    // وما أطفأه السوبر أدمن لهذا النادي لا يظهر أصلاً.
+    const visible = resolveNav(applyModules("club", navItems, disabledModulesOf(userData)));
     const section = activeSection(visible, router.pathname);
 
     // الشريط: مرجع حاويته، وهل خلفه أو أمامه صفحات لا تُرى.

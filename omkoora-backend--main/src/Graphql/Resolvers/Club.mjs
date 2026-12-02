@@ -11,6 +11,20 @@ import {
     TechnicalApparatus, ParticipatingPlayers, ScorerMatch,
 } from '../../Models/index.mjs';
 import {createWriteStream} from "fs";
+import {
+    MODULE_PRESETS, modulesView, parseDisabled, presetOf, requirementProblem, serializeDisabled, unknownModules,
+} from "../../Helpers/clubModules.mjs";
+
+const SUPER_ADMIN_ROLE = "1";
+
+// نادٍ جُلب بأعمدة مختارة (include بـ attributes) لا يحمل الأقسام — فتُقرأ له.
+const storedModules = async (club) => {
+    if (!club) return null;
+    if (club.disabled_modules !== undefined) return club.disabled_modules;
+    if (!club.id) return null;
+    const row = await Club.findByPk(club.id, { attributes: ["id", "disabled_modules"] });
+    return row?.disabled_modules ?? null;
+};
 import {pickHeadCoach} from "../../Helpers/staffRoles.mjs";
 import { addPlayerRefusal, openFlow } from "../../Helpers/requestFlowRunner.mjs";
 import { assertTeamInCallerClub, callerTeamId } from "../../Helpers/clubScope.mjs";
@@ -141,6 +155,8 @@ const {Op, col} = sequelize;
 
 export const resolvers = {
     Query: {
+        clubModulePresets: () => MODULE_PRESETS,
+
         club: async (obj, {id}, context, info) =>  {
             try {
                 return await Club.findByPk(id)
@@ -161,6 +177,10 @@ export const resolvers = {
     },
 
     Club: {
+        disabled_modules: async (club) => parseDisabled(await storedModules(club)),
+        modules:          async (club) => modulesView(await storedModules(club)),
+        modules_preset:   async (club) => presetOf(await storedModules(club)),
+
         admin: async ({id}, {}, context, info) =>  {
             try {
                 return await User.findOne({
@@ -280,6 +300,28 @@ export const resolvers = {
     },
 
     Mutation: {
+        // أقسام النادي: قرارٌ تجاري بين المالك والنادي، فهو للسوبر أدمن وحده.
+        setClubModules: async (obj, { idClub, disabled }, context) => {
+            if (context?.user?.role !== SUPER_ADMIN_ROLE) {
+                throw new ApolloError("أقسام النادي يحدّدها السوبر أدمن وحده", "FORBIDDEN");
+            }
+            const unknown = unknownModules(disabled);
+            if (unknown.length) {
+                throw new ApolloError(`أقسام غير معروفة: ${unknown.join("، ")}`, "UNKNOWN_MODULE");
+            }
+            const problem = requirementProblem(disabled);
+            if (problem) throw new ApolloError(problem, "MODULE_REQUIRES");
+            const club = await Club.findByPk(idClub);
+            if (!club) throw new ApolloError("النادي غير موجود", "CLUB_NOT_FOUND");
+            try {
+                await club.update({ disabled_modules: serializeDisabled(disabled) });
+                return club;
+            } catch (error) {
+                logger.error(`Club.setClubModules: ${error?.message || error}`);
+                throw new ApolloError("تعذّر حفظ أقسام النادي", "SAVE_FAILED");
+            }
+        },
+
 uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
   try {
     const { user, isAuth } = context;

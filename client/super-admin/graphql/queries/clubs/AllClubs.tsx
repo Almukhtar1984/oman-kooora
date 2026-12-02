@@ -9,6 +9,14 @@ export const AllClubs = gql`
             logo
             phone
             account_status
+            disabled_modules
+            modules_preset
+            modules {
+                key
+                label
+                hint
+                enabled
+            }
             createdAt
             updatedAt
 

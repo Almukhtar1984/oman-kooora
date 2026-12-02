@@ -23,6 +23,7 @@ import {
     hasRailAfter, hasRailBefore, railDelta, railOverflows,
 } from "../../lib/helpers/navRail";
 import { activeSection, isItemActive, NavItem, resolveNav } from "../../lib/helpers/navSections";
+import { applyModules, disabledModulesOf } from "../../lib/helpers/clubModules";
 import { useMyRequestFlows, useTeamPendingRequests } from "../../graphql";
 
 const useStyles = createStyles((theme) => ({
@@ -207,7 +208,8 @@ const HorizontalNavbar = () => {
         { path: '/powers', label: 'الصلاحيات', icon: <ShieldLock size={20} />, show: hasPermission("permissions", "1") },
     ];
 
-    const visible = resolveNav(navItems);
+    // وما أطفأه السوبر أدمن لنادي الفريق لا يظهر أصلاً.
+    const visible = resolveNav(applyModules("team", navItems, disabledModulesOf(userData)));
     const section = activeSection(visible, router.pathname);
 
     // الشريط: مرجع حاويته، وهل خلفه أو أمامه صفحات لا تُرى.

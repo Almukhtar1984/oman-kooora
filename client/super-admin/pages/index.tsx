@@ -16,6 +16,7 @@ import {
 import {useAllClubs} from "../graphql";
 import useStore from "../store/useStore";
 import {ChangeStatusClubModal} from "../components/Modal/ChangeStatusClubModal";
+import {ClubModulesModal} from "../components/Modal/ClubModulesModal";
 
 export default function Home() {
     // states
@@ -26,6 +27,7 @@ export default function Home() {
     const [openEditModal, setOpenEditModal] = useState<boolean>(false);
     const [openDeleteModal, setOpenDeleteModal] = useState<boolean>(false);
     const [openChangeStatusModal, setOpenChangeStatusModal] = useState<boolean>(false);
+    const [openModulesModal, setOpenModulesModal] = useState<boolean>(false);
     const [searchValue, setSearchValue] = useState<string>("");
     const [selectedData, setSelectedData] = useState<any>({});
     const [allClubs, setAllClubs] = useState<object[]>([]);
@@ -90,6 +92,10 @@ export default function Home() {
                                         setOpenEditModal(true);
                                         setSelectedData(data!());
                                     }}
+                                    onModulesModal={(data) => {
+                                        setOpenModulesModal(true);
+                                        setSelectedData(data!());
+                                    }}
                                     onChangeStatusModal={(data) => {
                                         setOpenChangeStatusModal(true);
                                         setSelectedData(data!());
@@ -124,6 +130,7 @@ export default function Home() {
                 data={selectedData}
                 onClose={() => setOpenChangeStatusModal(false)}
             />
+            <ClubModulesModal title={`أقسام النادي — ${selectedData?.name || ""}`} opened={openModulesModal} data={selectedData} onClose={() => setOpenModulesModal(false)}/>
             <AddMembersModal title="إضافة مدير" opened={openAddAdminModal} id={selectedData?.id} onClose={() => setOpenAddAdminModal(false)}/>
 
             <UpdateAdminMembersModal title="تعديل معلومات المدير" opened={openEditAdminModal} id={selectedData?.person?.clubManagement?.id} onClose={() => setOpenEditAdminModal(false)}/>

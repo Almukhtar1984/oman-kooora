@@ -4,6 +4,8 @@ import { ChevronDown, Logout, Search, Lock, BellRinging, User, ShieldLock, Activ
 import { useTheme } from "@emotion/react";
 import { useDisclosure } from "@mantine/hooks";
 import useStore from "../../store/useStore";
+import { applyModules, disabledModulesOf } from "../../lib/helpers/clubModules";
+import { resolveNav } from "../../lib/helpers/navSections";
 import { useRouter } from "next/router";
 import { useLogout } from "../../graphql";
 import { SearchPerson, ChangeMyPasswordModal } from "../Modal";
@@ -355,7 +357,7 @@ const Header = (props: Props) => {
             >
                 <Stack spacing="xs" sx={{ direction: 'rtl' }}>
                     <Divider label="التنقل" labelPosition="center" />
-                    {mobileNavLinks.map((nav: any) => nav.children ? (
+                    {resolveNav(applyModules("club", mobileNavLinks, disabledModulesOf(userData))).map((nav: any) => nav.children ? (
                         <Box key={nav.path}>
                             <Group spacing={12} px={16} pt={10} pb={4}>
                                 <Box sx={{ color: theme.colors.gray[5], display: 'flex' }}>{nav.icon}</Box>
