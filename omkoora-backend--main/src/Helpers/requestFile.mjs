@@ -144,8 +144,16 @@ export const playerFile = (player, { extras = [], today = new Date() } = {}) => 
     });
 };
 
+// مرفقات بطاقة اللاعب في ملف طلبه — انتقالاً كان أو استقالة.
+//
+// الفريق يُرفق محضر الاجتماع وغيره من «المرفقات» في بطاقة اللاعب، والنادي يفتح
+// طلب إخلاء الطرف فلا يرى إلا الخطاب: «ما شايفينها… نعتمد أولاً ولا كيف؟»
+// (2026-12-03). فما في البطاقة يُرى في الملف الذي يُقرَّر عليه.
+const playerAttachments = (extras = []) =>
+    extras.map((file, index) => [`مرفقات اللاعب ${index + 1}`, file, false]);
+
 /** الانتقال والإعارة: اللاعب، ومن أين وإلى أين. */
-export const transferFile = (transfer, { teams = {}, clubs = {}, today = new Date() } = {}) => {
+export const transferFile = (transfer, { teams = {}, clubs = {}, extras = [], today = new Date() } = {}) => {
     const player = transfer?.player || {};
     const person = player.person || {};
     const external = transfer?.type === "external";
@@ -173,12 +181,13 @@ export const transferFile = (transfer, { teams = {}, clubs = {}, today = new Dat
         documents: [
             ["البطاقة المدنية — الوجه الأمامي", player.nationalID, false],
             ["البطاقة المدنية — الوجه الخلفي", player.nationalIDBack, false],
+            ...playerAttachments(extras),
         ],
     });
 };
 
 /** استقالة اللاعب: سببها وخطابها. */
-export const releaseFile = (release, { today = new Date() } = {}) => {
+export const releaseFile = (release, { extras = [], today = new Date() } = {}) => {
     const person = release?.player?.person || {};
     return assemble({
         photo: person.personal_picture,
@@ -192,6 +201,7 @@ export const releaseFile = (release, { today = new Date() } = {}) => {
         ],
         documents: [
             ["خطاب الاستقالة", release?.letter, true],
+            ...playerAttachments(extras),
         ],
     });
 };

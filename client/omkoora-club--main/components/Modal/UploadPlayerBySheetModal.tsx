@@ -138,6 +138,10 @@ export const UploadPlayerBySheetModal = ({
           <Grid gutter={20}>
             <Col span={12}>
               <Alert variant="light" color="yellow">الرجاء اختيار الفريق ورفع ملف الإكسل أو CSV.</Alert>
+              {/* «إذا رفعنا بالأكسل يكون تم القبول» (العميل، 2026-12-04). */}
+              <Text size="xs" color="dimmed" mt={6}>
+                اللاعبون المرفوعون من النادي يُقبلون مباشرة، دون طلبات تسجيل ودون رسوم.
+              </Text>
             </Col>
             <Col span={12}>
               <Select

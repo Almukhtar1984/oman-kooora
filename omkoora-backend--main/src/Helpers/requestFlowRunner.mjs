@@ -85,6 +85,8 @@ const addEvent = async (flow, { stage, note = null, actor = "system", id_user = 
 export const openFlow = async ({
     request_type, entity_type, entity_id, id_club = null, id_team = null,
     stage = SUBMITTED, actor = "team", id_user = null, note = null,
+    // طلبٌ يُفتح معتمداً بلا رسوم (استيراد النادي من Excel)، وبلا إشعارٍ لكل سطر.
+    fee_waived = false, quiet = false,
 }) => {
     try {
         if (!requestTypeInfo(request_type) || !entity_type || !entity_id) return null;
@@ -93,14 +95,14 @@ export const openFlow = async ({
         if (existing) return existing;
 
         const flow = await RequestFlow.create({
-            request_type, entity_type, entity_id, stage, id_club, id_team,
+            request_type, entity_type, entity_id, stage, id_club, id_team, fee_waived: Boolean(fee_waived),
         });
         await addEvent(flow, { stage, note, actor, id_user });
         // طلبٌ فتحه النادي بنفسه يبدأ «مقبولاً مبدئياً»، فسجلّه يتبعه من الآن،
         // ويُخبَر الفريق الذي سيسدّد.
         if (stage !== SUBMITTED) {
             await mirrorLegacy(flow);
-            void announce(flow);
+            if (!quiet) void announce(flow);
         }
         return flow;
     } catch (error) {

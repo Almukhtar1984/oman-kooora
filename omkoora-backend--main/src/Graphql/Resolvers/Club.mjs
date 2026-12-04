@@ -28,7 +28,7 @@ const storedModules = async (club) => {
 import {pickHeadCoach} from "../../Helpers/staffRoles.mjs";
 import { addPlayerRefusal, openFlow } from "../../Helpers/requestFlowRunner.mjs";
 import { assertTeamInCallerClub, callerTeamId } from "../../Helpers/clubScope.mjs";
-import { openingStage } from "../../Helpers/requestFlow.mjs";
+import { APPROVED, openingStage } from "../../Helpers/requestFlow.mjs";
 import {__dirname} from "../../app.mjs";
 
 
@@ -376,10 +376,15 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
         .map((p) => nameKey(p.person?.first_name, p.person?.second_name, p.person?.third_name, p.person?.tribe))
     );
 
-    // كل لاعب يُستورد طلبُ تسجيلٍ على الطريق كغيره — «ما ممكن يسجّل اللاعب… إلا في
-    // الدفع الرسوم» (العميل). النادي الذي يستورد قَبِل بفعله، فيبدأ كل طلب مقبولاً
-    // مبدئياً ثم يمرّ برسوم فريقه واعتماده؛ وتُطالَب الدفعة كلها معاً من مسار الطلبات.
+    // من يستورد يقرّر الطريق:
+    // - النادي (أو السوبر أدمن) يرفع لاعبين مسجّلين عنده أصلاً — أنديةٌ تنضمّ
+    //   ولاعبوها مقبولون منذ سنين. فهم مقبولون مباشرة، معفَون من الرسوم، بلا طلبٍ
+    //   يعود إلى النادي نفسه: «إذا رفعنا بالأكسل يكون تم القبول» (العميل،
+    //   2026-12-04). والخطّ يُكتب معتمداً، فيُعرف من أين جاء اللاعب.
+    // - الفريق يستورد طلباتٍ على الطريق كغيرها، والنادي يقرّر.
     const byClub = user.role === "2";
+    const byOwner = user.role === "1";
+    const acceptsDirectly = byClub || byOwner;
 
     // الملف يدخل فريقاً من فرق نادي المستورِد — والفريق يستورد إلى نفسه وحده —
     // ومن الباب نفسه الذي تُغلقه إضافة اللاعبين: فريقٌ لم يُعتمد تسجيله لا يُملأ
@@ -430,7 +435,7 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
         });
         const player = await Players.create({
           id_person: person.id, id_team: teamId, activity: "", player_center: "", job: "", type: "internal",
-          status: byClub ? "waiting_club" : "waiting",
+          status: acceptsDirectly ? "accepted" : "waiting",
         });
         if (team?.id_club) {
           await openFlow({
@@ -439,10 +444,12 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
             entity_id: player.id,
             id_club: team.id_club,
             id_team: teamId,
-            stage: openingStage({ byClub }),
-            actor: byClub ? "club" : "team",
+            stage: acceptsDirectly ? APPROVED : openingStage({ byClub: false }),
+            actor: byClub ? "club" : byOwner ? "system" : "team",
             id_user: user.id || null,
-            note: "مستورد من ملف Excel",
+            note: acceptsDirectly ? "مستورد من ملف Excel — مقبول مباشرة، معفى من الرسوم" : "مستورد من ملف Excel",
+            fee_waived: acceptsDirectly,
+            quiet: acceptsDirectly,
           });
         }
         created++;

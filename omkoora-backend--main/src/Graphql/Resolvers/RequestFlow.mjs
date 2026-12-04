@@ -252,6 +252,15 @@ const namesOf = async (Model, ids) => {
     return Object.fromEntries(rows.map((row) => [row.id, row.name]));
 };
 
+/** ملفات «المرفقات» في بطاقة اللاعب، بترتيب رفعها. */
+const playerExtras = async (idPlayer) => {
+    if (!idPlayer) return [];
+    const rows = await AttachmentPerson.findAll({
+        where: { id_player: idPlayer }, attributes: ["content"], order: [["createdAt", "ASC"]],
+    });
+    return rows.map((item) => item.content);
+};
+
 const fileOf = async ({ entity_type, entity_id }) => {
     if (entity_type === "assembly") {
         const row = await Assembly.findByPk(entity_id, { paranoid: false, include: [TEAM_NAME] });
@@ -276,13 +285,13 @@ const fileOf = async ({ entity_type, entity_id }) => {
             namesOf(Team, [row.id_team_from, row.id_team_to]),
             namesOf(Club, [row.id_club_from, row.id_club_to]),
         ]);
-        return transferFile(row.get({ plain: true }), { teams, clubs });
+        return transferFile(row.get({ plain: true }), { teams, clubs, extras: await playerExtras(row.player?.id) });
     }
     if (entity_type === "player_release") {
         const row = await PlayerRelease.findByPk(entity_id, {
             include: [{ model: Players, as: "player", include: [PERSON_FILE] }, TEAM_NAME],
         });
-        return row ? releaseFile(row.get({ plain: true })) : null;
+        return row ? releaseFile(row.get({ plain: true }), { extras: await playerExtras(row.player?.id) }) : null;
     }
     if (entity_type === "team") {
         const row = await Team.findByPk(entity_id);

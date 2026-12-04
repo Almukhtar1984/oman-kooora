@@ -116,5 +116,19 @@ check("مدة التسجيل بالعربية لا بسهم", valueOf(team, "م�
 check("شعاره في رأس الملف، ولا ناقص", [team.photo, team.missing], ["logo.png", []]);
 check("فريق بلا مدير ولا هاتف", teamFile({ name: "ف" }).missing, ["مدير الفريق", "رقم الهاتف"]);
 
+// إخلاء الطرف: ما أرفقه الفريق في بطاقة اللاعب يُرى في ملف الطلب (2026-12-03).
+const releaseWithCard = releaseFile(
+    { reason: "انتقال", letter: "letter.pdf", player: { person: { first_name: "ع" } }, team: { name: "ف" } },
+    { extras: ["minutes.pdf", "approval.pdf"], today },
+);
+check("الخطاب ومرفقات البطاقة في ملف الاستقالة",
+    releaseWithCard.documents.map((doc) => doc.label),
+    ["خطاب الاستقالة", "مرفقات اللاعب 1", "مرفقات اللاعب 2"]);
+check("وبلا مرفقات يبقى الخطاب وحده",
+    releaseFile({ letter: "l.pdf", reason: "س" }, { today }).documents.map((doc) => doc.label),
+    ["خطاب الاستقالة"]);
+const move = transferFile({ transition_type: "transfer", player: { person: {} } }, { extras: ["x.pdf"], today });
+check("ومرفقات البطاقة في ملف الانتقال أيضاً", move.documents.some((doc) => doc.label === "مرفقات اللاعب 1"), true);
+
 console.log(fail ? `\n\x1b[31m${fail} فشل\x1b[0m` : `\n\x1b[32mAll passed\x1b[0m (${pass})`);
 process.exit(fail ? 1 : 0);
