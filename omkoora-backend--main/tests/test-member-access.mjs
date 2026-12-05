@@ -3,6 +3,7 @@
 //   node tests/test-member-access.mjs
 
 import {
+    attachToTeamProblem,
     clubBulkProblem, memberAccessProblem, memberCreateProblem, ownershipFieldsFor,
 } from "../src/Helpers/memberAccess.mjs";
 
@@ -69,6 +70,23 @@ check("النادي والفريق لا يغيّران نادي العضو ول�
      ownershipFieldsFor(nasr, { phone: "9", id_team: "t-jazeera" })],
     [{ first_name: "س" }, { phone: "9" }]);
 check("ومدير النظام يغيّرهما", ownershipFieldsFor(admin, { id_team: "t-x" }), { id_team: "t-x" });
+
+// ضمّ عضو الجمعية العمومية إلى فريق (2026-12-05).
+{
+    const club = { role: "2", idClub: "c1" };
+    const free = { id_club: "c1", id_team: null, status: null };
+    const team = { id: "t1", id_club: "c1", name: "فريق الضفتين" };
+    const code = (p) => p?.code ?? null;
+    check("النادي يضمّ عضوه الذي لا فريق له", attachToTeamProblem(club, free, team, []), null);
+    check("ولا يضمّ عضو نادٍ آخر", code(attachToTeamProblem({ role: "2", idClub: "c2" }, free, team, [])), "FORBIDDEN_MEMBER");
+    check("ولا إلى فريق نادٍ آخر", code(attachToTeamProblem(club, free, { ...team, id_club: "c9" }, [])), "FORBIDDEN_MEMBER");
+    check("من في فريقٍ يُنقل لا يُضمّ", code(attachToTeamProblem(club, { ...free, id_team: "t2" }, team, [])), "IN_ANOTHER_TEAM");
+    check("ومن يلعب في فريقٍ آخر كذلك", code(attachToTeamProblem(club, free, team, [{ id: "t2", name: "ف" }])), "IN_ANOTHER_TEAM");
+    check("ومن في الفريق نفسه يُقال له", code(attachToTeamProblem(club, { ...free, id_team: "t1" }, team, [])), "ALREADY_IN_TEAM");
+    check("وعضويةٌ لم تُعتمد لا تُضمّ", code(attachToTeamProblem(club, { ...free, status: "waiting_club" }, team, [])), "NOT_APPROVED");
+    check("والفريق لا يضمّ", code(attachToTeamProblem({ role: "3", idTeam: "t1" }, free, team, [])), "FORBIDDEN_ROLE");
+    check("والسوبر أدمن يضمّ", attachToTeamProblem({ role: "1" }, free, team, []), null);
+}
 
 console.log(fail ? `\n\x1b[31m${fail} فشل\x1b[0m` : `\n\x1b[32mAll passed\x1b[0m (${pass})`);
 process.exit(fail ? 1 : 0);

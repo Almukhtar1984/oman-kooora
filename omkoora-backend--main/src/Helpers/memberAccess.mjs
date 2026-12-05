@@ -81,3 +81,39 @@ export const ownershipFieldsFor = (caller = {}, fields = {}) => {
     const { id_club, id_team, ...rest } = fields;
     return rest;
 };
+
+/**
+ * لماذا لا يُضمّ عضو الجمعية العمومية إلى هذا الفريق — أو null إن جاز.
+ *
+ * عضوٌ في جمعية النادي بلا فريق (رُفع بالعضوية، أو حُذف من فريقه) يبحث عنه النادي
+ * ليضعه في فريق: «مفروض يظهر إن هذا تابع لأي فريق أو غير… نريده في الضفتين»
+ * (العميل، 2026-12-05). الضمّ أول فريقٍ له — أما من في فريقٍ فنقله بطلب انتقال،
+ * لا بضمٍّ يكتب id_team آخر.
+ *
+ * @param {object} caller     { role, idClub }
+ * @param {object} member     { id_club, id_team, teamClub, status }
+ * @param {object} team       { id, id_club, name }
+ * @param {object[]} liveTeams فرقٌ هو فيها الآن لاعباً أو جهازاً فنياً أو إدارياً: [{ id, name }]
+ */
+export const attachToTeamProblem = (caller = {}, member = null, team = null, liveTeams = []) => {
+    if (!member) return { code: "MEMBER_NOT_FOUND", message: "العضو غير موجود" };
+    if (!team) return { code: "TEAM_NOT_FOUND", message: "الفريق غير موجود" };
+    const role = String(caller?.role ?? "");
+    const memberClub = member.id_club || member.teamClub;
+    if (role === CLUB_ADMIN_ROLE) {
+        if (!same(caller.idClub, memberClub)) return forbidden("هذا العضو لا يتبع ناديك");
+        if (!same(caller.idClub, team.id_club)) return forbidden("الفريق المختار لا يتبع ناديك");
+    } else if (role === SUPER_ADMIN_ROLE) {
+        if (memberClub && team.id_club && !same(memberClub, team.id_club)) return forbidden("الفريق من نادٍ غير نادي العضو");
+    } else {
+        return { code: "FORBIDDEN_ROLE", message: "ضمّ العضو إلى فريق من صلاحية النادي" };
+    }
+    if (same(member.id_team, team.id)) return { code: "ALREADY_IN_TEAM", message: "العضو في هذا الفريق أصلاً" };
+    if (member.id_team) return { code: "IN_ANOTHER_TEAM", message: "العضو في فريقٍ آخر — النقل بين الفرق بطلب انتقال" };
+    const other = (liveTeams || []).find((t) => t && !same(t.id, team.id));
+    if (other) return { code: "IN_ANOTHER_TEAM", message: `العضو مسجّل في «${other.name}» — النقل بين الفرق بطلب انتقال` };
+    if (member.status === "waiting_club" || member.status === "rejected") {
+        return { code: "NOT_APPROVED", message: "عضويته لم يعتمدها النادي بعد" };
+    }
+    return null;
+};

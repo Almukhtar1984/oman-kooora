@@ -1,15 +1,34 @@
-import { Box, Button, Group, Stack, Text, Badge, ScrollArea, Loader, Center } from "@mantine/core";
-import { Check, X, Search } from "tabler-icons-react";
-import React, { useState } from "react";
+import { Box, Button, Group, Stack, Text, Badge, ScrollArea, Loader, Center, Select, Divider } from "@mantine/core";
+import { Check, X, Search, UserPlus } from "tabler-icons-react";
+import React, { useEffect, useState } from "react";
+import { Notyf } from "notyf";
 import { useForm } from "@mantine/form";
 import TextInput from "../Input/TextInput";
 import Modal, { Props as ModalProps } from "./Modal";
-import { useSearchPersons } from "../../graphql";
+import { useAllTeams, useAttachMemberToTeam, useSearchClubMembers, useSearchPersons } from "../../graphql";
+import useStore from "../../store/useStore";
 
 type Props = {
   setSelectedData?: (data: any) => void;
   setOpenAddModal?: (open: boolean) => void;
+  // صفحة فريق: يُضمّ العضو الذي لا فريق له إلى هذا الفريق مباشرة.
+  team?: { id: string; name: string } | null;
+  onAttached?: () => void;
 } & ModalProps;
+
+const ROLE_LABEL: Record<string, string> = { player: "لاعب", technical: "جهاز فني", member: "إداري" };
+
+// فريق عضو الجمعية: فريق عضويته، أو حيث هو لاعب أو جهاز أو إداري — أو لا فريق.
+// «مفروض يظهر إن هذا تابع لأي فريق أو غير» (العميل، 2026-12-05).
+const teamsOfMember = (m: any): string[] => {
+  const names = new Set<string>();
+  if (m?.team?.name) names.add(m.team.name);
+  (m?.affiliations || []).forEach((a: any) => {
+    if (a?.team?.name) names.add(`${ROLE_LABEL[a.role] || ""} في ${a.team.name}`.trim());
+  });
+  return Array.from(names);
+};
+const isFree = (m: any) => !m?.team?.id && !(m?.affiliations || []).some((a: any) => a?.team?.id);
 
 // Determine a person's category (player / staff / board / team member) for display.
 const categoryOf = (p: any) => {
@@ -23,15 +42,43 @@ const categoryOf = (p: any) => {
 export const SearchAssemblyModal = (props: Props) => {
   const form = useForm({ initialValues: { query: "" } });
   const [searchPersons, { data, loading }] = useSearchPersons();
+  const [searchMembers, { data: membersData, loading: loadingMembers, refetch: refetchMembers }] = useSearchClubMembers();
+  const [attach, { loading: attaching }] = useAttachMemberToTeam();
+  const [getTeams, { data: teamsData }] = useAllTeams();
+  const userData = useStore((state: any) => state.userData);
   const [selected, setSelected] = useState<any | null>(null);
+  const [targetTeam, setTargetTeam] = useState<Record<string, string | null>>({});
 
   const results: any[] = data?.searchPersons || [];
+  const members: any[] = membersData?.searchClubMembers || [];
+  const teamOptions = (teamsData?.allTeam || []).map((t: any) => ({ value: t.id, label: t.name }));
+
+  // قائمة فرق النادي — تلزم فقط حين لا تكون النافذة في صفحة فريق بعينه.
+  useEffect(() => {
+    if (props.opened && !props.team && members.some(isFree)) {
+      getTeams({ variables: { idClub: userData?.person?.clubManagement?.club?.id } });
+    }
+  }, [props.opened, props.team?.id, members.length]);
 
   const onFormSubmit = ({ query }: any) => {
     setSelected(null);
     if (query && query.trim() !== "") {
       searchPersons({ variables: { query: query.trim() } });
+      searchMembers({ variables: { query: query.trim() } });
     }
+  };
+
+  const onAttach = (member: any) => {
+    const idTeam = props.team?.id || targetTeam[member.id];
+    if (!idTeam) return;
+    const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
+    attach({ variables: { idAssembly: member.id, idTeam } })
+      .then(({ data: res }: any) => {
+        notyf.success(res?.attachMemberToTeam?.message || "أُضيف العضو إلى الفريق");
+        refetchMembers?.();
+        props.onAttached?.();
+      })
+      .catch((e: any) => notyf.error({ message: e?.graphQLErrors?.[0]?.message || "تعذّر ضمّ العضو", duration: 8000 }));
   };
 
   const closeModal = () => {
@@ -73,13 +120,66 @@ export const SearchAssemblyModal = (props: Props) => {
         </form>
 
         <Text size="xs" color="dimmed" mt={8}>
-          يبحث في اللاعبين والجهاز الفني ومجلس الإدارة وأعضاء الفرق. اختر الشخص ثم اضغط «التالي» لإضافته للعضوية.
+          يبحث في الجمعية العمومية لناديك، وفي اللاعبين والجهاز الفني ومجلس الإدارة وأعضاء الفرق. عضو الجمعية الذي لا فريق له يُضمّ إلى فريق من هنا؛ وغيره اختره ثم اضغط «التالي» لإضافته للعضوية.
         </Text>
 
+        {members.length > 0 && (
+          <Box mt={16}>
+            <Text size="sm" weight={700} color="gray.8" mb={6}>في الجمعية العمومية لناديك</Text>
+            <Stack spacing={8}>
+              {members.map((m: any) => {
+                const fullName = [m.first_name, m.second_name, m.third_name, m.tribe].filter(Boolean).join(" ");
+                const teams = teamsOfMember(m);
+                const free = isFree(m);
+                return (
+                  <Box key={m.id} sx={({ colors, radius }) => ({ borderRadius: radius.md, padding: "10px 12px", border: "1px solid " + colors.gray[2] })}>
+                    <Group position="apart" noWrap>
+                      <Box>
+                        <Text size="sm" weight={600} color="gray.8" lineClamp={1}>{fullName}</Text>
+                        <Group spacing={8} mt={2}>
+                          {m.card_number ? <Text size="xs" color="gray.5">الرقم المدني: {m.card_number}</Text> : null}
+                          {m.membership_number ? <Text size="xs" color="gray.5">· رقم العضوية: {m.membership_number}</Text> : null}
+                        </Group>
+                      </Box>
+                      {free
+                        ? <Badge color="orange" variant="light" radius="sm">غير مسجّل في فريق</Badge>
+                        : <Badge color="teal" variant="light" radius="sm">{teams.join("، ")}</Badge>}
+                    </Group>
+                    {free && (
+                      <Group spacing={8} mt={8} position="right">
+                        {!props.team && (
+                          <Select
+                            size="xs"
+                            placeholder="اختر الفريق"
+                            data={teamOptions}
+                            searchable
+                            value={targetTeam[m.id] || null}
+                            onChange={(value) => setTargetTeam((prev) => ({ ...prev, [m.id]: value }))}
+                          />
+                        )}
+                        <Button
+                          size="xs"
+                          leftIcon={<UserPlus size={14} />}
+                          loading={attaching}
+                          disabled={!props.team && !targetTeam[m.id]}
+                          onClick={() => onAttach(m)}
+                        >
+                          {props.team ? `ضمّه إلى ${props.team.name}` : "ضمّه إلى الفريق"}
+                        </Button>
+                      </Group>
+                    )}
+                  </Box>
+                );
+              })}
+            </Stack>
+            <Divider my="md" label="أشخاص في النظام" labelPosition="center" />
+          </Box>
+        )}
+
         <Box mt={16}>
-          {loading ? (
+          {loading || loadingMembers ? (
             <Center py="lg"><Loader size="sm" color="cyan" /></Center>
-          ) : data && results.length === 0 ? (
+          ) : data && results.length === 0 && members.length === 0 ? (
             <Text size="sm" color="gray.5" ta="center" py="lg">لا توجد نتائج مطابقة</Text>
           ) : results.length > 0 ? (
             <>

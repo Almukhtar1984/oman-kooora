@@ -6,3 +6,4 @@ export * from "./useAssembly";
 export * from "./useAllAssemblyTeam";
 export * from "./useUploadAssemblySheet";
 export * from "./useAddClubPeopleToAssembly";
+export * from "./useClubMembers";

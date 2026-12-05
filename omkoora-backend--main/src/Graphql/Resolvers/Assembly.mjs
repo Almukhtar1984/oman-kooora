@@ -11,7 +11,7 @@ import {createWriteStream} from "fs";
 import {__dirname} from "../../app.mjs";
 import { callerClubId, callerTeamId, clubOfTeam } from "../../Helpers/clubScope.mjs";
 import {
-    clubBulkProblem, memberAccessProblem, memberCreateProblem, ownershipFieldsFor,
+    attachToTeamProblem, clubBulkProblem, memberAccessProblem, memberCreateProblem, ownershipFieldsFor,
 } from "../../Helpers/memberAccess.mjs";
 import { openFlow } from "../../Helpers/requestFlowRunner.mjs";
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
@@ -82,8 +82,69 @@ dotenv.config();
 
 const {Op, col} = sequelize;
 
+
+/** الفرق التي فيها صاحب هذا الرقم المدني الآن: لاعباً أو جهازاً فنياً أو إدارياً. */
+const liveTeamsOf = async (cardNumber) => {
+    const card = String(cardNumber || "").trim();
+    if (!card) return [];
+    const people = await Person.findAll({ where: { card_number: card }, attributes: ["id"] });
+    const ids = people.map((p) => p.id);
+    if (!ids.length) return [];
+    const where = { id_person: { [Op.in]: ids } };
+    const rows = (await Promise.all([
+        Players.findAll({ where, attributes: ["id_team"] }),
+        TechnicalApparatus.findAll({ where, attributes: ["id_team"] }),
+        Members.findAll({ where, attributes: ["id_team"] }),
+    ])).flat();
+    const teamIds = [...new Set(rows.map((r) => r.id_team).filter(Boolean))];
+    if (!teamIds.length) return [];
+    const teams = await Team.findAll({ where: { id: { [Op.in]: teamIds } }, attributes: ["id", "name"] });
+    return teams.map((t) => ({ id: t.id, name: t.name }));
+};
+
 export const resolvers = {
     Query: {
+        // «إضافة عضو موجود»: البحث في جمعية النادي نفسها — لا في سجلّ الأشخاص
+        // وحده، ففيه من لا فريق له ومن حُذف شخصه (2026-12-05). النادي يرى جمعيته،
+        // والسوبر أدمن الكل، وغيرهما لا شيء.
+        searchClubMembers: async (obj, { query }, context) => {
+            try {
+                const q = (query || "").trim();
+                if (!q) return [];
+                const caller = await callerOf(context);
+                const role = String(caller.role ?? "");
+                if (!["1", "2"].includes(role)) return [];
+                const tokens = q.split(/\s+/).filter(Boolean);
+                const nameField = (t) => ({ [Op.or]: [
+                    { first_name:  { [Op.like]: `%${t}%` } },
+                    { second_name: { [Op.like]: `%${t}%` } },
+                    { third_name:  { [Op.like]: `%${t}%` } },
+                    { tribe:       { [Op.like]: `%${t}%` } },
+                ]});
+                const match = { [Op.or]: [
+                    { card_number: { [Op.like]: `%${q}%` } },
+                    { membership_number: q },
+                    { [Op.and]: tokens.map(nameField) },
+                ]};
+                let scope = {};
+                if (role === "2") {
+                    if (!caller.idClub) return [];
+                    const teams = await Team.findAll({ where: { id_club: caller.idClub }, attributes: ["id"] });
+                    scope = { [Op.or]: [
+                        { id_club: caller.idClub },
+                        { id_team: { [Op.in]: teams.map((t) => t.id) } },
+                    ]};
+                }
+                return await Assembly.findAll({
+                    where: { [Op.and]: [match, scope] },
+                    limit: 25,
+                    order: [["first_name", "ASC"]],
+                });
+            } catch (error) {
+                logger.error(`Assembly.searchClubMembers: ${error?.message || error}`);
+                throw new ApolloError("تعذّر البحث في العضوية", "SEARCH_FAILED");
+            }
+        },
         assembly: async (obj, {id}, context, info) =>  {
             try {
                 return await Assembly.findByPk(id)
@@ -195,6 +256,30 @@ export const resolvers = {
     },
 
     Mutation: {
+        // يضمّ عضو الجمعية العمومية الذي لا فريق له إلى فريق من فرق النادي، فيراه
+        // الفريق في «العضوية» ويختار تصنيفه. من في فريقٍ آخر يُنقل بطلب انتقال.
+        attachMemberToTeam: async (obj, { idAssembly, idTeam }, context) => {
+            const caller = await callerOf(context);
+            const row = idAssembly ? await Assembly.findByPk(idAssembly) : null;
+            const team = idTeam ? await Team.findByPk(idTeam, { attributes: ["id", "id_club", "name"] }) : null;
+            const member = row ? {
+                id_club: row.id_club, id_team: row.id_team, status: row.status,
+                teamClub: row.id_club ? null : await clubOfTeam(row.id_team),
+            } : null;
+            const problem = attachToTeamProblem(
+                caller, member, team ? team.get({ plain: true }) : null,
+                row ? await liveTeamsOf(row.card_number) : [],
+            );
+            if (problem) throw new ApolloError(problem.message, problem.code);
+            try {
+                await row.update({ id_team: team.id, id_club: row.id_club || team.id_club });
+                return { status: true, message: `أُضيف إلى عضوية «${team.name}» — يختار الفريق تصنيفه من «العضوية»` };
+            } catch (error) {
+                logger.error(`Assembly.attachMemberToTeam: ${error?.message || error}`);
+                throw new ApolloError("تعذّر ضمّ العضو إلى الفريق", "SAVE_FAILED");
+            }
+        },
+
         // «تسجيل عضو جديد» من الفريق: يدخل العضوية بانتظار النادي، ويُفتح له طلبه
         // على الطريق نفسه — قبولٌ ورسوم عضوية سنوية واعتماد. والتصنيف بعد ذلك.
         registerMember: async (obj, { content }, context) => {

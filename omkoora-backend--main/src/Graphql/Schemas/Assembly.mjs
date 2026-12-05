@@ -8,6 +8,8 @@ export const typeDefs = gql`
         # withClubMembers: also include the club's membership records for the
         # team's players / staff / members (matched by civil ID).
         allAssemblyTeam(idTeam: ID, withClubMembers: Boolean): [Assembly!] #@auth(requires: user)
+        # «إضافة عضو موجود»: البحث في جمعية نادي المستدعي بالاسم أو الرقم المدني أو رقم العضوية.
+        searchClubMembers(query: String!): [Assembly!] @auth(requires: user)
     }
 
     extend type Mutation {
@@ -25,6 +27,9 @@ export const typeDefs = gql`
         # to the general assembly (same as adding each via "إضافة عضو موجود",
         # done in one shot). Skips anyone already in the assembly by card number.
         addClubPeopleToAssembly(idClub: ID!): AddAssemblyBulkResult @auth(requires: user)
+
+        # عضو الجمعية العمومية بلا فريق يُضمّ إلى فريق من فرق ناديه (النادي أو السوبر أدمن).
+        attachMemberToTeam(idAssembly: ID!, idTeam: ID!): statusUpdate @auth(requires: user)
     }
 
     type AssemblyAffiliation {

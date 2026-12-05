@@ -235,6 +235,8 @@ export default function TeamDetailsPage() {
     }, [clubId, assemblyVisible]);
 
     const team = data?.team;
+    // «إضافة عضو موجود» من صفحة الفريق يضمّ عضو الجمعية الذي لا فريق له إلى هذا الفريق.
+    const teamInfo = team?.id ? { id: String(team.id), name: String(team.name || "الفريق") } : null;
     const stats = data?.statisticsTeam;
 
     return (
@@ -670,6 +672,8 @@ export default function TeamDetailsPage() {
                 onClose={() => setOpenSearchAssembly(false)} 
                 setOpenAddModal={setOpenAddAssembly}
                 setSelectedData={setEditData}
+                team={teamInfo}
+                onAttached={refetchAll}
             />
 
             <PrintModal title="طباعة قائمة اللاعبين" opened={openPrint} onClose={() => setOpenPrint(false)} id={editData?.id} />
