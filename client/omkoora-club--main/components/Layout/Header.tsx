@@ -233,7 +233,7 @@ const Header = (props: Props) => {
 
 
                         {/* Search */}
-                        <Tooltip label={"البحث بالرقم المدني"} position={"bottom"}>
+                        <Tooltip label={"البحث بالاسم أو الرقم المدني"} position={"bottom"}>
                             <ActionIcon variant="transparent" sx={{ '&:hover': { backgroundColor: 'rgba(255,255,255,0.1)' } }} onClick={() => setOpenShowModal(true)}>
                                 <Search size={20} color="white" />
                             </ActionIcon>
@@ -426,7 +426,7 @@ const Header = (props: Props) => {
                 </Stack>
             </Drawer>
 
-            <SearchPerson title="بحث بالرقم المدني" opened={openShowModal} data={null} onClose={() => setOpenShowModal(false)} />
+            <SearchPerson title="بحث بالاسم أو الرقم المدني" opened={openShowModal} data={null} onClose={() => setOpenShowModal(false)} />
             <ChangeMyPasswordModal opened={openChangePw} onClose={() => setOpenChangePw(false)} />
         </Box>
     );

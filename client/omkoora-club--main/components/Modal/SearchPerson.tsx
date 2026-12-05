@@ -1,11 +1,30 @@
-import { ActionIcon, Alert, Badge, Box, Button, Col, Divider, Grid, Group, Image, Select, Text, Stack, TextInput } from "@mantine/core";
-import {AlertTriangle, Check, InfoCircle, Search, X} from "tabler-icons-react";
+import { Alert, Badge, Box, Button, Center, Col, Divider, Grid, Group, Image, Loader, ScrollArea, Select, Text, Stack, TextInput } from "@mantine/core";
+import {AlertTriangle, ArrowRight, Check, InfoCircle, Search, X} from "tabler-icons-react";
 import React, {useEffect, useMemo, useState} from "react";
-import { useForm } from "@mantine/form";
+import { useDebouncedValue } from "@mantine/hooks";
 import Modal, { Props as ModalProps } from "./Modal";
-import {useAllTeams, useAssociatePlayer, useGetPerson} from "../../graphql";
+import {useAllTeams, useAssociatePlayer, useGetPerson, useSearchClubMembers, useSearchPersons} from "../../graphql";
 import useStore from "../../store/useStore";
 import {Notyf} from "notyf";
+import { ClubMemberResults, fullNameOf } from "../Search/ClubMemberResults";
+import { SEARCH_DEBOUNCE_MS, isSearchable, normalizeSearchQuery } from "../../lib/helpers/searchQuery";
+
+// بحث الشريط العلوي في لوحة النادي.
+//
+// كان يطلب الرقم المدني كاملاً ويقرأ سجلّ الأشخاص وحده: عضو الجمعية العمومية
+// الذي حُذف سجلّه من اللاعبين لا يظهر، ولا شيء يقول «لا نتائج» (العميل،
+// 2026-12-05). صار يبحث وهو يكتب، بالاسم أو الرقم المدني، في جمعية النادي وفي
+// سجلّ الأشخاص معاً؛ واختيار شخص يفتح بطاقته كما كانت.
+
+const personKind = (p: any) =>
+    p?.member ? "عضو فريق"
+        : p?.player ? "لاعب"
+            : p?.technicalApparatus ? "جهاز فني"
+                : p?.clubManagement ? "مجلس الإدارة"
+                    : "غير مصنّف";
+
+const personTeam = (p: any) =>
+    p?.member?.team?.name || p?.player?.team?.name || p?.technicalApparatus?.team?.name || "";
 
 
 type Props = {
@@ -15,12 +34,13 @@ type Props = {
 
 export const SearchPerson = (props: Props) => {
     const userData = useStore((state: any) => state.userData);
-    const {getInputProps, reset, onSubmit, setValues} = useForm({
-        initialValues: {cardNumber: "123654"}
-    });
+    const [query, setQuery] = useState("");
+    const [debounced] = useDebouncedValue(normalizeSearchQuery(query), SEARCH_DEBOUNCE_MS);
     const [loading, setLoading] = useState(false);
     const [person, setPerson] = useState<any>(null);
     const [getPerson, {data, error}] = useGetPerson();
+    const [searchPersons, {data: personsData, loading: loadingPersons}] = useSearchPersons();
+    const [searchMembers, {data: membersData, loading: loadingMembers, refetch: refetchMembers}] = useSearchClubMembers();
 
     // A person the club finds by civil number is often already in the system but
     // attached to nothing — "مسجّل سابقاً" with no way forward. The club can now
@@ -80,32 +100,50 @@ export const SearchPerson = (props: Props) => {
     };
 
     useEffect(() => {
-        if (data && "person" in data) {
+        // بطاقة فارغة لا تمحو الشخص الذي اختاره النادي من النتائج.
+        if (data?.person) {
             setPerson(data.person)
         }
     }, [data])
 
-    const onFormSubmit = ({cardNumber}: any) => {
-        setLoading(true)
+    // يبحث وهو يكتب: بحث واحد عند كل توقّف عن الكتابة.
+    const active = isSearchable(debounced);
+    useEffect(() => {
+        if (!props.opened || !active) return;
+        setPerson(null);
+        searchPersons({ variables: { query: debounced } });
+        searchMembers({ variables: { query: debounced } });
+    }, [debounced, props.opened]);
+
+    const people: any[] = active ? personsData?.searchPersons || [] : [];
+    const members: any[] = active ? membersData?.searchClubMembers || [] : [];
+    const searching = active && (loadingPersons || loadingMembers);
+    const searched = active && !searching && Boolean(personsData || membersData);
+
+    // بطاقة الشخص الكاملة (ناديه وفريقه وحالته) تُقرأ برقمه المدني عند اختياره.
+    const openPerson = (p: any) => {
+        if (!p?.card_number) { setPerson(p); return; }
+        setLoading(true);
         getPerson({
-            variables: {cardNumber },
+            variables: { cardNumber: p.card_number },
             fetchPolicy: "network-only",
-            onCompleted: () => {
-                setLoading(false)
+            onCompleted: (res: any) => {
+                setLoading(false);
+                setPerson(res?.person || p);
             },
-            onError: ({graphQLErrors}) => {
-                setLoading(false)
-                setLoading(false)
-            }
-        })
+            onError: () => {
+                setLoading(false);
+                setPerson(p);
+            },
+        });
     };
 
     const closeModal = () => {
         setLoading(false)
         setTeamId(null)
         setPerson(null)
+        setQuery("")
         props.onClose();
-        reset();
     };
 
     
@@ -122,23 +160,25 @@ export const SearchPerson = (props: Props) => {
             }
         >
             <Box sx={({ colors }) => ({padding: 20})}>
-                <form onSubmit={onSubmit(onFormSubmit)} id="submit_form">
                     <Grid gutter={20}>
                         <Col span={12} >
-                            <Group w={"100%"} noWrap={true} align="flex-end">
-                                <TextInput
-                                    placeholder="الرقم المدني"
-                                    withAsterisk
-                                    w={"100%"}
-                                    {...getInputProps("cardNumber")}
-                                />
-                                <ActionIcon variant="light" color="cyan" size={36} type="submit" loading={loading}>
-                                    <Search size={20} />
-                                </ActionIcon>
-                            </Group>
+                            <TextInput
+                                placeholder="اكتب الاسم أو الرقم المدني — تظهر النتائج وأنت تكتب"
+                                w={"100%"}
+                                data-autofocus
+                                icon={<Search size={18} />}
+                                rightSection={searching || loading ? <Loader size="xs" color="cyan" /> : null}
+                                value={query}
+                                onChange={(event) => setQuery(event.currentTarget.value)}
+                            />
                         </Col>
                         {person
                             ? <Col span={12} >
+                                {active && (people.length > 0 || members.length > 0) && (
+                                    <Button variant="subtle" size="xs" mb={8} px={4} leftIcon={<ArrowRight size={14} />} onClick={() => setPerson(null)}>
+                                        رجوع إلى النتائج
+                                    </Button>
+                                )}
                                 <Box>
                                     <Grid gutter={20}>
                                         <Col span={3} >
@@ -246,11 +286,62 @@ export const SearchPerson = (props: Props) => {
                                     ) : null}
                                 </Box>
                             </Col>
-                            : null
+                            : <Col span={12} >
+                                {!active ? (
+                                    <Text size="sm" color="gray.5" ta="center" py="md">
+                                        يبحث في الجمعية العمومية لناديك وفي اللاعبين والجهاز الفني والأعضاء.
+                                    </Text>
+                                ) : searching && !people.length && !members.length ? (
+                                    <Center py="lg"><Loader size="sm" color="cyan" /></Center>
+                                ) : searched && !people.length && !members.length ? (
+                                    <Text size="sm" color="gray.6" ta="center" py="lg">لا توجد نتائج مطابقة لـ«{debounced}»</Text>
+                                ) : (
+                                    <Stack spacing={12}>
+                                        {members.length > 0 && (
+                                            <ClubMemberResults
+                                                members={members}
+                                                onAttached={() => refetchMembers?.()}
+                                            />
+                                        )}
+                                        {members.length > 0 && people.length > 0 && (
+                                            <Divider label="أشخاص في النظام" labelPosition="center" />
+                                        )}
+                                        {people.length > 0 && (
+                                            <ScrollArea.Autosize mah={320}>
+                                                <Stack spacing={8}>
+                                                    {people.map((p: any) => (
+                                                        <Box
+                                                            key={p.id}
+                                                            role="button"
+                                                            onClick={() => openPerson(p)}
+                                                            sx={({ colors, radius }) => ({
+                                                                borderRadius: radius.md,
+                                                                cursor: "pointer",
+                                                                padding: "10px 12px",
+                                                                border: "1px solid " + colors.gray[2],
+                                                                "&:hover": { borderColor: colors.cyan[4], background: colors.cyan[0] },
+                                                            })}
+                                                        >
+                                                            <Group position="apart" noWrap>
+                                                                <Box>
+                                                                    <Text size="sm" weight={600} color="gray.8" lineClamp={1}>{fullNameOf(p)}</Text>
+                                                                    <Group spacing={8} mt={2}>
+                                                                        {p.card_number ? <Text size="xs" color="gray.5">الرقم المدني: {p.card_number}</Text> : null}
+                                                                        {personTeam(p) ? <Text size="xs" color="gray.5">· {personTeam(p)}</Text> : null}
+                                                                    </Group>
+                                                                </Box>
+                                                                <Badge color="cyan" variant="light" radius="sm">{personKind(p)}</Badge>
+                                                            </Group>
+                                                        </Box>
+                                                    ))}
+                                                </Stack>
+                                            </ScrollArea.Autosize>
+                                        )}
+                                    </Stack>
+                                )}
+                            </Col>
                         }
-                        
                     </Grid>
-                </form>
             </Box>
         </Modal>
     );
