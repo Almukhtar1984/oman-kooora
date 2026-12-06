@@ -9,6 +9,11 @@ export default (db, types) => {
         content: {
             type: types.STRING(50),
             allowNull: false
+        },
+        // اسم المرفق كما كتبه الفريق، أو بند النادي الذي أُرفق له — null للقديم.
+        label: {
+            type: types.STRING(100),
+            allowNull: true
         }
     },{
         timestamps: true,

@@ -32,6 +32,7 @@ const PAGES: Record<App, Record<string, ModuleKey>> = {
         "/requests": "teams", "/tracking": "teams", "/players_transfer": "teams", "/players_loan": "teams",
         "/releases": "teams", "/payments": "teams", "/fees": "teams",
         "/members": "members", "/membership": "members", "/member_accounts": "members", "/assembly": "members",
+        "/member_requirements": "members",
         "/messages": "messages", "/inbox": "messages", "/outbox": "messages",
         "/meetings": "meetings",
         "/blog": "news",

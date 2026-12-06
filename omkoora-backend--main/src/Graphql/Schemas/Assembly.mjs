@@ -10,6 +10,8 @@ export const typeDefs = gql`
         allAssemblyTeam(idTeam: ID, withClubMembers: Boolean): [Assembly!] #@auth(requires: user)
         # «إضافة عضو موجود»: البحث في جمعية نادي المستدعي بالاسم أو الرقم المدني أو رقم العضوية.
         searchClubMembers(query: String!): [Assembly!] @auth(requires: user)
+        # ما يطلبه النادي من مرفقات عند «تسجيل عضو جديد» (نادي المستدعي؛ والسوبر أدمن يسمّي النادي).
+        memberAttachmentRequirements(idClub: ID): [String!]! @auth(requires: user)
     }
 
     extend type Mutation {
@@ -30,6 +32,9 @@ export const typeDefs = gql`
 
         # عضو الجمعية العمومية بلا فريق يُضمّ إلى فريق من فرق ناديه (النادي أو السوبر أدمن).
         attachMemberToTeam(idAssembly: ID!, idTeam: ID!): statusUpdate @auth(requires: user)
+
+        # النادي يكتب ما يطلبه من مرفقات عند «تسجيل عضو جديد» — خمسة بنود على الأكثر.
+        setMemberAttachmentRequirements(items: [String!]!, idClub: ID): [String!] @auth(requires: user)
     }
 
     type AssemblyAffiliation {
@@ -101,6 +106,8 @@ export const typeDefs = gql`
         membership_form:    Upload
         guardian_form:      Upload
         attachments:        [Upload]
+        # اسم كل مرفق بترتيبه: بند النادي الذي أُرفق له، أو ما كتبه الفريق.
+        attachment_labels:  [String]
 
         membership_date:    String
         gender:             Gander

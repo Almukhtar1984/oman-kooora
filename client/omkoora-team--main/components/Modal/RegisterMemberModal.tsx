@@ -8,10 +8,18 @@ import dayjs from "dayjs";
 import {Notyf} from "notyf";
 import TextInput from "../Input/TextInput";
 import Modal, {Props as ModalProps} from "./Modal";
-import {AllAssembly, useRegisterMember} from "../../graphql";
+import MemberAttachmentsFields from "./MemberAttachmentsFields";
+import {AllAssembly, useMemberAttachmentRequirements, useRegisterMember} from "../../graphql";
 import {
-    DOCUMENT_TYPES, GUARDIAN_AGE, MAX_EXTRA_ATTACHMENTS, MAX_FILE_MB, needsGuardian, tooBig,
+    DOCUMENT_TYPES, GUARDIAN_AGE, MAX_FILE_MB, needsGuardian, tooBig,
 } from "../../lib/helpers/memberDocuments";
+import {
+    OtherAttachment, buildAttachments, cleanRequirements, missingRequired, otherProblem,
+} from "../../lib/helpers/memberRequirements";
+
+/** أخطاء المرفقات الأخرى تُمحى حين تتغيّر القائمة — فالترتيب تغيّر. */
+const withoutOtherErrors = (errors: Record<string, string | null>) =>
+    Object.fromEntries(Object.entries(errors).filter(([key]) => !key.startsWith("other_")));
 
 type Props = {
     idTeam?: string;
@@ -37,6 +45,10 @@ const digits = (value: string) => String(value || "")
 // «تسجيل عضو جديد» — بابٌ واحد بدل ثلاثة (العميل، 2026-11-08). الفريق لا يختار
 // قبل التسجيل لاعباً أو جهازاً فنياً أو مجلس إدارة: يسجّل العضو فيدخل العضوية،
 // والنادي يعتمده، ثم يختار الفريق تصنيفه من بطاقته.
+//
+// المنصة لا تطلب صور البطاقة المدنية (العميل، 2026-12-06: «مسؤولية قانونية،
+// نلغيها»): النادي يكتب ما يطلبه من مرفقات فيظهر هنا «بطلب النادي»، ولكلّ بندٍ
+// ملفه. وما زاد «مرفقات أخرى» يكتب الفريق اسم كلٍّ منها.
 export const RegisterMemberModal = ({idTeam, onRegistered, ...props}: Props) => {
     const form = useForm({
         initialValues: init,
@@ -49,41 +61,45 @@ export const RegisterMemberModal = ({idTeam, onRegistered, ...props}: Props) => 
             phone: (v) => (/^\+?\d{8,15}$/.test(digits(v)) ? null : "رقم الهاتف غير صالح"),
         },
     });
-    const [nationalID, setNationalID] = useState<File[]>([]);
-    const [nationalIDBack, setNationalIDBack] = useState<File[]>([]);
     const [picture, setPicture] = useState<File[]>([]);
     const [membershipForm, setMembershipForm] = useState<File | null>(null);
     const [guardianForm, setGuardianForm] = useState<File | null>(null);
-    const [extras, setExtras] = useState<File[]>([]);
+    const [requiredFiles, setRequiredFiles] = useState<Record<string, File | null>>({});
+    const [others, setOthers] = useState<OtherAttachment[]>([]);
     const [docErrors, setDocErrors] = useState<Record<string, string | null>>({});
     const minor = needsGuardian(form.values.date_birth);
-    const openFront = useRef<() => void>(null);
-    const openBack = useRef<() => void>(null);
     const openPicture = useRef<() => void>(null);
     const [registerMember, {loading}] = useRegisterMember();
+    const {data: requirementsData} = useMemberAttachmentRequirements({skip: !props.opened});
+    const requirements = cleanRequirements(requirementsData?.memberAttachmentRequirements || []);
 
     const closeModal = () => {
         form.reset();
-        setNationalID([]);
-        setNationalIDBack([]);
         setPicture([]);
         setMembershipForm(null);
         setGuardianForm(null);
-        setExtras([]);
+        setRequiredFiles({});
+        setOthers([]);
         setDocErrors({});
         props.onClose();
     };
 
-    // الاستمارتان من شروط التسجيل: لا يصل الطلب إلى النادي ناقصاً ثم يُرفض.
+
+    // الاستمارتان وما يطلبه النادي من شروط التسجيل: لا يصل الطلب إلى النادي ناقصاً ثم يُرفض.
     const checkDocuments = () => {
+        const big = `الملف أكبر من ${MAX_FILE_MB} ميغابايت`;
+        const missing = new Set(missingRequired(requirements, requiredFiles));
         const errors: Record<string, string | null> = {
-            membership_form: !membershipForm ? "أرفق استمارة طلب العضوية"
-                : tooBig(membershipForm) ? `الملف أكبر من ${MAX_FILE_MB} ميغابايت` : null,
+            membership_form: !membershipForm ? "أرفق استمارة طلب العضوية" : tooBig(membershipForm) ? big : null,
             guardian_form: minor && !guardianForm ? `العضو دون ${GUARDIAN_AGE} سنة — أرفق تعهد ولي الأمر`
-                : tooBig(guardianForm) ? `الملف أكبر من ${MAX_FILE_MB} ميغابايت` : null,
-            attachments: extras.length > MAX_EXTRA_ATTACHMENTS ? `${MAX_EXTRA_ATTACHMENTS} ملفات على الأكثر`
-                : extras.some(tooBig) ? `ملفٌ أكبر من ${MAX_FILE_MB} ميغابايت` : null,
+                : tooBig(guardianForm) ? big : null,
         };
+        requirements.forEach((item, index) => {
+            errors[`required_${index}`] = missing.has(item) ? "مطلوب بطلب النادي" : tooBig(requiredFiles[item]) ? big : null;
+        });
+        others.forEach((other, index) => {
+            errors[`other_${index}`] = otherProblem(other) || (tooBig(other.file) ? big : null);
+        });
         setDocErrors(errors);
         return Object.values(errors).every((error) => !error);
     };
@@ -91,6 +107,7 @@ export const RegisterMemberModal = ({idTeam, onRegistered, ...props}: Props) => 
     const onSubmit = (values: typeof init) => {
         if (!checkDocuments()) return;
         const notyf = new Notyf({position: {x: "right", y: "bottom"}});
+        const attachments = buildAttachments(requirements, requiredFiles, others);
         registerMember({
             variables: {
                 content: {
@@ -103,12 +120,11 @@ export const RegisterMemberModal = ({idTeam, onRegistered, ...props}: Props) => 
                     phone: digits(values.phone),
                     gender: values.gender,
                     personal_picture: picture?.[0],
-                    nationalID: nationalID?.[0],
-                    nationalIDBack: nationalIDBack?.[0],
                     membership_form: membershipForm,
                     // التعهد لمن هو دون 18 وحده — وإن بقي من تاريخٍ عُدّل بعده لا يُرسل.
                     guardian_form: minor ? guardianForm : null,
-                    attachments: extras,
+                    attachments: attachments.files,
+                    attachment_labels: attachments.labels,
                 },
             },
             refetchQueries: idTeam ? [{query: AllAssembly, variables: {idTeam}}] : [AllAssembly],
@@ -174,7 +190,8 @@ export const RegisterMemberModal = ({idTeam, onRegistered, ...props}: Props) => 
                 <Alert color="blue" icon={<InfoCircle size={16} />} mb="md">
                     يدخل العضو «العضوية» مباشرة ويُرسل طلبه إلى النادي مع رسوم العضوية السنوية.
                     بعد اعتماد النادي اختر تصنيفه — لاعب أو جهاز فني أو مجلس إدارة — من بطاقته.
-                    ويُرفق مع الطلب: استمارة طلب العضوية، وتعهد ولي الأمر لمن هو دون {GUARDIAN_AGE} سنة.
+                    ويُرفق مع الطلب: استمارة طلب العضوية، وتعهد ولي الأمر لمن هو دون {GUARDIAN_AGE} سنة
+                    {requirements.length ? "، وما يطلبه النادي أدناه." : "."}
                 </Alert>
                 <form onSubmit={form.onSubmit(onSubmit, () => checkDocuments())} id="register_member_form">
                     <Grid gutter={16}>
@@ -220,8 +237,6 @@ export const RegisterMemberModal = ({idTeam, onRegistered, ...props}: Props) => 
                             />
                         </Col>
                         {upload("الصورة الشخصية", picture, setPicture, openPicture)}
-                        {upload("البطاقة المدنية — الوجه الأمامي", nationalID, setNationalID, openFront)}
-                        {upload("البطاقة المدنية — الوجه الخلفي", nationalIDBack, setNationalIDBack, openBack)}
 
                         <Col span={12} sm={minor ? 6 : 12}>
                             <FileInput
@@ -251,19 +266,17 @@ export const RegisterMemberModal = ({idTeam, onRegistered, ...props}: Props) => 
                                 />
                             </Col>
                         ) : null}
-                        <Col span={12}>
-                            <FileInput
-                                label="مرفقات أخرى (اختياري)"
-                                description={`حتى ${MAX_EXTRA_ATTACHMENTS} ملفات — بطاقة ولي الأمر أو أي مستند آخر`}
-                                multiple
-                                clearable
-                                icon={<Paperclip size={16} />}
-                                accept={DOCUMENT_TYPES}
-                                value={extras}
-                                onChange={(files) => { setExtras(files); setDocErrors((e) => ({...e, attachments: null})); }}
-                                error={docErrors.attachments}
-                            />
-                        </Col>
+                        <MemberAttachmentsFields
+                            requirements={requirements}
+                            requiredFiles={requiredFiles}
+                            onRequiredChange={(item, file) => {
+                                setRequiredFiles((current) => ({...current, [item]: file}));
+                                setDocErrors((e) => ({...e, [`required_${requirements.indexOf(item)}`]: null}));
+                            }}
+                            others={others}
+                            onOthersChange={(next) => { setOthers(next); setDocErrors((e) => withoutOtherErrors(e)); }}
+                            errors={docErrors}
+                        />
                     </Grid>
                 </form>
             </Box>

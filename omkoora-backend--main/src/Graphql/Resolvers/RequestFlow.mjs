@@ -16,6 +16,7 @@ import {
 import { pendingApprover } from "../../Helpers/transferFlow.mjs";
 import { feeLabel, feeTypeFor } from "../../Helpers/clubFees.mjs";
 import { memberFile, playerFile, releaseFile, teamFile, transferFile } from "../../Helpers/requestFile.mjs";
+import { parseRequirements } from "../../Helpers/memberRegistration.mjs";
 
 const { Op } = sequelize;
 
@@ -265,10 +266,16 @@ const fileOf = async ({ entity_type, entity_id }) => {
     if (entity_type === "assembly") {
         const row = await Assembly.findByPk(entity_id, { paranoid: false, include: [TEAM_NAME] });
         if (!row) return null;
-        const extras = await Attachment.findAll({
-            where: { id_assembly: row.id }, attributes: ["content"], order: [["createdAt", "ASC"]],
+        const [extras, club] = await Promise.all([
+            Attachment.findAll({
+                where: { id_assembly: row.id }, attributes: ["content", "label"], order: [["createdAt", "ASC"]],
+            }),
+            row.id_club ? Club.findByPk(row.id_club, { attributes: ["id", "member_attachments"] }) : null,
+        ]);
+        return memberFile(row.get({ plain: true }), {
+            extras: extras.map((item) => ({ content: item.content, label: item.label })),
+            requirements: parseRequirements(club?.member_attachments),
         });
-        return memberFile(row.get({ plain: true }), { extras: extras.map((item) => item.content) });
     }
     if (entity_type === "player") {
         const row = await Players.findByPk(entity_id, { include: [PERSON_FILE, TEAM_NAME] });

@@ -19,6 +19,7 @@ interface VariableProps {
         membership_form?: File | null;
         guardian_form?:   File | null;
         attachments?:     File[];
+        attachment_labels?: string[];
     };
 }
 

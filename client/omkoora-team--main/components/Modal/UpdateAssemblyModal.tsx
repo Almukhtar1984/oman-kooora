@@ -5,14 +5,18 @@ import React, {useEffect, useRef, useState} from "react";
 import { useForm } from "@mantine/form";
 import TextInput from "../Input/TextInput";
 import Modal, { Props as ModalProps } from "./Modal";
-import {AllAssembly, useAddAssembly, useUpdateAssembly} from "../../graphql";
+import {AllAssembly, useAddAssembly, useMemberAttachmentRequirements, useUpdateAssembly} from "../../graphql";
 import useStore from "../../store/useStore";
 import {DateInput} from "@mantine/dates";
 import {Dropzone, IMAGE_MIME_TYPE} from "@mantine/dropzone";
 import {searchSortedData} from "../../lib/helpers/sort";
 import dayjs from "dayjs";
 import { parseDate } from "../../lib/helpers/date";
-import { DOCUMENT_TYPES, GUARDIAN_AGE, MAX_EXTRA_ATTACHMENTS, needsGuardian } from "../../lib/helpers/memberDocuments";
+import { DOCUMENT_TYPES, GUARDIAN_AGE, needsGuardian } from "../../lib/helpers/memberDocuments";
+import {
+    OtherAttachment, buildAttachments, cleanRequirements, otherProblem,
+} from "../../lib/helpers/memberRequirements";
+import MemberAttachmentsFields from "./MemberAttachmentsFields";
 
 // تاريخٌ فارغ يبقى فارغاً — لا 1970-01-01 من new Date(null).
 const dayOrNull = (value: any) => (value ? new Date(value) : null);
@@ -27,18 +31,18 @@ type Props = {
 export const UpdateAssemblyModal = ({data, ...props}: Props) => {
     const userData = useStore((state: any) => state.userData);
     const {getInputProps, reset, onSubmit, setValues, values} = useForm<any>();
-    const [nationalID, setNationalID] = useState<File[]>([]);
-    const [nationalIDBack, setNationalIDBack] = useState<File[]>([]);
     const [personalPicture, setPersonalPicture] = useState<File[]>([]);
     // الاستمارتان والمرفقات: الفريق يستكمل بها طلباً ردّه النادي ناقصاً (العميل، 2026-11-19).
     const [membershipForm, setMembershipForm] = useState<File | null>(null);
     const [guardianForm, setGuardianForm] = useState<File | null>(null);
-    const [extras, setExtras] = useState<File[]>([]);
-    const [extrasError, setExtrasError] = useState<string | null>(null);
+    // المرفقات بأسمائها، وما يطلبه النادي (العميل، 2026-12-06) — تُضاف إلى ما في الطلب.
+    const [requiredFiles, setRequiredFiles] = useState<Record<string, File | null>>({});
+    const [others, setOthers] = useState<OtherAttachment[]>([]);
+    const [attachmentErrors, setAttachmentErrors] = useState<Record<string, string | null>>({});
+    const {data: requirementsData} = useMemberAttachmentRequirements({skip: !props.opened});
+    const requirements = cleanRequirements(requirementsData?.memberAttachmentRequirements || []);
     const minor = needsGuardian(values?.date_birth || null);
     const [loading, setLoading] = useState(false);
-    const openRef = useRef<() => void>(null);
-    const openRefBack = useRef<() => void>(null);
     const openRefPicture = useRef<() => void>(null);
     const [updateAssembly] = useUpdateAssembly();
 
@@ -62,7 +66,10 @@ export const UpdateAssemblyModal = ({data, ...props}: Props) => {
     }, [data, props.opened]);
 
     const onFormSubmit = ({first_name, second_name, third_name, tribe, date_birth, card_number, phone, type, membership_date, gender, subscription_date}: any) => {
-        if (extras.length > MAX_EXTRA_ATTACHMENTS) { setExtrasError(`${MAX_EXTRA_ATTACHMENTS} ملفات على الأكثر`); return; }
+        const errors = Object.fromEntries(others.map((other, index) => [`other_${index}`, otherProblem(other)]));
+        setAttachmentErrors(errors);
+        if (Object.values(errors).some(Boolean)) return;
+        const attachments = buildAttachments(requirements, requiredFiles, others);
         setLoading(true)
         updateAssembly({
             variables: {
@@ -77,12 +84,11 @@ export const UpdateAssemblyModal = ({data, ...props}: Props) => {
                     phone,
                     type,
 
-                    nationalID: nationalID?.[0] || null,
-                    nationalIDBack: nationalIDBack?.[0] || null,
                     personal_picture: personalPicture?.[0] || null,
                     membership_form: membershipForm,
                     guardian_form: guardianForm,
-                    attachments: extras,
+                    attachments: attachments.files,
+                    attachment_labels: attachments.labels,
                     membership_date: formatOrNull(membership_date),
                     gender,
                     subscription_date: formatOrNull(subscription_date)
@@ -103,13 +109,12 @@ export const UpdateAssemblyModal = ({data, ...props}: Props) => {
 
     const closeModal = () => {
         setLoading(false)
-        setNationalID([])
-        setNationalIDBack([])
         setPersonalPicture([])
         setMembershipForm(null)
         setGuardianForm(null)
-        setExtras([])
-        setExtrasError(null)
+        setRequiredFiles({})
+        setOthers([])
+        setAttachmentErrors({})
         props.onClose();
         reset();
     };
@@ -268,52 +273,6 @@ export const UpdateAssemblyModal = ({data, ...props}: Props) => {
                             </Dropzone>
                         </Col>
 
-                        <Col span={12} >
-                            <Text size={"sm"} mb={10} >
-                                مرفق صورة الواجهة الامامية للبطاقة المدنية (image)
-                                {nationalID && nationalID?.length > 0 ? <Text color={"green"} span={true}> تم الرفع </Text> : null}
-                            </Text>
-                            <Dropzone
-                                openRef={openRef}
-                                activateOnClick={false}
-                                multiple={false}
-                                onDrop={(file) => setNationalID(file)}
-                                styles={{ inner: { pointerEvents: 'all' } }}
-                                maxSize={3 * 1024 ** 2}
-                                accept={IMAGE_MIME_TYPE}
-                            >
-                                <Group position="center">
-                                    <Button onClick={() => {
-                                        // @ts-ignore
-                                        return openRef ? openRef?.current() : undefined
-                                    }}>اختار ملف / اسحب ملف الى هنا</Button>
-                                </Group>
-                            </Dropzone>
-                        </Col>
-                        
-                        <Col span={12} >
-                            <Text size={"sm"} mb={10} >
-                                مرفق صورة الواجهة الخلفية للبطاقة المدنية (image)
-                                {nationalIDBack && nationalIDBack?.length > 0 ? <Text color={"green"} span={true}> تم الرفع </Text> : null}
-                            </Text>
-                            <Dropzone
-                                openRef={openRefBack}
-                                activateOnClick={false}
-                                multiple={false}
-                                onDrop={(file) => setNationalIDBack(file)}
-                                styles={{ inner: { pointerEvents: 'all' } }}
-                                maxSize={3 * 1024 ** 2}
-                                accept={IMAGE_MIME_TYPE}
-                            >
-                                <Group position="center">
-                                    <Button onClick={() => {
-                                        // @ts-ignore
-                                        return openRefBack ? openRefBack?.current() : undefined
-                                    }}>اختار ملف / اسحب ملف الى هنا</Button>
-                                </Group>
-                            </Dropzone>
-                        </Col>
-
                         <Col span={12} sm={minor ? 6 : 12}>
                             <FileInput
                                 label="استمارة طلب العضوية"
@@ -338,19 +297,15 @@ export const UpdateAssemblyModal = ({data, ...props}: Props) => {
                                 />
                             </Col>
                         ) : null}
-                        <Col span={12}>
-                            <FileInput
-                                label="إضافة مرفقات"
-                                description={`تُضاف إلى مرفقات العضو — حتى ${MAX_EXTRA_ATTACHMENTS} ملفات في المرة`}
-                                multiple
-                                clearable
-                                icon={<Paperclip size={16} />}
-                                accept={DOCUMENT_TYPES}
-                                value={extras}
-                                onChange={(files) => { setExtras(files); setExtrasError(null); }}
-                                error={extrasError}
-                            />
-                        </Col>
+                        <MemberAttachmentsFields
+                            mode="edit"
+                            requirements={requirements}
+                            requiredFiles={requiredFiles}
+                            onRequiredChange={(item, file) => setRequiredFiles((current) => ({...current, [item]: file}))}
+                            others={others}
+                            onOthersChange={(next) => { setOthers(next); setAttachmentErrors({}); }}
+                            errors={attachmentErrors}
+                        />
                     </Grid>
                 </form>
             </Box>

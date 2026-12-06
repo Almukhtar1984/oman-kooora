@@ -40,8 +40,8 @@ check("تاريخ الميلاد مع العمر", valueOf(member, "تاريخ �
 check("الجنس بالعربية", valueOf(member, "الجنس"), "ذكر");
 check("فريقه", valueOf(member, "الفريق"), "فريق النصر");
 check("الحقل الفارغ غير المطلوب لا يُعرض", valueOf(member, "رقم العضوية"), null);
-check("ما لم يُرفق يُسمّى", member.missing,
-    ["البطاقة المدنية — الوجه الأمامي", "البطاقة المدنية — الوجه الخلفي", "الصورة الشخصية", "استمارة طلب العضوية"]);
+// البطاقة المدنية لم تعد تُطلب (العميل، 2026-12-06: «مسؤولية قانونية، نلغيها»).
+check("ما لم يُرفق يُسمّى — بلا البطاقة المدنية", member.missing, ["الصورة الشخصية", "استمارة طلب العضوية"]);
 check("ولا مستندات تُعرض", member.documents, []);
 
 const complete = memberFile({
@@ -63,6 +63,23 @@ check("ومع التعهد يكتمل", memberFile({
     nationalID: "f.jpg", nationalIDBack: "b.jpg", personal_picture: "p.png", membership_form: "form.pdf", guardian_form: "g.pdf",
 }, { today }).missing, []);
 check("بلا رقم مدني يُذكر ناقصاً", memberFile({ first_name: "س" }, { today }).missing.includes("الرقم المدني"), true);
+
+// المرفقات بأسمائها، وما طلبه النادي (العميل، 2026-12-06).
+const named = memberFile({
+    first_name: "س", second_name: "ع", tribe: "ق", card_number: "1", date_birth: "2000-01-01", phone: "9",
+    personal_picture: "p.png", membership_form: "form.pdf",
+}, {
+    extras: [{ content: "a.pdf", label: "شهادة لياقة" }, { content: "b.pdf", label: null }, "c.pdf"],
+    requirements: ["شهادة لياقة", "صورة جواز السفر"],
+    today,
+});
+check("المرفق باسمه، وما لم يُسمَّ «مرفق n» بترتيبه",
+    named.documents.map((doc) => doc.label).slice(-3), ["شهادة لياقة", "مرفق 2", "مرفق 3"]);
+check("وبند النادي الذي لم يُرفق يُذكر ناقصاً", named.missing, ["صورة جواز السفر (بطلب النادي)"]);
+check("وبطاقةٌ مدنية أُرفقت في طلبٍ قديم تُعرض", memberFile({
+    first_name: "س", second_name: "ع", tribe: "ق", card_number: "1", date_birth: "2000-01-01", phone: "9",
+    nationalID: "f.jpg", personal_picture: "p.png", membership_form: "form.pdf",
+}, { today }).documents.map((doc) => doc.label)[0], "البطاقة المدنية — الوجه الأمامي");
 
 // ── تسجيل لاعب ──────────────────────────────────────────────────────────
 const minor = playerFile({

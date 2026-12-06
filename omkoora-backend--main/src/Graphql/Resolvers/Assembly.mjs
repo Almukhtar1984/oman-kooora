@@ -16,7 +16,8 @@ import {
 import { openFlow } from "../../Helpers/requestFlowRunner.mjs";
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import {
-    assemblyUpdateFields, documentsProblem, normalizeCardNumber, registrationProblem,
+    assemblyUpdateFields, documentsProblem, normalizeCardNumber, parseRequirements, registrationProblem,
+    requirementsProblem, serializeRequirements, MAX_LABEL_LENGTH,
 } from "../../Helpers/memberRegistration.mjs";
 import { attachmentProblem, extensionOf } from "../../Helpers/messageComments.mjs";
 
@@ -67,14 +68,24 @@ const refuseMember = async (caller, id) => {
     return problem ? new ApolloError(problem.message, problem.code) : null;
 };
 
-/** المرفقات الأخرى للعضو — في جدول المرفقات. */
-const saveExtras = async (uploads, idAssembly) => {
-    const names = await Promise.all(((await uploads) || []).filter(Boolean).map(saveDocument));
+/**
+ * المرفقات الأخرى للعضو — في جدول المرفقات، كلٌّ باسمه (labels[i] للملف i).
+ * ما لم يُسمَّ يُحفظ بلا اسم، فيُعرض «مرفق n» بترتيبه.
+ */
+const saveExtras = async (uploads, idAssembly, labels = []) => {
+    const pairs = ((await uploads) || [])
+        .map((upload, index) => ({ upload, label: String(labels?.[index] ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_LABEL_LENGTH) || null }))
+        .filter(({ upload }) => Boolean(upload));
+    const names = await Promise.all(pairs.map(({ upload }) => saveDocument(upload)));
     if (names.length) {
-        await Attachment.bulkCreate(names.map((content) => ({ content, id_assembly: idAssembly })));
+        await Attachment.bulkCreate(names.map((content, index) => ({ content, label: pairs[index].label, id_assembly: idAssembly })));
     }
     return names;
 };
+
+/** المرفقات التي يطلبها نادي المستدعي — أو نادٍ يسمّيه السوبر أدمن. */
+const requirementsClubId = async (context, idClub) =>
+    String(context?.user?.role) === "1" ? idClub || null : callerClubId(context);
 
 
 dotenv.config();
@@ -107,6 +118,19 @@ export const resolvers = {
         // «إضافة عضو موجود»: البحث في جمعية النادي نفسها — لا في سجلّ الأشخاص
         // وحده، ففيه من لا فريق له ومن حُذف شخصه (2026-12-05). النادي يرى جمعيته،
         // والسوبر أدمن الكل، وغيرهما لا شيء.
+        // ما يطلبه النادي من مرفقات عند «تسجيل عضو جديد» — للنادي وفرقه.
+        memberAttachmentRequirements: async (obj, { idClub }, context) => {
+            try {
+                const id = await requirementsClubId(context, idClub);
+                if (!id) return [];
+                const club = await Club.findByPk(id, { attributes: ["id", "member_attachments"] });
+                return parseRequirements(club?.member_attachments);
+            } catch (error) {
+                logger.error(`Assembly.memberAttachmentRequirements: ${error?.message || error}`);
+                throw new ApolloError("تعذّر قراءة المرفقات المطلوبة");
+            }
+        },
+
         searchClubMembers: async (obj, { query }, context) => {
             try {
                 const q = (query || "").trim();
@@ -258,6 +282,27 @@ export const resolvers = {
     Mutation: {
         // يضمّ عضو الجمعية العمومية الذي لا فريق له إلى فريق من فرق النادي، فيراه
         // الفريق في «العضوية» ويختار تصنيفه. من في فريقٍ آخر يُنقل بطلب انتقال.
+        // النادي يكتب ما يطلبه من مرفقات: «خلي النادي هو يكتب ايش المرفقات» (العميل، 2026-12-06).
+        setMemberAttachmentRequirements: async (obj, { items, idClub }, context) => {
+            try {
+                const role = String(context?.user?.role ?? "");
+                if (role !== "1" && role !== "2") {
+                    return new ApolloError("النادي وحده يحدّد المرفقات المطلوبة", "FORBIDDEN_ROLE");
+                }
+                const id = await requirementsClubId(context, idClub);
+                if (!id) return new ApolloError("لم يُعرف النادي", "CLUB_NOT_FOUND");
+                const problem = requirementsProblem(items);
+                if (problem) return new ApolloError(problem, "INVALID_REQUIREMENTS");
+                const club = await Club.findByPk(id, { attributes: ["id", "member_attachments"] });
+                if (!club) return new ApolloError("لم يُعرف النادي", "CLUB_NOT_FOUND");
+                await club.update({ member_attachments: serializeRequirements(items) });
+                return parseRequirements(club.member_attachments);
+            } catch (error) {
+                logger.error(`Assembly.setMemberAttachmentRequirements: ${error?.message || error}`);
+                throw new ApolloError("تعذّر حفظ المرفقات المطلوبة");
+            }
+        },
+
         attachMemberToTeam: async (obj, { idAssembly, idTeam }, context) => {
             const caller = await callerOf(context);
             const row = idAssembly ? await Assembly.findByPk(idAssembly) : null;
@@ -291,12 +336,15 @@ export const resolvers = {
 
                 const problem = registrationProblem(content);
                 if (problem) return new ApolloError(problem, "INVALID_MEMBER");
-                const attachments = ((await content.attachments) || []).filter(Boolean);
+                const attachments = (await content.attachments) || [];
+                const club = await Club.findByPk(team.id_club, { attributes: ["id", "member_attachments"] });
                 const missingDocuments = documentsProblem({
                     date_birth: content.date_birth,
                     membership_form: content.membership_form,
                     guardian_form: content.guardian_form,
-                    attachments,
+                    attachments: attachments.filter(Boolean),
+                    labels: (content.attachment_labels || []).filter((_, index) => Boolean(attachments[index])),
+                    requirements: parseRequirements(club?.member_attachments),
                 });
                 if (missingDocuments) return new ApolloError(missingDocuments, "MISSING_DOCUMENTS");
                 const card = normalizeCardNumber(content.card_number);
@@ -315,8 +363,10 @@ export const resolvers = {
                     );
                 }
 
-                const [nationalID, nationalIDBack, personal_picture, membership_form, guardian_form] = await Promise.all([
-                    saveImage(content.nationalID), saveImage(content.nationalIDBack), saveImage(content.personal_picture),
+                // صور البطاقة المدنية لا تُطلب ولا تُحفظ من هذا الباب (العميل، 2026-12-06:
+                // «مسؤولية قانونية، نلغيها») — وإن أرسلتها نسخةٌ قديمة من الواجهة.
+                const [personal_picture, membership_form, guardian_form] = await Promise.all([
+                    saveImage(content.personal_picture),
                     saveDocument(content.membership_form), saveDocument(content.guardian_form),
                 ]);
 
@@ -326,12 +376,12 @@ export const resolvers = {
                     date_birth: content.date_birth, card_number: card,
                     phone: normalizeCardNumber(content.phone), gender: content.gender || "male",
                     type: content.type || null,
-                    nationalID, nationalIDBack, personal_picture, membership_form, guardian_form,
+                    personal_picture, membership_form, guardian_form,
                     status: "waiting_club",
                     id_team: idTeam, id_club: team.id_club,
                 });
 
-                await saveExtras(attachments, member.id);
+                await saveExtras(attachments, member.id, content.attachment_labels);
 
                 const flow = await openFlow({
                     request_type: "member_registration", entity_type: "assembly", entity_id: member.id,
@@ -469,7 +519,7 @@ export const resolvers = {
                     Object.entries({ nationalID, nationalIDBack, personal_picture, membership_form, guardian_form })
                         .filter(([, name]) => Boolean(name))
                 );
-                const extras = await saveExtras(content.attachments, id);
+                const extras = await saveExtras(content.attachments, id, content.attachment_labels);
 
                 const fields = ownershipFieldsFor(caller, assemblyUpdateFields(content));
                 const [count] = await Assembly.update({ ...fields, ...files }, { where: { id } });

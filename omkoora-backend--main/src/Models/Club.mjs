@@ -39,6 +39,12 @@ export default (db, types) => {
             type: types.TEXT,
             allowNull: true
         },
+        // ما يطلبه النادي من مرفقات عند «تسجيل عضو جديد» (JSON) — null: لا شيء.
+        // Helpers/memberRegistration.mjs
+        member_attachments: {
+            type: types.TEXT,
+            allowNull: true
+        },
         mohafada: {
             type: types.ENUM,
             values: [ "ظفار",

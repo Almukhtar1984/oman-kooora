@@ -44,6 +44,7 @@ vi.mock("../../graphql", () => ({
     useAssembly: () => [h.getAssembly, h.assemblyResult],
     useUpdateAssembly: () => [vi.fn()],
     useAddAssembly: () => [vi.fn()],
+    useMemberAttachmentRequirements: () => ({ data: { memberAttachmentRequirements: [] } }),
     AllAssembly: {},
 }));
 

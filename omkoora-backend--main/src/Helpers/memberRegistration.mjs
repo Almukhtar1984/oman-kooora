@@ -43,8 +43,61 @@ export const registrationProblem = (content = {}) => {
 /** سنّ من يحتاج تعهد ولي الأمر: من هو دونها. */
 export const GUARDIAN_AGE = 18;
 
-/** وما يرفعه الفريق فوق ذلك — طلب الرفع يحمل عشرة ملفات، خمسة منها للصور والاستمارتين. */
-export const MAX_EXTRA_ATTACHMENTS = 5;
+// المرفقات بأسمائها، والنادي يكتب ما يطلبه (العميل، 2026-12-06).
+//
+// «البطاقة المدنية الوجه الأمامي والخلفي… هذا مسؤولية قانونية، نلغيها»: المنصة
+// لا تطلب صور البطاقة المدنية. «خلي النادي هو يكتب ايش المرفقات… يجب أن يرفق
+// كذا وكذا بناءً على طلب النادي»: النادي يكتب بنوده، والفريق يُرفق لكلٍّ منها
+// ملفاً. وما زاد «مرفقات أخرى» يكتب الفريق اسم كلٍّ منها: «يرفق ويكتب اسمه».
+
+/** طلب الرفع يحمل عشرة ملفات: الصورة الشخصية والاستمارتان، وسبعة للمرفقات. */
+export const MAX_ATTACHMENTS = 7;
+/** بنود النادي: خمسة على الأكثر، فيبقى للفريق مرفقان آخران على الأقل. */
+export const MAX_CLUB_REQUIREMENTS = 5;
+export const MAX_LABEL_LENGTH = 100;
+
+const cleanLabel = (value) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_LABEL_LENGTH);
+
+/** بنود النادي كما خُزِّنت (JSON أو مصفوفة أو لا شيء) — نظيفة، بلا تكرار، خمسة على الأكثر. */
+export const parseRequirements = (stored) => {
+    let list = stored;
+    if (typeof stored === "string") {
+        try { list = JSON.parse(stored); } catch { return []; }
+    }
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    return list.map(cleanLabel).filter((item) => item && !seen.has(item) && seen.add(item)).slice(0, MAX_CLUB_REQUIREMENTS);
+};
+
+/** ما يُخزَّن: JSON، أو null حين لا يطلب النادي شيئاً. */
+export const serializeRequirements = (items) => {
+    const clean = parseRequirements(items);
+    return clean.length ? JSON.stringify(clean) : null;
+};
+
+/** لماذا تُرفض هذه البنود — أو null. */
+export const requirementsProblem = (items) => {
+    const list = (items || []).map(cleanLabel).filter(Boolean);
+    if (list.length > MAX_CLUB_REQUIREMENTS) return `${MAX_CLUB_REQUIREMENTS} مرفقات مطلوبة على الأكثر`;
+    if (new Set(list).size !== list.length) return "بندٌ مكرّر في المرفقات المطلوبة";
+    if ((items || []).some((item) => String(item ?? "").trim().length > MAX_LABEL_LENGTH)) {
+        return `اسم المرفق ${MAX_LABEL_LENGTH} حرف على الأكثر`;
+    }
+    return null;
+};
+
+/**
+ * اسم كل مرفق كما يُحفظ: ما كتبه الفريق، أو «مرفق n» لما لم يُسمَّ.
+ * القائمتان متوازيتان: الملف i اسمه labels[i].
+ */
+export const attachmentLabels = (count, labels = []) =>
+    Array.from({ length: count }, (_, index) => cleanLabel(labels?.[index]) || `مرفق ${index + 1}`);
+
+/** بنود النادي التي لم يُرفق لها ملف — بالاسم نفسه. */
+export const missingRequirements = (requirements = [], labels = []) => {
+    const attached = new Set((labels || []).map(cleanLabel));
+    return parseRequirements(requirements).filter((item) => !attached.has(item));
+};
 
 /** هل يحتاج هذا العضو تعهد ولي الأمر؟ تاريخٌ لا يُقرأ لا يُلزم بشيء. */
 export const needsGuardian = (birth, today = new Date()) => {
@@ -55,15 +108,20 @@ export const needsGuardian = (birth, today = new Date()) => {
 /**
  * ما ينقص مستندات التسجيل، أو null حين تكتمل.
  * يكفي أن يكون الملف موجوداً: نوعه يُفحص حين يُحفظ.
+ * requirements: بنود النادي، وlabels: أسماء المرفقات بترتيبها.
  */
-export const documentsProblem = ({ date_birth, membership_form, guardian_form, attachments = [] } = {}, today = new Date()) => {
+export const documentsProblem = (
+    { date_birth, membership_form, guardian_form, attachments = [], labels = [], requirements = [] } = {},
+    today = new Date(),
+) => {
     const missing = [];
     if (!membership_form) missing.push("استمارة طلب العضوية");
     if (needsGuardian(date_birth, today) && !guardian_form) missing.push(`تعهد ولي الأمر (العضو دون ${GUARDIAN_AGE} سنة)`);
+    const files = attachments || [];
+    const named = attachmentLabels(files.length, labels);
+    missing.push(...missingRequirements(requirements, named).map((item) => `${item} (بطلب النادي)`));
     if (missing.length) return `أرفق: ${missing.join("، ")}`;
-    if ((attachments || []).length > MAX_EXTRA_ATTACHMENTS) {
-        return `المرفقات الأخرى ${MAX_EXTRA_ATTACHMENTS} ملفات على الأكثر`;
-    }
+    if (files.length > MAX_ATTACHMENTS) return `المرفقات ${MAX_ATTACHMENTS} ملفات على الأكثر`;
     return null;
 };
 
@@ -74,7 +132,7 @@ export const documentsProblem = ({ date_birth, membership_form, guardian_form, a
 // ولا يُمحى بغيابه. والتاريخ الذي لا يُقرأ («Invalid Date» من حقلٍ فارغ) لا يُكتب.
 const UPLOAD_KEYS = [
     "nationalID", "nationalIDBack", "personal_picture", "membership_form", "guardian_form", "attachments",
-    "oldNationalID", "oldNationalIDBack", "oldPersonalPicture",
+    "attachment_labels", "oldNationalID", "oldNationalIDBack", "oldPersonalPicture",
 ];
 const DATE_KEYS = ["date_birth", "membership_date", "subscription_date"];
 

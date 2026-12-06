@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
     register: vi.fn(),
+    requirements: [] as string[],
     notyfSuccess: vi.fn(),
     notyfError: vi.fn(),
 }));
@@ -15,6 +16,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../../graphql", () => ({
     AllAssembly: { kind: "Document", definitions: [] },
     useRegisterMember: () => [h.register, { loading: false }],
+    useMemberAttachmentRequirements: () => ({ data: { memberAttachmentRequirements: h.requirements } }),
 }));
 
 vi.mock("notyf", () => ({
@@ -54,13 +56,18 @@ const renderModal = (onRegistered = vi.fn()) => render(
 const type = (label: string, value: string) =>
     fireEvent.change(screen.getByPlaceholderText(label), { target: { value } });
 
-// حقول المستندات: الاستمارتان ملفٌ واحد لكلٍّ منهما، و«مرفقات أخرى» عدة ملفات.
+// حقول المستندات: الاستمارتان، وبنود النادي، والمرفقات الأخرى — ملفٌ واحد لكلّ حقل.
 const DOC_ACCEPT = ".pdf,.jpg,.jpeg,.png,.doc,.docx";
 const docInputs = () => Array.from(document.querySelectorAll(`input[type="file"][accept="${DOC_ACCEPT}"]`)) as HTMLInputElement[];
 const pdf = (name: string) => new File(["%PDF"], name, { type: "application/pdf" });
 const attach = (input: HTMLInputElement, ...files: File[]) => fireEvent.change(input, { target: { files } });
-const formInputs = () => docInputs().filter((input) => !input.multiple);
-const extrasInput = () => docInputs().find((input) => input.multiple) as HTMLInputElement;
+const formInputs = () => docInputs();
+const addOther = (name: string, file: File) => {
+    fireEvent.click(screen.getByRole("button", { name: "إضافة مرفق" }));
+    const index = screen.getAllByPlaceholderText(/اسم المرفق \d/).length;
+    fireEvent.change(screen.getByPlaceholderText(new RegExp(`اسم المرفق ${index} `)), { target: { value: name } });
+    attach(docInputs()[docInputs().length - 1], file);
+};
 
 const fillMember = (birth = "2000-03-15") => {
     type("الاسم الأول", "سالم");
@@ -74,6 +81,7 @@ const send = () => fireEvent.click(screen.getByRole("button", { name: "إرسا�
 
 beforeEach(() => {
     vi.clearAllMocks();
+    h.requirements = [];
     h.register.mockResolvedValue({ data: { registerMember: { id: "a1", status: "waiting_club" } } });
 });
 
@@ -142,20 +150,68 @@ describe("نافذة «تسجيل عضو جديد»", () => {
         expect([content.membership_form.name, content.guardian_form.name]).toEqual(["membership.pdf", "guardian.pdf"]);
     });
 
-    it("sends any other attachments, at most five", async () => {
+    // «البطاقة المدنية الوجه الأمامي والخلفي… مسؤولية قانونية، نلغيها» (العميل، 2026-12-06).
+    it("asks for no civil ID card images", () => {
+        renderModal();
+        expect(screen.queryByText(/البطاقة المدنية/)).not.toBeInTheDocument();
+    });
+
+    // «يرفق ويكتب اسمه: مرفق رقم واحد، مرفق رقم اثنين…».
+    it("sends other attachments each under the name the team wrote", async () => {
         renderModal();
         fillMember();
         attach(formInputs()[0], pdf("membership.pdf"));
-        attach(extrasInput(), ...[1, 2, 3, 4, 5, 6].map((n) => pdf(`doc-${n}.pdf`)));
-        send();
-        expect(await screen.findByText("5 ملفات على الأكثر")).toBeInTheDocument();
-        expect(h.register).not.toHaveBeenCalled();
-
-        attach(extrasInput(), pdf("guardian-card.pdf"), pdf("certificate.pdf"));
+        addOther("بطاقة ولي الأمر", pdf("guardian-card.pdf"));
+        addOther("شهادة", pdf("certificate.pdf"));
         send();
         await waitFor(() => expect(h.register).toHaveBeenCalled());
-        expect(h.register.mock.calls[0][0].variables.content.attachments.map((f: File) => f.name))
-            .toEqual(["guardian-card.pdf", "certificate.pdf"]);
+        const content = h.register.mock.calls[0][0].variables.content;
+        expect(content.attachments.map((f: File) => f.name)).toEqual(["guardian-card.pdf", "certificate.pdf"]);
+        expect(content.attachment_labels).toEqual(["بطاقة ولي الأمر", "شهادة"]);
+        expect(content.nationalID).toBeUndefined();
+        expect(content.nationalIDBack).toBeUndefined();
+    });
+
+    it("an attachment without a name is not sent", async () => {
+        renderModal();
+        fillMember();
+        attach(formInputs()[0], pdf("membership.pdf"));
+        fireEvent.click(screen.getByRole("button", { name: "إضافة مرفق" }));
+        attach(docInputs()[docInputs().length - 1], pdf("x.pdf"));
+        send();
+        expect(await screen.findByText("اكتب اسم المرفق")).toBeInTheDocument();
+        expect(h.register).not.toHaveBeenCalled();
+    });
+
+    // «خلي النادي هو يكتب ايش المرفقات… يجب أن يرفق كذا بناءً على طلب النادي».
+    it("shows what the club asks for, and sends nothing until each is attached", async () => {
+        h.requirements = ["صورة جواز السفر", "شهادة لياقة"];
+        renderModal();
+        expect(screen.getByText("مرفقات بطلب النادي")).toBeInTheDocument();
+        expect(screen.getByText("صورة جواز السفر")).toBeInTheDocument();
+        fillMember();
+        attach(formInputs()[0], pdf("membership.pdf"));
+        send();
+        expect((await screen.findAllByText("مطلوب بطلب النادي")).length).toBe(2);
+        expect(h.register).not.toHaveBeenCalled();
+
+        // بعد الاستمارة: بند النادي الأول ثم الثاني.
+        attach(formInputs()[1], pdf("passport.pdf"));
+        attach(formInputs()[2], pdf("fitness.pdf"));
+        send();
+        await waitFor(() => expect(h.register).toHaveBeenCalled());
+        const content = h.register.mock.calls[0][0].variables.content;
+        expect(content.attachment_labels).toEqual(["صورة جواز السفر", "شهادة لياقة"]);
+        expect(content.attachments.map((f: File) => f.name)).toEqual(["passport.pdf", "fitness.pdf"]);
+    });
+
+    it("leaves the team the rest of the seven attachments", () => {
+        h.requirements = ["1", "2", "3", "4", "5"];
+        renderModal();
+        expect(screen.getByText(/حتى 2 مرفقات/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "إضافة مرفق" }));
+        fireEvent.click(screen.getByRole("button", { name: "إضافة مرفق" }));
+        expect(screen.getByRole("button", { name: "إضافة مرفق" })).toBeDisabled();
     });
 
     it("shows the server's reason when the club already has this person", async () => {

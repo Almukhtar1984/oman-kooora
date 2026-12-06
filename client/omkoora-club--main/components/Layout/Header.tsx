@@ -162,6 +162,7 @@ const Header = (props: Props) => {
                 { path: '/releases', label: 'إخلاء الطرف' },
                 { path: '/payments', label: 'المدفوعات' },
                 { path: '/fees', label: 'أسعار الرسوم' },
+                { path: '/member_requirements', label: 'مرفقات تسجيل العضو' },
             ],
         },
         { path: '/messages', label: 'الرسائل', icon: <Inbox size={18} /> },

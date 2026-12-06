@@ -118,6 +118,7 @@ export const MODULE_MUTATIONS = {
     members: [
         "createAssembly", "registerMember", "updateAssembly", "deleteAssembly", "addClubPeopleToAssembly",
         "uploadAssemblySheet", "createMemberPayment", "deleteMemberPayment", "attachMemberToTeam",
+        "setMemberAttachmentRequirements",
     ],
     messages: [
         "createMessage", "updateMessage", "deleteMessage", "createComment", "updateComment", "deleteComment",

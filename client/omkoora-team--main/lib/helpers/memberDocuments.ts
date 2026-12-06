@@ -5,8 +5,6 @@ import dayjs from "dayjs";
 // (memberRegistration.mjs)، فلا يصل إلى النادي طلبٌ ناقص.
 
 export const GUARDIAN_AGE = 18;
-/** طلب الرفع يحمل عشرة ملفات: خمسة للصور والاستمارتين، وخمسة للمرفقات الأخرى. */
-export const MAX_EXTRA_ATTACHMENTS = 5;
 export const MAX_FILE_MB = 10;
 export const DOCUMENT_TYPES = ".pdf,.jpg,.jpeg,.png,.doc,.docx";
 

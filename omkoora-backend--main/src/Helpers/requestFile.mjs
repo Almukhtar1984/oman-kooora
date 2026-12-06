@@ -86,14 +86,25 @@ export const assemble = ({ photo = null, fields = [], documents = [] }) => {
     return { photo: present(photo) ? String(photo) : null, fields: shownFields, documents: shownDocuments, missing };
 };
 
+/** مرفقٌ آخر: اسم ملفه، أو { content, label } حين سمّاه الفريق. */
+const extraFile = (extra) => (extra && typeof extra === "object" ? extra.content : extra);
+const extraLabel = (extra, index) =>
+    (extra && typeof extra === "object" && String(extra.label || "").trim()) || `مرفق ${index + 1}`;
+
 /**
  * «تسجيل عضو جديد»: سجلّ العضوية كما أرسله الفريق.
  * والاستمارتان من شروط التسجيل (العميل، 2026-11-19): استمارة طلب العضوية لكل عضو،
  * وتعهد ولي الأمر لمن هو دون 18 — وما لم يُرفق منهما يُسمّى للنادي.
+ *
+ * البطاقة المدنية لم تعد تُطلب (العميل، 2026-12-06: «مسؤولية قانونية، نلغيها») —
+ * وتُعرض لطلبٍ قديم أُرفقت فيه. والمرفقات بأسمائها، وما طلبه النادي (requirements)
+ * ولم يُرفق له ملفٌ باسمه يُذكر ناقصاً.
  */
-export const memberFile = (member, { extras = [], today = new Date() } = {}) => {
+export const memberFile = (member, { extras = [], requirements = [], today = new Date() } = {}) => {
     const age = ageOn(member?.date_birth, today);
-    return assemble({
+    const labels = extras.map(extraLabel);
+    const attached = new Set(labels);
+    const file = assemble({
         photo: member?.personal_picture,
         fields: [
             ["الاسم", fullName(member), true],
@@ -105,14 +116,18 @@ export const memberFile = (member, { extras = [], today = new Date() } = {}) => 
             ["رقم العضوية", member?.membership_number, false],
         ],
         documents: [
-            ["البطاقة المدنية — الوجه الأمامي", member?.nationalID, true],
-            ["البطاقة المدنية — الوجه الخلفي", member?.nationalIDBack, true],
+            ["البطاقة المدنية — الوجه الأمامي", member?.nationalID, false],
+            ["البطاقة المدنية — الوجه الخلفي", member?.nationalIDBack, false],
             ["الصورة الشخصية", member?.personal_picture, true],
             ["استمارة طلب العضوية", member?.membership_form, true],
             ["تعهد ولي الأمر", member?.guardian_form, age !== null && age < 18],
-            ...extras.map((file, index) => [`مرفق ${index + 1}`, file, false]),
+            ...extras.map((extra, index) => [labels[index], extraFile(extra), false]),
         ],
     });
+    (requirements || []).forEach((item) => {
+        if (item && !attached.has(item)) file.missing.push(`${item} (بطلب النادي)`);
+    });
+    return file;
 };
 
 /** «تسجيل لاعب جديد»: بياناته ومستنداته. موافقة ولي الأمر تُنتظر لمن هو دون 18. */
