@@ -242,6 +242,16 @@ check("عمليات التوقيع في قسم المراسلات", SIGN_MUTATIO
 const appSource = fs.readFileSync(path.join(backend, "src/app.mjs"), "utf8");
 check("/images لا يخدم الخزنة", /private_uploads|SIGNATURES_DIR/.test(appSource), false);
 
+// النشر ينسخ الشيفرة بـrsync --delete: الخزنة الافتراضية داخل مجلد الخادم، فإن لم
+// تُستثنَ مُحيت صور التوقيع والختم كلها مع كل نشر.
+const deployScript = path.join(backend, "../deploy/new-server/omk-deploy.sh");
+if (fs.existsSync(deployScript)) {
+    const deploy = fs.readFileSync(deployScript, "utf8");
+    const rsyncLine = deploy.split("\n").find((line) => line.includes("--exclude='uploads'")) || "";
+    check("النشر لا يمحو الخزنة (rsync --delete)", rsyncLine.includes("--exclude='private_uploads'"), true);
+    check("ولا ينسخها إلى أرشيف الرجوع", /--exclude=\.\/private_uploads/.test(deploy), true);
+}
+
 const sql = fs.readFileSync(path.join(backend, "deploy/sql/2026-12-09_signatures_stamps.sql"), "utf8");
 check("الترحيل إضافي: لا حذف ولا تعديل صفوف", /\b(DROP|DELETE|UPDATE|TRUNCATE)\b/i.test(sql.replace(/--.*$/gm, "")), false);
 check("ولا يمسّ جدول messages", /ALTER\s+TABLE\s+messages/i.test(sql), false);

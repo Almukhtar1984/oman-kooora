@@ -15,7 +15,7 @@
 #      build leaves the live app untouched.
 #   3. Swap: live -> <app>.prev, staging -> live, pm2 restart. If the app does
 #      not answer, swap back and restart the previous build.
-#   4. api: code rsync (uploads, logs, .env kept), npm install when the lock
+#   4. api: code rsync (uploads, private_uploads, logs, .env kept), npm install when the lock
 #      changed, migrations via deploy/apply-migrations.sh, pm2 restart, health
 #      check. The previous code is kept as a tarball for rollback.
 # Targets run one after another: two Next builds at once exhaust 8 GB of RAM.
@@ -134,8 +134,10 @@ deploy_api() {
     ts=$(date +%F_%H%M%S)
     mkdir -p "$STATE_DIR/rollback"
     log "api: rollback tarball"
+    # private_uploads: صور التوقيع والختم (2026-12-09_signatures_stamps.sql) — لا تُنسخ
+    # إلى أرشيف الرجوع، ولا يمحوها rsync --delete أدناه.
     tar -czf "$STATE_DIR/rollback/api_$ts.tgz" -C "$live" \
-        --exclude=./node_modules --exclude=./uploads --exclude=./images --exclude=./logs --exclude='./.env*' . \
+        --exclude=./node_modules --exclude=./uploads --exclude=./private_uploads --exclude=./images --exclude=./logs --exclude='./.env*' . \
         || { log "api: rollback tarball failed — nothing changed"; return 1; }
     ls -1t "$STATE_DIR"/rollback/api_*.tgz | tail -n +6 | xargs -r rm -f
 
@@ -147,9 +149,9 @@ deploy_api() {
     fi
     local before; before=$(deps_print "$live")
     rsync -a --delete \
-        --exclude='.env*' --exclude='node_modules' --exclude='logs' --exclude='uploads' --exclude='images' \
+        --exclude='.env*' --exclude='node_modules' --exclude='logs' --exclude='uploads' --exclude='private_uploads' --exclude='images' \
         "$SRC/$rel/" "$live/" || { log "api: rsync failed — restore from $STATE_DIR/rollback/api_$ts.tgz"; return 1; }
-    find "$live" -path "$live/uploads" -prune -o ! -user www -print0 | xargs -0 -r chown www:www
+    find "$live" \( -path "$live/uploads" -o -path "$live/private_uploads" \) -prune -o ! -user www -print0 | xargs -0 -r chown www:www
     cd "$live" || return 1
     if [ "$before" != "$(deps_print "$live")" ]; then
         log "api: npm install"
