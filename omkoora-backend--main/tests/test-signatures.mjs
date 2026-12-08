@@ -119,7 +119,13 @@ check("ونادٍ آخر لا شأن له", messageParty(teamToClub, otherClub, 
 check("فريق إلى فريق: المرسل والمستقبِل", [messageParty(teamToTeam, t1), messageParty(teamToTeam, t2)], ["sender", "receiver"]);
 check("والنادي لا يرى رسالة فريقٍ إلى فريق", messageParty(teamToTeam, clubCaller, { senderTeamClub: "C1" }), null);
 check("وبلا مستدعٍ لا طرف", messageParty(clubToAll, null), null);
-check("المسوّدة تُعرف", [isDraftMessage({ status: "draft" }), isDraftMessage({ status: "sent" }), isDraftMessage({})], [true, false, false]);
+check("المسودة تُعرف بـis_draft", [isDraftMessage({ is_draft: true }), isDraftMessage({ is_draft: false }), isDraftMessage({})], [true, false, false]);
+check("ولا تُعرف بغيره", isDraftMessage({ status: "draft" }), false);
+const clubDraft = { ...clubToAll, is_draft: true };
+check("مسودة النادي لمُرسِلها", messageParty(clubDraft, clubCaller), "sender");
+check("ولا تصل فرقه", messageParty(clubDraft, t1), null);
+const teamDraft = { ...teamToClub, is_draft: true };
+check("ومسودة الفريق لا تصل ناديه", messageParty(teamDraft, clubCaller, { senderTeamClub: "C1" }), null);
 
 const ready = { party: "sender", grant: { can_sign: true, can_stamp: true }, hasPin: true, locked: false, hasSignatureImage: true, hasStampImage: true };
 check("كل الشروط: يوقّع", signBlocker(ready), null);
@@ -127,6 +133,8 @@ check("ومع الختم", signBlocker({ ...ready, withStamp: true }), null);
 check("المستقبِل لا يوقّع", signBlocker({ ...ready, party: "receiver" })?.code, "NOT_SENDER");
 check("ولا من لا طرف له", signBlocker({ ...ready, party: null })?.code, "NOT_SENDER");
 check("ولا رسالةٌ موقّعة مرتين", signBlocker({ ...ready, signed: true })?.code, "ALREADY_SIGNED");
+check("ولا مسودةٌ أبداً", signBlocker({ ...ready, draft: true })?.code, "MESSAGE_DRAFT");
+check("ولو بكل الشروط الأخرى", signBlocker({ ...ready, draft: true, withStamp: true })?.code, "MESSAGE_DRAFT");
 check("ولا حسابٌ غير مخوّل", signBlocker({ ...ready, grant: null })?.code, "SIGN_NOT_GRANTED");
 check("والختم بتخويله", signBlocker({ ...ready, withStamp: true, grant: { can_sign: true } })?.code, "STAMP_NOT_GRANTED");
 check("ولا توقيع بلا صورة", signBlocker({ ...ready, hasSignatureImage: false })?.code, "NO_SIGNATURE_IMAGE");
@@ -166,7 +174,8 @@ check("وصفة الفريق بالعربية", [signerTitle({ role: "3", classi
 // ---- الخطاب --------------------------------------------------------------------
 
 check("التاريخ بتوقيت مسقط", muscatDay("2026-12-08T21:30:00Z"), "2026-12-09");
-check("رقم المعاملة حين يوجد", [transactionRefOf({ reference_number: "ر-2026/15" }), transactionRefOf({})], ["ر-2026/15", null]);
+check("رقم المعاملة من reference", [transactionRefOf({ reference: "MSG-2026-000123" }), transactionRefOf({})], ["MSG-2026-000123", null]);
+check("ولا تخمين بأسماء أخرى", transactionRefOf({ reference_number: "X-1", transaction_number: "X-2" }), null);
 
 const ROSTAQ = { name: "نادي التجربة", logo: "club.png" };
 const YOUTH = { name: "فريق الأمل", logo: "team.png" };
@@ -174,10 +183,10 @@ check("مستلم رسالة الفريق: رئيس ناديه", recipientOf({ t
 check("ومستلم رسالة النادي العامة: فرقه", recipientOf({ clubSender: ROSTAQ }).name, "جميع فرق نادي التجربة");
 check("ومستلم الفريق المحدّد", recipientOf({ clubSender: ROSTAQ, teamReceiver: YOUTH }).name, "فريق الأمل");
 
-const base = { id: "M1", subject: "طلب انضمام", content: "<p>نص</p>", createdAt: "2026-12-08T08:00:00Z", reference_number: "15/2026" };
+const base = { id: "M1", subject: "طلب انضمام", content: "<p>نص</p>", createdAt: "2026-12-08T08:00:00Z", reference: "MSG-2026-000015" };
 const unsigned = buildOfficialLetter({ message: base, teamSender: YOUTH, senderTeamClub: ROSTAQ });
 check("ورق النادي وشعار الفريق", [unsigned.clubName, unsigned.clubLogo, unsigned.teamName, unsigned.teamLogo], ["نادي التجربة", "club.png", "فريق الأمل", "team.png"]);
-check("رقم المعاملة وتاريخها", [unsigned.reference, unsigned.date], ["15/2026", "2026-12-08"]);
+check("رقم المعاملة وتاريخها", [unsigned.reference, unsigned.date], ["MSG-2026-000015", "2026-12-08"]);
 check("غير الموقّع بلا صور", [unsigned.signed, unsigned.signatureImage, unsigned.stampImage], [false, null, null]);
 
 const sigRow = { signer_name: "سالم العامري", signer_title: "رئيس الفريق", with_stamp: true, createdAt: "2026-12-08T09:00:00Z" };
@@ -236,6 +245,13 @@ fs.rmSync(process.env.SIGNATURES_DIR, { recursive: true, force: true });
 const backend = path.join(here, "..");
 const schemaText = fs.readFileSync(path.join(backend, "src/Graphql/Schemas/Signature.mjs"), "utf8");
 check("المخطط لا يعيد الرمز ولا تجزئته", /pin_hash|pinHash|\bpin\s*:\s*String/.test(schemaText.replace(/signMessage\([^)]*\)/, "")), false);
+const rootsOf = (kind) => (schemaText.match(new RegExp(`extend type ${kind} \\{([\\s\\S]*?)\\n    \\}`))?.[1] || "")
+    .split("\n").filter((line) => /^\s+\w+\s*[(:]/.test(line));
+check("كل استعلامٍ وعمليةٍ للتوقيع يحتاج حساباً (@auth)",
+    [...rootsOf("Query"), ...rootsOf("Mutation")].every((line) => line.includes("@auth(requires: user)")), true);
+check("وعددها 2 + 5", [rootsOf("Query").length, rootsOf("Mutation").length], [2, 5]);
+check("صورتا التوقيع والختم والمعاينة @pii", ["signatureImage:  String @pii", "stampImage:      String @pii", "preview:    String @pii"]
+    .every((field) => schemaText.includes(field)), true);
 const SIGN_MUTATIONS = ["uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin", "signMessage"];
 check("عمليات التوقيع في قسم المراسلات", SIGN_MUTATIONS.every((name) => MODULE_MUTATIONS.messages.includes(name)), true);
 

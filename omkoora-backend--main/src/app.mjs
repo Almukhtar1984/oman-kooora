@@ -63,6 +63,32 @@ let socket = null;
         app.use(cookieParser())
         app.use(expressUserAgent());
 
+        // رؤوس الأمان قبل الملفات المرفوعة. كانت helmet تأتي بعد /images، فتخرج صور
+        // البطاقات والاستمارات بلا nosniff ولا CSP (2026-12-08): ملفٌّ مرفوع بامتداد
+        // يقرؤه المتصفح صفحةً كان ينفّذ ما فيه على نطاق الـAPI.
+        //
+        // الصور تُعرض في لوحات النطاقات الأخرى (club. وteam. وprint. والموقع)، فسياسة
+        // المورد لها cross-origin — وهو ما كانت عليه فعلاً بلا رأس. وسياسة المحتوى لها
+        // ضيّقة: صورة أو فيديو أو PDF من الخادم نفسه، ولا سكربت أبداً.
+        const helmetOptions = { contentSecurityPolicy: isProduction ? undefined : false };
+        const apiHeaders = helmet(helmetOptions);
+        const uploadHeaders = helmet({
+            ...helmetOptions,
+            contentSecurityPolicy: isProduction ? {
+                useDefaults: false,
+                directives: {
+                    defaultSrc: ["'none'"],
+                    imgSrc: ["'self'", "data:"],
+                    mediaSrc: ["'self'"],
+                    objectSrc: ["'self'"],
+                    styleSrc: ["'unsafe-inline'"],
+                    frameAncestors: ["'self'"],
+                },
+            } : false,
+            crossOriginResourcePolicy: { policy: "cross-origin" },
+        });
+        app.use((req, res, next) => (req.path.startsWith("/images") ? uploadHeaders : apiHeaders)(req, res, next));
+
         // Uploaded photos are stored raw — often multi-MB *progressive* JPEGs
         // (phone/WhatsApp defaults). @react-pdf/renderer (pdfkit) can only decode
         // *baseline* JPEGs, so the print app's player photos rendered blank while
@@ -134,7 +160,6 @@ let socket = null;
             limit: process.env.URLENCODED_BODY_LIMIT || '2mb',
         }));
         app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || '2mb' }));
-        app.use(helmet({ contentSecurityPolicy: isProduction ? undefined : false }));
 
         app.use(AuthMiddleware)
 

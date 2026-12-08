@@ -3,9 +3,9 @@ import {gql} from "apollo-server-express";
 export const typeDefs = gql`
 
     extend type Query {
-        stadium(id: ID): Stadium #@auth(requires: user)
+        stadium(id: ID): Stadium # عامّ: الموقع (بلا توكن)
         allStadiumsTeam(idTeam: ID): [Stadium!] @auth(requires: user)
-        allStadiums: [Stadium!] #@auth(requires: user)
+        allStadiums: [Stadium!] # عامّ: الموقع (بلا توكن)
         allReservations(idStadium: ID): [Reservations]
         reservationsByTeam(idTeam: ID!): [Reservations!]
         # Stadium-owner dashboard (role 6): the signed-in owner's own stadiums + their bookings.
@@ -25,7 +25,7 @@ export const typeDefs = gql`
         # Super-admin creates (or resets the password of) a stadium-owner account (role 6).
         provisionStadiumOwner(email: String!, password: String!): User! @auth(requires: user)
 
-        createReservations(content: contentReservations!): Reservations! #@auth(requires: user)
+        createReservations(content: contentReservations!): Reservations! # عامّ: حجز الملعب من الموقع والجوال
         # New mutation to update reservation status
         updateReservationStatus(id: ID!, status: String!): statusUpdate @auth(requires: user)
         
@@ -92,7 +92,8 @@ export const typeDefs = gql`
     type Reservations {
         id:             ID
         full_name:      String   # اسم صاحب الحجز
-        phone:          String
+        # هاتف صاحب الحجز: null للمتصفّح المجهول (Directives/Pii.mjs).
+        phone:          String @pii
         booking_date:   Date
         booking_start:  String
         booking_end:    String

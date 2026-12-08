@@ -40,6 +40,53 @@ export const memberAccessProblem = (caller = {}, member = null) => {
     return NO_ROLE;
 };
 
+const NO_READ_ROLE = { code: "FORBIDDEN_ROLE", message: "لا يملك هذا الحساب الاطلاع على العضوية" };
+
+/**
+ * لماذا لا يطّلع هذا المستدعي على سجلّ هذا العضو — أو null إن جاز.
+ *
+ * كان assembly(id) عامّاً بلا توكن: أيّ متصفّح يقرأ أيّ عضو بمعرّفه، برقمه المدني
+ * وهاتفه وأسماء ملفات بطاقته (2026-12-08). القراءة الآن على قاعدة التعديل نفسها:
+ * مدير النظام الكل، والنادي أعضاء ناديه، والفريق أعضاء فريقه.
+ *
+ * @param {object} caller  { role, idClub, idTeam }
+ * @param {object} member  { id_club, id_team, teamClub }
+ */
+export const memberReadProblem = (caller = {}, member = null) => {
+    const problem = memberAccessProblem(caller, member);
+    return problem?.code === NO_ROLE.code ? NO_READ_ROLE : problem;
+};
+
+/**
+ * لماذا لا يطّلع هذا المستدعي على قائمة عضوية هذا النادي أو هذا الفريق — أو null.
+ *
+ * allAssemblyClub(idClub) وallAssemblyTeam(idTeam) كانتا عامّتين: allClub يعطي
+ * معرّفات الأندية كلها، ثم allAssemblyClub يعطي كل عضو في الجمعية العمومية برقمه
+ * المدني وهاتفه وملفات بطاقته — بلا حساب (2026-12-08). الآن:
+ *
+ *   - مدير النظام (1): كل نادٍ وكل فريق.
+ *   - النادي (2): ناديه، وفرق ناديه.
+ *   - الفريق (3): فريقه وحده — لا قائمة النادي كلها.
+ *   - ما سواها: لا شيء.
+ *
+ * @param {object} caller  { role, idClub, idTeam }
+ * @param {object} target  { idClub } لقائمة النادي، أو { idTeam, teamClub } لقائمة الفريق
+ */
+export const assemblyListProblem = (caller = {}, target = {}) => {
+    const role = String(caller?.role ?? "");
+    const byTeam = Boolean(target?.idTeam);
+    if (role === SUPER_ADMIN_ROLE) return null;
+    if (role === CLUB_ADMIN_ROLE) {
+        if (byTeam) return same(caller.idClub, target.teamClub) ? null : forbidden("هذا الفريق لا يتبع ناديك");
+        return same(caller.idClub, target?.idClub) ? null : forbidden("هذا ليس ناديك");
+    }
+    if (role === TEAM_ADMIN_ROLE) {
+        if (byTeam) return same(caller.idTeam, target.idTeam) ? null : forbidden("هذا ليس فريقك");
+        return forbidden("عضوية النادي كاملةً يطّلع عليها النادي");
+    }
+    return NO_READ_ROLE;
+};
+
 /**
  * لماذا لا يُنشئ هذا المستدعي عضواً بهذا النادي وهذا الفريق — أو null إن جاز.
  *

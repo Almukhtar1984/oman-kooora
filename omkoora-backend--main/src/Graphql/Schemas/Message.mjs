@@ -19,6 +19,16 @@ export const typeDefs = gql`
         updateMessage (id: ID!, content: contentMessage!): statusUpdate @auth(requires: user)
 
         deleteMessage ( id: ID! ): statusDelete @auth(requires: user)
+
+        # نظام المراسلات (العميل، 2026-12-08):
+        # المسودة تُرسل — فيُعطى رقم المعاملة وتُكتب صفوف المستقبِلين ويُخبَرون.
+        sendMessage ( id: ID! ): Message! @auth(requires: user)
+        # حالة المعاملة يغيّرها المستقبِل: pending | action_required | completed | archived.
+        setMessageStatus ( id: ID!, status: String! ): Message! @auth(requires: user)
+        # والمُرسِل يؤرشف نسخته من صادره، أو يعيدها.
+        archiveMessage ( id: ID!, archived: Boolean! ): Message! @auth(requires: user)
+        # فتحها المستقبِل: تُعدّ مقروءة، وتخرج من «غير مقروءة» في «الطلبات».
+        markMessageRead ( id: ID! ): statusUpdate @auth(requires: user)
         
         createComment (content: contentComment!): Comment! @auth(requires: user)
 
@@ -42,6 +52,24 @@ export const typeDefs = gql`
         team_sender:      Team
         team_receiver:    Team
 
+        # ── نظام المراسلات (العميل، 2026-12-08) ──
+        # رقم المعاملة: واحدٌ للإرسال الواحد ولرُدوده. null للمسودة ولما سبق النظام.
+        reference:          String
+        # حالة المعاملة عند المستقبِل (لهذا المستدعي في رسالة «جميع الفرق»).
+        status:             String
+        # متى قرأها المستقبِل — null: لم تُقرأ.
+        read_at:            Date  @date(format: "yyyy-MM-dd HH:mm:ss")
+        is_draft:           Boolean
+        # فرق المسودة المختارة (للنادي حين يختار عدة فرق).
+        draft_receivers:    [ID]
+        # المُرسِل أرشف نسخته.
+        sender_archived:    Boolean
+        id_parent_message:  ID
+        # اسم من كتبها من حساب النادي أو الفريق.
+        sender_name:        String
+        # المعاملة كلها: الرسالة ورُدودها مما يراه المستدعي، بترتيب الإرسال.
+        thread:             [Message!]
+
         createdAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")
         updatedAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")
         deletedAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")
@@ -60,11 +88,19 @@ export const typeDefs = gql`
         id_club_receiver: ID
         # النادي يرسل الرسالة نفسها لعدة فرق: رسالةٌ لكل فريق.
         id_teams_receiver: [ID]
+        # «حفظ كمسودة»: تُحفظ ولا تُرسل، ولا يراها المستقبِل.
+        is_draft:          Boolean
+        # الرد: يذهب إلى مُرسِل هذه الرسالة ويحمل رقم معاملتها.
+        id_parent_message: ID
+        # تعديل المسودة: مرفقاتٌ تُزال منها.
+        remove_attachments: [ID]
     }
     
     type Attachment {
         id:               ID
         content:          String
+        # اسم الملف كما رُفع — تعرضه المسودة والمعاينة.
+        label:            String
 
         createdAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")
         updatedAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")

@@ -17,14 +17,30 @@ export const AllMessagesSender = gql`
                 id
             }
 
+            # نظام المراسلات (العميل، 2026-12-08): رقم المعاملة، وحالتها عند المستقبِل،
+            # والمسودات، وأرشفة نسختك.
+            reference
+            status
+            read_at
+            is_draft
+            sender_archived
+            sender_name
+
             club_sender {
                 id
             }
             team_sender {
                 id
+                name
             }
             team_receiver {
                 id
+                name
+            }
+            # رسالة الفريق بلا فريقٍ مستقبِل تصل ناديه.
+            club_receiver {
+                id
+                name
             }
 
             createdAt

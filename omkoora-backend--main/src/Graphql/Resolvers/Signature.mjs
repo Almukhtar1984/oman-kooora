@@ -254,9 +254,6 @@ const settingsFor = async (caller) => {
 const brief = { attributes: ["id", "name", "logo", "id_club"] };
 const briefClub = { attributes: ["id", "name", "logo"] };
 
-const senderUserIdOf = (message) =>
-    message?.id_user_sender ?? (typeof message?.get === "function" ? message.get("id_user_sender") : null) ?? null;
-
 /** الخطاب لطرفٍ من طرفَي الرسالة — وإلا رفض. */
 const letterFor = async (caller, message) => {
     const [clubSender, teamSender, teamReceiver, clubReceiver] = await Promise.all([
@@ -271,9 +268,8 @@ const letterFor = async (caller, message) => {
     const party = scope
         ? messageParty(message, { clubId: scope.id_club, teamId: scope.id_team }, { senderTeamClub: teamSender?.id_club })
         : null;
-    if (!party || (party === "receiver" && isDraftMessage(message))) {
-        throw fail("هذه الرسالة ليست لجهتك", "MESSAGE_FORBIDDEN");
-    }
+    // المسودة لا مستقبِل لها (messageParty): لا يراها إلا مُرسِلها.
+    if (!party) throw fail("هذه الرسالة ليست لجهتك", "MESSAGE_FORBIDDEN");
 
     const signature = await MessageSignature.findOne({ where: { id_message: message.id } });
     const valid = isSignatureValid(signature, message);
@@ -288,10 +284,10 @@ const letterFor = async (caller, message) => {
         images.stamp = stampAsset ? await assetDataUrl(stampAsset.file) : null;
     }
 
+    // اسم الحساب المرسل (messages.id_user_sender) — كما يعرضه sender_name في الرسالة.
     let senderName = null;
-    const idSender = senderUserIdOf(message);
-    if (idSender) {
-        const user = await User.findByPk(idSender, { attributes: ["id_person"] });
+    if (message.id_user_sender) {
+        const user = await User.findByPk(message.id_user_sender, { attributes: ["id_person"] });
         senderName = user?.id_person ? personName(await Person.findByPk(user.id_person)) : null;
     }
 
@@ -313,7 +309,8 @@ const letterFor = async (caller, message) => {
         const myGrant = grantInScope(grant, scope) ? grant : null;
         const lock = lockState(pin);
         blocker = signBlocker({
-            party, signed: false, grant: myGrant, hasPin: Boolean(pin?.pin_changed_at), locked: lock.locked,
+            party, draft: isDraftMessage(message), signed: false, grant: myGrant,
+            hasPin: Boolean(pin?.pin_changed_at), locked: lock.locked,
             hasSignatureImage: Boolean(sigAsset), hasStampImage: Boolean(stampAsset),
         });
         if (blocker?.code === "PIN_LOCKED") blocker = { ...blocker, message: lockMessage(lock.until) };
@@ -531,7 +528,8 @@ export const resolvers = {
                 ]);
                 const lock = lockState(pinRow);
                 const blocker = signBlocker({
-                    party, signed: Boolean(existing), grant: grantInScope(grant, scope) ? grant : null, withStamp: Boolean(withStamp),
+                    party, draft: isDraftMessage(message), signed: Boolean(existing),
+                    grant: grantInScope(grant, scope) ? grant : null, withStamp: Boolean(withStamp),
                     hasPin: Boolean(pinRow?.pin_hash), locked: lock.locked,
                     hasSignatureImage: Boolean(sigAsset), hasStampImage: Boolean(stampAsset),
                 });

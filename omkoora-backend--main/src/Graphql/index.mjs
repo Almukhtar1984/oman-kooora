@@ -88,13 +88,15 @@ import {
 
 } from "./Schemas/index.mjs"
 
-import {dateDirectiveTransformer, authDirectiveTransformer, imgUrlDirectiveTransformer} from "./Directives/index.mjs"
+import {dateDirectiveTransformer, authDirectiveTransformer, imgUrlDirectiveTransformer, piiDirectiveTransformer} from "./Directives/index.mjs"
 import { clubModuleGuardTransformer } from "../Helpers/clubModuleGuard.mjs"
 
 const typeDefs = gql`
     directive @date(format: String = "dd/mm/yyyy HH:MM:ss") on FIELD_DEFINITION
     directive @auth( requires: Role = user ) on OBJECT | FIELD_DEFINITION
     directive @imgUrl on FIELD_DEFINITION
+    # حقلٌ شخصي: null للمتصفّح المجهول ولصاحب البوّابة في سجلّ غيره (Directives/Pii.mjs).
+    directive @pii(never: Boolean = false) on FIELD_DEFINITION
 
     scalar Date
     scalar Upload
@@ -195,6 +197,8 @@ let schema = makeExecutableSchema({
 schema = dateDirectiveTransformer(schema)
 schema = authDirectiveTransformer(schema)
 schema = imgUrlDirectiveTransformer(schema)
+// البيانات الشخصية بعد التنسيق: الحقل المحجوب يُرجَع null قبل أن يُنسَّق.
+schema = piiDirectiveTransformer(schema)
 // أقسام النادي: عمليات القسم المُطفأ تُرفض لحسابات النادي وفرقه.
 schema = clubModuleGuardTransformer(schema)
 

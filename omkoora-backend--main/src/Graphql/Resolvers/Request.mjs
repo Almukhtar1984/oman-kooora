@@ -10,6 +10,8 @@ import logger from "../../Config/logger.mjs";
 import {Request, Players, Team, Person, Attachment, Notification} from '../../Models/index.mjs';
 import {__dirname} from "../../app.mjs";
 import { sendPushToPerson } from "../../Config/firebase.mjs";
+import { cardKey, clientIp, lookupThrottle, tooManyAttempts } from "../../Helpers/authThrottle.mjs";
+import { findPersonByCredentials } from "../../Helpers/personLookup.mjs";
 
 
 dotenv.config();
@@ -148,36 +150,41 @@ export const resolvers = {
                 throw new ApolloError(error);
             }
         },
-        authexternal: async (obj, {CardNumber,phoneNumber}, context, info) =>  {
-
+        // بحث عام عن لاعب بالرقم المدني والهاتف (تطبيق الجوال). الاثنان مطلوبان ومطابقان
+        // (بعد توحيد الأرقام كدخول البوّابة)، بعدد محاولات محدود، ويُرجع من اللاعب ما يعرّفه
+        // فقط — لا صور البطاقة ولا موافقة ولي الأمر (2026-12-08).
+        authexternal: async (obj, {CardNumber, phoneNumber}, context, info) =>  {
+            if (!CardNumber || !phoneNumber || !String(CardNumber).trim() || !String(phoneNumber).trim()) {
+                return new ApolloError("أدخل الرقم المدني ورقم الهاتف معاً", "LOOKUP_MISSING_FIELDS");
+            }
+            if (lookupThrottle.attempt({ ip: clientIp(context), id: cardKey(CardNumber) })) {
+                return tooManyAttempts();
+            }
             try {
+                const person = await findPersonByCredentials(phoneNumber, CardNumber);
+                if (!person || person === "AMBIGUOUS") {
+                    return new ApolloError("Person not found", "PERSON_NOT_FOUND");
+                }
 
-                // Step 1: Find the person using cardNumber and phoneNumber
-                const person = await Person.findOne({
-                    where: {
-                        card_number: CardNumber,
-                        phone: phoneNumber
-                    }
-                });
-        
-                if (!person) {
-                    throw new Error('Person not found');
-                }
-        
-                // Step 2: Find the player using the person's ID
-                const player = await Players.findOne({
-                    where: {
-                        id_person: person.id
-                    }
-                });
-        
+                const player = await Players.findOne({ where: { id_person: person.id } });
                 if (!player) {
-                    throw new Error('Player not found');
+                    return new ApolloError("Player not found", "PLAYER_NOT_FOUND");
                 }
-        
-                return player;
+
+                return {
+                    id: player.id,
+                    activity: player.activity,
+                    player_center: player.player_center,
+                    number: player.number,
+                    status: player.status,
+                    class: player.class,
+                    type: player.type,
+                    id_person: player.id_person,
+                    id_team: player.id_team,
+                };
             } catch (error) {
-                throw new Error(error.message);
+                logger.error(`authexternal: ${error?.message || error}`);
+                throw new ApolloError("تعذّر البحث");
             }
         }
     },

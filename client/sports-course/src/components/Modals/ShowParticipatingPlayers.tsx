@@ -2,7 +2,8 @@ import { ActionIcon,Badge,Box,Button,Center,Checkbox,Grid,Group,Image,Menu,Paper
 import { IconDotsVertical,IconEdit,IconPrinter,IconUserOff } from "@tabler/icons-react";
 import { useEffect,useMemo,useState } from "react";
 import { useAllParticipatingPlayers } from "../../graphql";
-import { apiBaseUrl, printUrl } from "../../lib/config";
+import { apiBaseUrl } from "../../lib/config";
+import { openPrint } from "../../lib/helpers/openPrint";
 import Modal,{ Props as ModalProps } from "./Modal";
 
 const {Col} = Grid
@@ -72,14 +73,13 @@ export const ShowParticipatingPlayers = ({data, leagueEnded = false, setSelected
         const idsParam = allSelected || selectedIds.size === 0
             ? "all"
             : Array.from(selectedIds).join(",");
-        const url = `${printUrl}/#/team-cards/${data}/${idsParam}`;
-        window.open(url, "_blank", "noopener,noreferrer");
+        openPrint(`/team-cards/${data}/${idsParam}`);
     };
 
     // Formal list: this team's players + technical staff names in one report.
     const handlePrintRoster = () => {
         if (!data) return;
-        window.open(`${printUrl}/#/team-roster/${data}`, "_blank", "noopener,noreferrer");
+        openPrint(`/team-roster/${data}`);
     };
 
     return (
@@ -225,8 +225,7 @@ export const ShowParticipatingPlayers = ({data, leagueEnded = false, setSelected
                                                                 leftSection={<IconPrinter size={14} />}
                                                                 onClick={() => {
                                                                     if (!item?.id || !data) return;
-                                                                    const url = `${printUrl}/#/team-cards/${data}/${item.id}`;
-                                                                    window.open(url, "_blank", "noopener,noreferrer");
+                                                                    openPrint(`/team-cards/${data}/${item.id}`);
                                                                 }}
                                                             >طباعة بطاقة هذا اللاعب</Menu.Item>
                                                         </Menu.Dropdown>

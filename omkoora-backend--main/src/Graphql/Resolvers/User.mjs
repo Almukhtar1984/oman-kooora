@@ -21,6 +21,11 @@ import {createWriteStream} from "fs";
 import {__dirname} from "../../app.mjs";
 import { format as formatDate } from 'date-fns'
 import { suspensionForUser } from "../../Helpers/teamAccess.mjs";
+import {
+    cardKey, clientIp, emailKey, loginThrottle, lookupThrottle, passwordResetThrottle, tooManyAttempts,
+} from "../../Helpers/authThrottle.mjs";
+import { findPersonByCredentials, minimalPerson } from "../../Helpers/personLookup.mjs";
+import { grantPii } from "../../Helpers/piiAccess.mjs";
 
 dotenv.config();
 
@@ -98,36 +103,27 @@ export const resolvers = {
                 throw new ApolloError(error);
             }
         },
+        // بحث عام عن شخص (تطبيق الجوال): كان يكفيه رقم الهاتف وحده فيُرجع سجلّ صاحبه
+        // كاملاً برقمه المدني وتاريخ ميلاده (2026-12-08). الآن: الهاتف والرقم المدني معاً
+        // ومطابقَين تماماً، بعدد محاولات محدود، ويُرجع الاسم والصورة وحدهما (minimalPerson).
         personExternal: async (obj, { cardNumber, phone }, context, info) => {
-            try {
-              // Check if either cardNumber or phone is provided
-              if (!cardNumber && !phone) {
-                throw new ApolloError("You must provide either cardNumber or phone to query.");
-              }
-      
-              // Find person based on cardNumber or phone
-              const person = await Person.findOne({
-                where: {
-                  ...(cardNumber && { card_number: cardNumber }),  // Include card_number condition if provided
-                  ...(phone && { phone: phone }),  // Include phone condition if provided
-                }
-              });
-      
-              // If no person is found, throw an error
-              if (!person) {
-                throw new ApolloError("There is no person with the provided card number or phone.");
-              }
-              
-
-      
-              // Return the found person
-              return person;
-      
-            } catch (error) {
-              logger.error("Error fetching personExternal: ", error);
-              throw new ApolloError(error.message);
+            if (!cardNumber || !phone || !String(cardNumber).trim() || !String(phone).trim()) {
+                return new ApolloError("أدخل الرقم المدني ورقم الهاتف معاً", "LOOKUP_MISSING_FIELDS");
             }
-          },
+            if (lookupThrottle.attempt({ ip: clientIp(context), id: cardKey(cardNumber) })) {
+                return tooManyAttempts();
+            }
+            try {
+                const person = await findPersonByCredentials(phone, cardNumber);
+                if (!person || person === "AMBIGUOUS") {
+                    return new ApolloError("There is no person with the provided card number and phone.", "PERSON_NOT_FOUND");
+                }
+                return minimalPerson(person);
+            } catch (error) {
+                logger.error(`personExternal: ${error?.message || error}`);
+                throw new ApolloError("تعذّر البحث");
+            }
+        },
 
         currentUser: async (obj, args, {isAuth, user}, info) => {
             try {
@@ -307,6 +303,11 @@ export const resolvers = {
 
     Mutation: {
         authenticateUser: async (obj, {content}, context, info) => {
+            // كبح التخمين: كل محاولة تُعدّ على العنوان، والفاشلة على البريد (authThrottle.mjs).
+            const throttle = { ip: clientIp(context), id: emailKey(content?.email) };
+            if (loginThrottle.attempt(throttle)) {
+                return tooManyAttempts();
+            }
             try {
                 const { appKey } = context;
 
@@ -322,6 +323,7 @@ export const resolvers = {
 
                 // User is existed
                 if (!candidates || candidates.length === 0) {
+                    loginThrottle.failed(throttle);
                     return new ApolloError('User not found', 'USER_NOT_EXIST');
                 }
 
@@ -336,8 +338,10 @@ export const resolvers = {
                 let isMatch = await comparePassword(content.password, user.password);
 
                 if (!isMatch) {
+                    loginThrottle.failed(throttle);
                     return new ApolloError("Password not incorrect", "PASSWORD_INCORRECT");
                 }
+                loginThrottle.succeeded(throttle);
 
                 if (!user.email_verify) {
                     return new ApolloError("Email not verify", "EMAIL_NOT_VERIFY");
@@ -366,6 +370,9 @@ export const resolvers = {
                 }
                 // Drop any pre-split shared cookie this browser still carries.
                 context.res.cookie(LEGACY_REFRESH_COOKIE, '', { ...refreshCookieOptions, maxAge: 0 });
+
+                // الطلب نفسه بلا توكن بعد: من أثبت كلمة مروره يرى بياناته في جواب الدخول (@pii).
+                grantPii(context, { id: user.id_person });
 
                 return {
                     token,
@@ -555,6 +562,10 @@ export const resolvers = {
         },
 
         resendVerificationEmail: async (obj, {email}, context, info) => {
+            // كل طلب يرسل بريداً: يُعدّ على العنوان وعلى البريد.
+            if (passwordResetThrottle.attempt({ ip: clientIp(context), id: emailKey(email) })) {
+                return tooManyAttempts();
+            }
             try {
                 let user =  await User.findOne({where: { email  }});
 
@@ -581,6 +592,10 @@ export const resolvers = {
         },
 
         forgetPassword: async (obj, {email}, context, info) => {
+            // كل طلب يرسل بريداً: يُعدّ على العنوان وعلى البريد.
+            if (passwordResetThrottle.attempt({ ip: clientIp(context), id: emailKey(email) })) {
+                return tooManyAttempts();
+            }
             try {
                 let user = await User.findOne({
                     where: { email },
@@ -612,6 +627,9 @@ export const resolvers = {
         },
 
         changePassword: async (obj, {content}, context, info) => {
+            if (passwordResetThrottle.attempt({ ip: clientIp(context) })) {
+                return tooManyAttempts();
+            }
             try {
                 const {token, password, confirmPassword} = content;
 
@@ -635,6 +653,13 @@ export const resolvers = {
 
                 if (!isExist) {
                     return new AuthenticationError("User Does not exist");
+                }
+
+                // رمز «نسيت كلمة المرور» وحده يغيّرها: يحمل بريد صاحبه (forgetPassword).
+                // توكن الدخول وتوكن الطباعة — وهذا يسافر في رابط — وتوكن تفعيل البريد
+                // كلها موقّعة بالسرّ نفسه وبلا بريد، فكانت تغيّر كلمة المرور أيضاً (2026-12-08).
+                if (!decodedToken.email || String(decodedToken.email).toLowerCase() !== String(isExist.email || "").toLowerCase()) {
+                    return new ApolloError("Token invalid or expired");
                 }
 
                 // Hash the user password

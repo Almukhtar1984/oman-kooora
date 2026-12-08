@@ -4,6 +4,9 @@ import sequelize from 'sequelize';
 import logger from "../../Config/logger.mjs";
 import { AuthToken } from "../../Helpers/index.mjs";
 import { saveUpload } from "../../Helpers/Upload.mjs";
+import { cardKey, clientIp, portalThrottle, tooManyAttempts } from "../../Helpers/authThrottle.mjs";
+import { findPersonByCredentials } from "../../Helpers/personLookup.mjs";
+import { grantPii } from "../../Helpers/piiAccess.mjs";
 import {
     cardNumberLookupValues,
     normalizeCardNumber,
@@ -15,81 +18,15 @@ import {
 
 const { Op } = sequelize;
 
-// Phone + civil ID are not secrets, so throttle guessing: a handful of attempts
-// per civil ID and per client, then a cool-down. In-memory on purpose — the API
-// runs as a single process, and a restart clearing the counters is acceptable
-// for this. See ATTEMPT_LIMIT/WINDOW_MS below for the actual budget.
-const ATTEMPT_LIMIT = 8;
-const WINDOW_MS = 10 * 60 * 1000;
-const attempts = new Map();
-
-const tooManyAttempts = (key) => {
-    const now = Date.now();
-    const entry = attempts.get(key);
-
-    if (!entry || now - entry.first > WINDOW_MS) {
-        attempts.set(key, { count: 1, first: now });
-        return false;
-    }
-
-    entry.count += 1;
-    return entry.count > ATTEMPT_LIMIT;
-};
-
-const clearAttempts = (key) => attempts.delete(key);
-
-// Keep the map from growing without bound on a long-running process.
-const pruneAttempts = () => {
-    const cutoff = Date.now() - WINDOW_MS;
-    for (const [key, entry] of attempts) {
-        if (entry.first < cutoff) attempts.delete(key);
-    }
-};
+// Phone + civil ID are not secrets, so guessing is throttled (Helpers/authThrottle.mjs):
+// failed attempts count against the client address and against the civil ID; a
+// successful sign-in clears the civil ID's count.
 
 const requirePortalPerson = (context) => {
     if (!context?.portalPerson) {
         throw new AuthenticationError("You must be signed in to the member portal");
     }
     return context.portalPerson;
-};
-
-// Find the single person whose civil ID and phone both match. Returns null when
-// nothing matches, and "AMBIGUOUS" when the same pair sits on more than one row
-// (production has ~89 such pairs) — signing someone into an arbitrary one of
-// those would show them another person's record.
-const findPersonByCredentials = async (rawPhone, rawCard) => {
-    const phone = normalizePhone(rawPhone);
-    const card = normalizeCardNumber(rawCard);
-
-    if (!phone || !card) return null;
-
-    // Indexed lookup first: try the spellings of the civil ID we can name.
-    let candidates = await Person.findAll({
-        where: { card_number: { [Op.in]: cardNumberLookupValues(rawCard) } },
-    });
-
-    // Only if that misses do we pay for a scan that normalises the column, which
-    // catches the rows stored with stray separators.
-    if (candidates.length === 0) {
-        candidates = await Person.findAll({
-            where: sequelize.where(
-                sequelize.fn(
-                    'REPLACE',
-                    sequelize.fn('REPLACE',
-                        sequelize.fn('REPLACE', sequelize.col('card_number'), ' ', ''),
-                        '-', ''),
-                    '/', ''
-                ),
-                card
-            ),
-        });
-    }
-
-    const matches = candidates.filter((person) => normalizePhone(person.phone) === phone);
-
-    if (matches.length === 0) return null;
-    if (matches.length > 1) return "AMBIGUOUS";
-    return matches[0];
 };
 
 // Everything the person is registered as. A portal account is only granted to
@@ -271,35 +208,38 @@ export const resolvers = {
     Mutation: {
         authenticatePortalPerson: async (obj, { phone, card_number }, context, info) => {
             try {
-                pruneAttempts();
-
                 const card = normalizeCardNumber(card_number);
-                const throttleKey = `${card}|${context?.req?.ip || "unknown"}`;
+                const throttle = { ip: clientIp(context), id: cardKey(card_number) };
 
                 if (!card || !normalizePhone(phone)) {
                     return new ApolloError("Phone and civil ID are required", "PORTAL_MISSING_FIELDS");
                 }
 
-                if (tooManyAttempts(throttleKey)) {
-                    return new ApolloError("Too many attempts", "PORTAL_TOO_MANY_ATTEMPTS");
+                if (portalThrottle.attempt(throttle)) {
+                    return tooManyAttempts("PORTAL_TOO_MANY_ATTEMPTS");
                 }
 
                 const person = await findPersonByCredentials(phone, card_number);
 
                 if (person === "AMBIGUOUS") {
+                    portalThrottle.failed(throttle);
                     return new ApolloError("Duplicate records for these details", "PORTAL_AMBIGUOUS");
                 }
 
                 if (!person) {
+                    portalThrottle.failed(throttle);
                     return new ApolloError("No matching member", "PORTAL_NOT_FOUND");
                 }
 
                 const memberships = await loadMemberships(person.id);
                 if (memberships.length === 0) {
+                    portalThrottle.failed(throttle);
                     return new ApolloError("Person is not registered with a club", "PORTAL_NOT_REGISTERED");
                 }
 
-                clearAttempts(throttleKey);
+                portalThrottle.succeeded(throttle);
+                // أثبت هويته بالهاتف والرقم المدني: يرى بياناته في جواب الدخول نفسه (@pii).
+                grantPii(context, person);
 
                 // `kind: "portal"` keeps this token out of AuthMiddleware's user
                 // path: it identifies a person, not a dashboard account, and must

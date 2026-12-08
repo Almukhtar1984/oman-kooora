@@ -28,7 +28,7 @@ export const typeDefs = gql`
         id:         ID
         kind:       String
         # معاينة مصغّرة مخطّطة (JPEG data URL) — لا الصورة نفسها.
-        preview:    String
+        preview:    String @pii
         updatedAt:  Date  @date(format: "yyyy-MM-dd HH:mm")
     }
 
@@ -97,8 +97,9 @@ export const typeDefs = gql`
         signatureValid:  Boolean
         signedAt:        Date  @date(format: "yyyy-MM-dd HH:mm")
         withStamp:       Boolean
-        signatureImage:  String
-        stampImage:      String
+        # data URL لطرفَي رسالةٍ موقّعة وحدهما (المحلِّل يقرّر)، و@pii حزامٌ فوقه.
+        signatureImage:  String @pii
+        stampImage:      String @pii
         # sender | receiver
         party:           String
         canSign:         Boolean

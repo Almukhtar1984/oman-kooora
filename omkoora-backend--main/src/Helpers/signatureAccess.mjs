@@ -8,6 +8,8 @@
 
 import crypto from "crypto";
 
+import { isMessageReceiver, isMessageSender } from "./messageTransactions.mjs";
+
 export const ASSET_KINDS = ["signature", "stamp"];
 
 // صور التوقيع والختم: PNG أو JPEG، وحجمٌ معقول لصورةٍ ممسوحة.
@@ -67,12 +69,8 @@ export const normalizeGrant = ({ canSign, canStamp } = {}) => ({
     can_stamp: Boolean(canSign) && Boolean(canStamp),
 });
 
-/**
- * مسوّدة؟ جلسة المعاملات تضيف حالة الرسالة (2026-12-09_message_transactions.sql)
- * واسم عمودها لم يُثبَّت بعد — المستقبِل لا يرى خطاب مسوّدة.
- */
-export const isDraftMessage = (message) =>
-    message?.status === "draft" || message?.is_draft === true || message?.is_draft === 1 || message?.draft === true;
+/** مسودة (messages.is_draft): لا تصل أحداً، ولا تُوقَّع قبل أن تُرسَل. */
+export const isDraftMessage = (message) => Boolean(message?.is_draft);
 
 /** نطاق المستدعي: فريقه إن كان حساب فريق، وإلا ناديه. */
 export const scopeOf = ({ clubId, teamId } = {}) => {
@@ -89,30 +87,20 @@ export const scopeWhere = (scope) => scope?.kind === "team"
 const same = (a, b) => Boolean(a) && Boolean(b) && String(a) === String(b);
 
 /**
- * طرف المستدعي في الرسالة: «sender» أو «receiver» أو null.
+ * طرف المستدعي في الرسالة: «sender» أو «receiver» أو null — بقواعد نظام
+ * المراسلات نفسها (messageTransactions.mjs): المسودة لا مستقبِل لها.
  *
- * @param {object} message  id_club_sender, id_team_sender, id_team_receiver, id_club_receiver
+ * @param {object} message  id_club_sender, id_team_sender, id_team_receiver, id_club_receiver, is_draft
  * @param {object} caller   { clubId, teamId } — teamId لحساب الفريق وحده
  * @param {object} clubs    { senderTeamClub } — نادي الفريق المُرسِل
  */
 export const messageParty = (message, caller, clubs = {}) => {
     if (!message || !caller) return null;
     const { clubId, teamId } = caller;
-
-    if (teamId) {
-        if (same(message.id_team_sender, teamId)) return "sender";
-        if (same(message.id_team_receiver, teamId)) return "receiver";
-        // رسالة النادي بلا فريقٍ مستقبِل تصل إلى جميع فرقه.
-        if (!message.id_team_receiver && same(message.id_club_sender, clubId)) return "receiver";
-        return null;
-    }
-
-    if (clubId) {
-        if (same(message.id_club_sender, clubId) && !message.id_team_sender) return "sender";
-        if (same(message.id_club_receiver, clubId)) return "receiver";
-        // رسالة الفريق بلا فريقٍ مستقبِل تصل إلى ناديه.
-        if (message.id_team_sender && !message.id_team_receiver && same(clubs.senderTeamClub, clubId)) return "receiver";
-    }
+    const who = { kind: teamId ? "team" : clubId ? "club" : null, idClub: clubId || null, idTeam: teamId || null };
+    if (!who.kind) return null;
+    if (isMessageSender(message, who)) return "sender";
+    if (isMessageReceiver(message, who, { senderTeamClub: clubs.senderTeamClub || null })) return "receiver";
     return null;
 };
 
@@ -134,9 +122,11 @@ export const isSignatureValid = (signature, message) =>
  * @returns {{code: string, message: string} | null}
  */
 export const signBlocker = ({
-    party, signed, grant, withStamp = false, hasPin, locked, hasSignatureImage, hasStampImage,
+    party, draft = false, signed, grant, withStamp = false, hasPin, locked, hasSignatureImage, hasStampImage,
 } = {}) => {
     if (party !== "sender") return { code: "NOT_SENDER", message: "التوقيع والختم لجهة إرسال الرسالة وحدها" };
+    // المسودة لم تصبح خطاباً بعد: تُرسَل أولاً، ثم تُوقَّع.
+    if (draft) return { code: "MESSAGE_DRAFT", message: "المسودة لا تُوقَّع — أرسلها أولاً ثم وقّعها" };
     if (signed) return { code: "ALREADY_SIGNED", message: "الرسالة موقّعة من قبل" };
     if (!grant?.can_sign) {
         return { code: "SIGN_NOT_GRANTED", message: "حسابك غير مخوّل بالتوقيع — يخوّله مدير الحساب من «إعدادات التوقيع والختم»" };

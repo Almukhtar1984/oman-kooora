@@ -61,10 +61,7 @@ export const PrintModal = ({ data, ...props }: Props) => {
                         <Button 
                             rightIcon={<Check size={15} />}
                             bg={"primary"}
-                            component={"a"}
-                            href={`https://print.omkooora.com/#/players/${values.team}/team/${values.class_name}/${age2Check}/${ageCheck === "" ? "0" : ageCheck}`}
-                            target={"_blank"}
-                            onClick={(e) => { e.preventDefault(); openPrint(`/players/${values.team}/team/${values.class_name}/${age2Check}/${ageCheck === "" ? "0" : ageCheck}`); closeModal(); }}
+                            onClick={() => { openPrint(`/players/${values.team}/team/${values.class_name}/${age2Check}/${ageCheck === "" ? "0" : ageCheck}`); closeModal(); }}
                         >طباعة</Button>
                     </Group>
                 </Box>

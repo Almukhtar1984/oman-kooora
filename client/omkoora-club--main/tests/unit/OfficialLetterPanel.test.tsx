@@ -116,6 +116,23 @@ describe("OfficialLetterPanel", () => {
         expect(screen.getByText(/عيّن رمز التوقيع أولاً/)).toBeInTheDocument();
     });
 
+    it("does not offer to sign a draft", () => {
+        h.letterResult.data = { officialLetter: letter({ canSign: false, canStamp: false, signBlocker: "المسودة لا تُوقَّع — أرسلها أولاً ثم وقّعها" }) };
+        renderPanel();
+        expect(screen.queryByRole("button", { name: /^توقيع/ })).toBeNull();
+        expect(screen.getByText(/المسودة لا تُوقَّع/)).toBeInTheDocument();
+    });
+
+    it("prints the transaction number and date", () => {
+        h.letterResult.data = { officialLetter: letter({ reference: "MSG-2026-000123" }) };
+        renderPanel();
+        fireEvent.click(screen.getByRole("button", { name: /طباعة الخطاب الرسمي/ }));
+        const printFrame = Array.from(document.querySelectorAll("iframe")).find((frame) => frame.getAttribute("aria-hidden") === "true");
+        const doc = printFrame!.getAttribute("srcdoc") || (printFrame as any).srcdoc;
+        expect(doc).toContain("MSG-2026-000123");
+        expect(doc).toContain("2026/12/08");
+    });
+
     it("warns when the text was edited after signing", () => {
         h.letterResult.data = { officialLetter: letter({ signed: true, signatureValid: false, canSign: false }) };
         renderPanel();

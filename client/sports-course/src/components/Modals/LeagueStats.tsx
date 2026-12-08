@@ -29,7 +29,7 @@ import {
     IconUsersGroup,
 } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
-import { printUrl } from "../../lib/config";
+import { openPrint } from "../../lib/helpers/openPrint";
 import {
     useCardsByLeague,
     useGetRanking,
@@ -391,10 +391,7 @@ export const LeagueStats = ({ data, ...props }: Props) => {
                         color="cyan"
                         rightSection={<IconExternalLink size={14} />}
                         leftSection={<IconPrinter size={16} />}
-                        component="a"
-                        href={`${printUrl}/#/league/${data?.id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        onClick={() => openPrint(`/league/${data?.id}`)}
                     >
                         طباعة الإحصائيات
                     </Button>

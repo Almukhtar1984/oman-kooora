@@ -71,14 +71,15 @@ export const typeDefs = gql`
     type Person {
         id:                 ID
         personal_picture:   String #@imgUrl
-        card_image:         String   # portal: member-uploaded card photo (filename; app builds the URL)
+        # البيانات الشخصية: null للمتصفّح المجهول (Directives/Pii.mjs).
+        card_image:         String @pii   # portal: member-uploaded card photo (filename; app builds the URL)
         first_name:         String
         second_name:        String
         third_name:         String
         tribe:              String
-        phone:              String
-        card_number:        String
-        date_birth:         String
+        phone:              String @pii
+        card_number:        String @pii
+        date_birth:         String @pii
 
         clubManagement:     ClubManagement
         team:           Team
@@ -98,8 +99,9 @@ export const typeDefs = gql`
         person:   Person
         permission: Permission
 
-        email:          String
-        password:       String
+        email:          String @pii
+        # تجزئة كلمة المرور لا تخرج من الخادم لأحد.
+        password:       String @pii(never: true)
         role:           String
         activation:     String
         email_verify:   String

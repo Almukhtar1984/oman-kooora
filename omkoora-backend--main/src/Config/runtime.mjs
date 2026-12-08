@@ -10,7 +10,10 @@ const splitList = (value = '') => value
     .map((item) => item.trim())
     .filter(Boolean);
 
-const defaultAllowedOrigins = [
+// النطاقات التي تخاطب الـAPI من المتصفح. حُذفت القديمة (2026-12-08): souftech.com
+// وsmsoma وrailway وأنفاق trycloudflare — استضافاتٌ سابقة وأنفاقٌ مؤقتة لا تخدم الإنتاج،
+// وكان أيٌّ منها يستطيع أن يطلب الـAPI بكوكي المستخدم. ونطاقات localhost للتطوير وحده.
+const productionOrigins = [
     'https://player.omkooora.com',
     'https://team.omkooora.com',
     'https://club.omkooora.com',
@@ -22,13 +25,9 @@ const defaultAllowedOrigins = [
     'https://academy.omkooora.com',
     'https://news.omkooora.com',
     'https://stadium.omkooora.com',
-    'https://omkoora-backend.souftech.com',
-    'https://omkoora-club.souftech.com',
-    'https://omkoora-team.souftech.com',
-    'https://omkoora-plyer.souftech.com',
-    'https://omkoora-super-admin.souftech.com',
-    'https://omkoora-sports-course.souftech.com',
-    'https://omkoora-landing-page.souftech.com',
+];
+
+const developmentOrigins = [
     'http://localhost:3000',
     'http://localhost:3001',
     'http://localhost:3002',
@@ -36,11 +35,11 @@ const defaultAllowedOrigins = [
     'http://localhost:3006',
     'http://localhost:3070',
     'http://localhost:7001',
-    'https://clubv2.smsoma.com',
-    'https://omkoora-club-production.up.railway.app',
-    'https://reservation-accommodations-theatre-text.trycloudflare.com',
-    'https://holds-dive-seventh-teaching.trycloudflare.com',
 ];
+
+const defaultAllowedOrigins = isProduction
+    ? productionOrigins
+    : [...productionOrigins, ...developmentOrigins];
 
 const envOrigins = [
     process.env.ADMIN_URL,
@@ -56,6 +55,25 @@ export const allowedOrigins = [...new Set([
 ])];
 
 export const isAllowedOrigin = (origin) => !origin || allowedOrigins.includes(origin);
+
+// كل لوحات الإنتاج نطاقات فرعية لـ omkooora.com، والـAPI منها (api.omkooora.com): طلباتها
+// «من الموقع نفسه» (same-site)، فيكفي كوكي التجديد SameSite=Lax — لا يُرسل مع طلبٍ
+// تبدؤه صفحة موقعٍ آخر. لو أُضيف من البيئة نطاقٌ خارج omkooora.com بقي None كما كان،
+// حتى لا ينقطع دخوله.
+const PLATFORM_SITE = 'omkooora.com';
+export const isPlatformOrigin = (origin) => {
+    try {
+        const { protocol, hostname } = new URL(origin);
+        return protocol === 'https:' && (hostname === PLATFORM_SITE || hostname.endsWith(`.${PLATFORM_SITE}`));
+    } catch {
+        return false;
+    }
+};
+export const allOriginsSameSite = allowedOrigins.every(isPlatformOrigin);
+if (isProduction && !allOriginsSameSite) {
+    console.warn('[runtime] CORS origins outside omkooora.com — refresh cookie stays SameSite=None:',
+        allowedOrigins.filter((origin) => !isPlatformOrigin(origin)).join(', '));
+}
 
 export const corsOptionsDelegate = (req, callback) => {
     const origin = req.header('Origin');
@@ -79,28 +97,22 @@ export const corsOptionsDelegate = (req, callback) => {
 const appOrigins = {
     club: [
         'https://club.omkooora.com',
-        'https://omkoora-club.souftech.com',
-        'https://clubv2.smsoma.com',
-        'https://omkoora-club-production.up.railway.app',
         'http://localhost:3001',
         'http://localhost:3050',
     ],
     team: [
         'https://team.omkooora.com',
-        'https://omkoora-team.souftech.com',
         'http://localhost:3002',
         'http://localhost:3053',
     ],
     admin: [
         'https://super-admin.omkooora.com',
-        'https://omkoora-super-admin.souftech.com',
         'http://localhost:3000',
         'http://localhost:3006',
         'http://localhost:3052',
     ],
     player: [
         'https://player.omkooora.com',
-        'https://omkoora-plyer.souftech.com',
         'http://localhost:3003',
         'http://localhost:3054',
     ],
@@ -129,7 +141,6 @@ const appOrigins = {
     landing: [
         'https://omkooora.com',
         'https://news.omkooora.com',
-        'https://omkoora-landing-page.souftech.com',
     ],
 };
 
@@ -169,7 +180,7 @@ export const refreshCookieOptions = {
     maxAge: Number(process.env.REFRESH_COOKIE_MAX_AGE_MS || 3600000 * 24 * REFRESH_TOKEN_DAYS),
     httpOnly: true,
     secure: isProduction,
-    sameSite: isProduction ? 'none' : 'lax',
+    sameSite: !isProduction || allOriginsSameSite ? 'lax' : 'none',
     path: '/',
 };
 

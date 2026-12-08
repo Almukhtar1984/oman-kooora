@@ -1,5 +1,6 @@
 import {
     ActionIcon,
+    Badge,
     Box,
     Button,
     Col,
@@ -15,11 +16,13 @@ import {
     Text,
     Select,
 } from "@mantine/core";
-import {Check, Paperclip, Trash, X, Robot} from "tabler-icons-react";
+import {ArrowBackUp, Check, DeviceFloppy, Eye, Paperclip, Trash, X, Robot} from "tabler-icons-react";
 import React, {useEffect, useMemo, useRef, useState} from "react";
 import { useForm } from "@mantine/form";
 import Modal, { Props as ModalProps } from "./Modal";
-import {AllMessagesSender, useAddMessage, useAllTeams, useDraftMessage} from "../../graphql";
+import {
+    AllMessagesSender, useAddMessage, useAllTeams, useDraftMessage, useMessage, useSendMessage, useUpdateMessage,
+} from "../../graphql";
 import useStore from "../../store/useStore";
 import {
     Dropzone,
@@ -40,10 +43,16 @@ import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
 import Superscript from '@tiptap/extension-superscript';
 import SubScript from '@tiptap/extension-subscript';
+import { MessagePreview } from "../Messages/MessagePreview";
+import { MESSAGE_PRIORITIES, messageSenderName, replySubject } from "../../lib/helpers/messages";
 
 type Props = {
     setSelectedData?: (id: string) => void;
     data?: any;
+    // تعديل مسودة من الصادر ثم إرسالها (العميل، 2026-12-08).
+    draftId?: string | null;
+    // الرد على رسالة وصلت: يذهب إلى مُرسِلها ويحمل رقم معاملتها.
+    replyTo?: any | null;
 } & ModalProps;
 
 // Only the extensions createMessage stores (see Resolvers/Message.mjs) — the
@@ -62,11 +71,7 @@ const ATTACHMENT_MIME_TYPES = [
 ];
 const MAX_ATTACHMENT_SIZE = 10 * 1024 ** 2; // graphqlUploadExpress maxFileSize
 
-const PRIORITIES = [
-    {label: "عادي", value: "normal"},
-    {label: "عاجل", value: "urgent"},
-    {label: "عاجل جدا", value: "very_urgent"}
-];
+const PRIORITIES = MESSAGE_PRIORITIES.map(({ label, value }) => ({ label, value }));
 
 // The club is a receiver in its own right, not "no team picked": an empty
 // recipient field read as mandatory to the client — «الفريق يريد يرسل للنادي،
@@ -79,12 +84,15 @@ const initialValues = {
     id_team_receiver: CLUB as string | null,
 };
 
-export const AddMessage = ({data, ...props}: Props) => {
+const errorOf = (error: any, fallback: string) => error?.graphQLErrors?.[0]?.message || fallback;
+
+export const AddMessage = ({data, draftId = null, replyTo = null, ...props}: Props) => {
     const userData = useStore((state: any) => state.userData);
     const idClub = userData?.person?.member?.team?.club?.id;
     const clubName = userData?.person?.member?.team?.club?.name;
     const idTeam = userData?.person?.member?.team?.id;
-    const {getInputProps, reset, onSubmit, setFieldValue} = useForm({
+    const teamName = userData?.person?.member?.team?.name;
+    const form = useForm({
         initialValues,
         validate: {
             subject: (value) => (value?.trim() ? null : "الموضوع مطلوب"),
@@ -92,8 +100,14 @@ export const AddMessage = ({data, ...props}: Props) => {
             id_team_receiver: (value) => (value ? null : "اختر المرسل اليه"),
         },
     });
+    const {values, getInputProps, reset, onSubmit, setFieldValue, setValues} = form;
     const [attachments, setAttachments] = useState<File[]>([]);
+    // مرفقات المسودة المحفوظة، وما أُزيل منها.
+    const [savedAttachments, setSavedAttachments] = useState<any[]>([]);
+    const [removedAttachments, setRemovedAttachments] = useState<string[]>([]);
     const [loading, setLoading] = useState(false);
+    const [busyLabel, setBusyLabel] = useState("جاري إرسال الرسالة يرجى الانتظار");
+    const [previewing, setPreviewing] = useState(false);
     const [content, setContent] = useState("");
 
     // AI assist
@@ -104,7 +118,13 @@ export const AddMessage = ({data, ...props}: Props) => {
 
     const openRef = useRef<() => void>(null);
     const [createMessage] = useAddMessage();
+    const [updateMessage] = useUpdateMessage();
+    const [sendMessage] = useSendMessage();
+    const [getMessage] = useMessage();
     const [getAllTeam, {data: dataAllTeams, loading: loadingTeams}] = useAllTeams();
+
+    const isReply = Boolean(replyTo?.id);
+    const isDraftEdit = Boolean(draftId);
 
     useEffect(() => {
         if (idClub) getAllTeam({variables: {idClub}});
@@ -140,34 +160,141 @@ export const AddMessage = ({data, ...props}: Props) => {
         onUpdate: ({editor}) => setContent(editor.isEmpty ? "" : editor.getHTML())
     });
 
-    const onFormSubmit = ({subject, priority, id_team_receiver}: typeof initialValues) => {
+    const fillEditor = (html: string) => {
+        setContent(html);
+        editor?.commands.setContent(html);
+    };
+
+    // المسودة تُفتح بما حُفظ فيها: الموضوع والأولوية والمستقبِل والنص والمرفقات.
+    useEffect(() => {
+        if (!props.opened || !draftId) return;
+        getMessage({variables: {id: draftId}, fetchPolicy: "network-only"}).then(({data}: any) => {
+            const message = data?.message;
+            if (!message) return;
+            setValues({
+                subject: message.subject || "",
+                priority: message.priority || null,
+                id_team_receiver: message.team_receiver?.id || CLUB,
+            });
+            fillEditor(message.content || "");
+            setSavedAttachments(message.attachment || []);
+        });
+    }, [draftId, props.opened]);
+
+    // الرد: «رد: الموضوع» إلى مُرسِل الرسالة.
+    useEffect(() => {
+        if (!props.opened || !isReply) return;
+        setValues({...initialValues, subject: replySubject(replyTo?.subject), priority: replyTo?.priority || null});
+    }, [replyTo?.id, props.opened]);
+
+    const receiverLabel = () => {
+        if (isReply) return messageSenderName(replyTo) || "مُرسِل الرسالة";
+        return receivers.find((item) => item.value === values.id_team_receiver)?.label || "";
+    };
+
+    const keptAttachments = savedAttachments.filter((item) => !removedAttachments.includes(item.id));
+
+    // ما يُرسل كما كان قبل نظام المعاملات، ويُزاد عليه الرد والمسودة عند الحاجة.
+    const payload = ({subject, priority, id_team_receiver}: typeof initialValues) => ({
+        content: content,
+        subject: subject.trim(),
+        priority: priority as string,
+        attachment: attachments,
+        id_club_sender: "",
+        // No receiving team = the team's own club.
+        id_team_receiver: isReply || id_team_receiver === CLUB ? null : id_team_receiver,
+        id_team_sender: idTeam
+    });
+
+    const draftContent = ({subject, priority, id_team_receiver}: typeof initialValues) => ({
+        content,
+        subject: subject.trim(),
+        priority: priority as string,
+        attachment: attachments,
+        id_team_receiver: id_team_receiver === CLUB ? null : id_team_receiver,
+        remove_attachments: removedAttachments,
+    });
+
+    const busy = (label: string) => {
+        setBusyLabel(label);
+        setLoading(true);
+    };
+
+    const onFormSubmit = (formValues: typeof initialValues) => {
         if (loading) return;
         const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
 
-        setLoading(true)
+        busy("جاري إرسال الرسالة يرجى الانتظار");
+        const done = () => {
+            closeModal();
+            notyf.success("تم ارسال الرسالة");
+        };
+        const failed = (error: any) => {
+            setLoading(false);
+            notyf.error(errorOf(error, "حدث خطأ أثناء إرسال الرسالة"));
+        };
+
+        // المسودة: تُحفظ بما عُدّل ثم تُرسل.
+        if (isDraftEdit) {
+            updateMessage({variables: {id: draftId as string, content: draftContent(formValues)}})
+                .then(() => sendMessage({variables: {id: draftId as string}, refetchQueries: [AllMessagesSender]}))
+                .then(done)
+                .catch(failed);
+            return;
+        }
+
         createMessage({
             variables: {
                 content: {
-                    content: content,
-                    subject: subject.trim(),
-                    priority: priority as string,
-                    attachment: attachments,
-                    id_club_sender: "",
-                    // No receiving team = the team's own club.
-                    id_team_receiver: id_team_receiver === CLUB ? null : id_team_receiver,
-                    id_team_sender: idTeam
+                    ...payload(formValues),
+                    ...(isReply ? {id_parent_message: replyTo.id} : {}),
                 }
             },
             refetchQueries: [AllMessagesSender],
-            onCompleted: () => {
-                closeModal();
-                notyf.success("تم ارسال الرسالة")
-            },
-            onError: () => {
-                setLoading(false)
-                notyf.error("حدث خطأ أثناء إرسال الرسالة");
-            }
+            onCompleted: done,
+            onError: failed,
         })
+    };
+
+    // «حفظ كمسودة» (العميل، 2026-12-08): يكفيها الموضوع، ولا يراها المستقبِل.
+    const onSaveDraft = () => {
+        if (loading) return;
+        const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
+        if (form.validateField("subject").hasError) return;
+        busy("جاري حفظ المسودة");
+        const saved = () => {
+            closeModal();
+            notyf.success("تم حفظ المسودة");
+        };
+        const failed = (error: any) => {
+            setLoading(false);
+            notyf.error(errorOf(error, "تعذّر حفظ المسودة"));
+        };
+        if (isDraftEdit) {
+            updateMessage({
+                variables: {id: draftId as string, content: draftContent(values)},
+                refetchQueries: [AllMessagesSender],
+            }).then(saved).catch(failed);
+            return;
+        }
+        createMessage({
+            variables: {
+                content: {
+                    ...payload(values),
+                    is_draft: true,
+                    ...(isReply ? {id_parent_message: replyTo.id} : {}),
+                }
+            },
+            refetchQueries: [AllMessagesSender],
+            onCompleted: saved,
+            onError: failed,
+        });
+    };
+
+    // «معاينة» (العميل، 2026-12-08): الرسالة كما ستصل، قبل الإرسال.
+    const onPreview = () => {
+        if (form.validate().hasErrors) return;
+        setPreviewing(true);
     };
 
     const onGenerateAi = () => {
@@ -182,8 +309,7 @@ export const AddMessage = ({data, ...props}: Props) => {
                 if (!d) { notyf.error("تعذّر التوليد"); return; }
                 setFieldValue("subject", d.subject || "");
                 const html = d.content ? `<p>${String(d.content).replace(/\n/g, "</p><p>")}</p>` : "";
-                setContent(html);
-                editor?.commands.setContent(html);
+                fillEditor(html);
                 notyf.success("تم التوليد — راجع وعدّل ثم أرسل");
             },
             onError: ({ graphQLErrors }: any) => {
@@ -206,7 +332,10 @@ export const AddMessage = ({data, ...props}: Props) => {
 
     const closeModal = () => {
         setLoading(false)
+        setPreviewing(false)
         setAttachments([])
+        setSavedAttachments([])
+        setRemovedAttachments([])
         setContent("")
         setAiBrief("")
         editor?.commands.clearContent()
@@ -226,8 +355,12 @@ export const AddMessage = ({data, ...props}: Props) => {
             footer={
                 <Box py={16} px={20} bg="slate.0">
                     <Group position={"right"} spacing={"xs"}>
-                        <Button variant="outline" rightIcon={<X size={15} />} bg="white" onClick={closeModal}>إلغاء</Button>
-                        <Button rightIcon={<Check size={15} />} type="submit" form="submit_form" loading={loading} disabled={loading}>تأكيد</Button>
+                        {previewing
+                            ? <Button variant="outline" rightIcon={<ArrowBackUp size={15} />} bg="white" onClick={() => setPreviewing(false)}>رجوع للتعديل</Button>
+                            : <Button variant="outline" rightIcon={<X size={15} />} bg="white" onClick={closeModal}>إلغاء</Button>}
+                        <Button variant="light" rightIcon={<DeviceFloppy size={15} />} onClick={onSaveDraft} disabled={loading}>حفظ كمسودة</Button>
+                        {!previewing && <Button variant="light" color="teal" rightIcon={<Eye size={15} />} onClick={onPreview} disabled={loading}>معاينة</Button>}
+                        <Button rightIcon={<Check size={15} />} type="submit" form="submit_form" loading={loading} disabled={loading}>تأكيد الإرسال</Button>
                     </Group>
                 </Box>
             }
@@ -236,15 +369,43 @@ export const AddMessage = ({data, ...props}: Props) => {
                 <Overlay opacity={0.9} color="#fff" zIndex={5} >
                     <Stack align={"center"} justify={"center"} h={"100%"} w={"100%"}>
                         <Loader size="xl" variant="dots" />
-                        <Text size={"lg"} fw={500}>جاري إرسال الرسالة يرجى الانتظار</Text>
+                        <Text size={"lg"} fw={500}>{busyLabel}</Text>
                     </Stack>
                 </Overlay>
                 : null
             }
 
-            <Box sx={() => ({padding: 20})}>
+            {previewing ?
+                <Box p={20}>
+                    <MessagePreview
+                        subject={values.subject.trim()}
+                        content={content}
+                        priority={values.priority}
+                        senderName={teamName || "الفريق"}
+                        receiverName={receiverLabel()}
+                        reference={isReply ? replyTo?.reference : null}
+                        attachments={[...keptAttachments.map((item) => item.label || item.content), ...attachments.map((file) => file.name)]}
+                    />
+                </Box>
+                : null
+            }
+
+            {/* النموذج يبقى في الصفحة أثناء المعاينة: «تأكيد الإرسال» يرسله، والمحرّر يحفظ نصّه. */}
+            <Box sx={() => ({padding: 20, display: previewing ? "none" : undefined})}>
                 <form onSubmit={onSubmit(onFormSubmit)} id="submit_form">
                     <Grid gutter={20}>
+                        {isReply ?
+                            <Col span={12}>
+                                <Paper p="sm" radius="md" withBorder bg="blue.0" data-reply-to>
+                                    <Group spacing={8}>
+                                        <ArrowBackUp size={16} />
+                                        <Text size="sm">رد على: <b>{replyTo?.subject}</b> — إلى {messageSenderName(replyTo) || "مُرسِل الرسالة"}</Text>
+                                        {replyTo?.reference && <Badge variant="outline" dir="ltr">{replyTo.reference}</Badge>}
+                                    </Group>
+                                </Paper>
+                            </Col>
+                            : null
+                        }
                         <Col span={12}>
                             <Paper p="md" radius="md" withBorder bg="grape.0">
                                 <Group spacing={8} mb={8}>
@@ -351,24 +512,27 @@ export const AddMessage = ({data, ...props}: Props) => {
                             />
                         </Col>
 
-                        <Col xs={12} sm={6}>
-                            <Select
-                                {...selectProps}
-                                clearable={false}
-                                withAsterisk
-                                searchable
-                                label="المرسل اليه"
-                                placeholder="اختر المرسل اليه"
-                                data={receivers}
-                                nothingFound={loadingTeams ? "جاري تحميل الفرق..." : "لا توجد فرق أخرى في النادي"}
-                                {...getInputProps("id_team_receiver")}
-                            />
-                        </Col>
+                        {!isReply ?
+                            <Col xs={12} sm={6}>
+                                <Select
+                                    {...selectProps}
+                                    clearable={false}
+                                    withAsterisk
+                                    searchable
+                                    label="المرسل اليه"
+                                    placeholder="اختر المرسل اليه"
+                                    data={receivers}
+                                    nothingFound={loadingTeams ? "جاري تحميل الفرق..." : "لا توجد فرق أخرى في النادي"}
+                                    {...getInputProps("id_team_receiver")}
+                                />
+                            </Col>
+                            : null
+                        }
 
                         <Col span={12} >
                             <Text size={"sm"} mb={10} >
                                 المرفقات
-                                {attachments.length > 0 ? <Text color={"green"} span={true}> ({attachments.length}) </Text> : null}
+                                {attachments.length + keptAttachments.length > 0 ? <Text color={"green"} span={true}> ({attachments.length + keptAttachments.length}) </Text> : null}
                             </Text>
                             <Dropzone
                                 openRef={openRef}
@@ -385,8 +549,19 @@ export const AddMessage = ({data, ...props}: Props) => {
                                 </Group>
                             </Dropzone>
 
-                            {attachments.length > 0 ?
+                            {keptAttachments.length > 0 || attachments.length > 0 ?
                                 <Stack spacing={6} mt={10}>
+                                    {keptAttachments.map((item) => (
+                                        <Group key={item.id} position="apart" noWrap data-attachment>
+                                            <Group spacing={6} noWrap>
+                                                <Paperclip size={16} />
+                                                <Text size="sm">{item.label || item.content}</Text>
+                                            </Group>
+                                            <ActionIcon color="red" aria-label="حذف المرفق" onClick={() => setRemovedAttachments((current) => [...current, item.id])}>
+                                                <Trash size={16} />
+                                            </ActionIcon>
+                                        </Group>
+                                    ))}
                                     {attachments.map((file, index) => (
                                         <Group key={`${file.name}-${index}`} position="apart" noWrap data-attachment>
                                             <Group spacing={6} noWrap>

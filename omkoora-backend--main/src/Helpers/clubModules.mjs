@@ -123,6 +123,9 @@ export const MODULE_MUTATIONS = {
     messages: [
         "createMessage", "updateMessage", "deleteMessage", "createComment", "updateComment", "deleteComment",
         "draftMessage",
+        // نظام المراسلات (العميل، 2026-12-08): إرسال المسودة، وحالة المعاملة،
+        // وأرشفة المُرسِل، والقراءة.
+        "sendMessage", "setMessageStatus", "archiveMessage", "markMessageRead",
         // التوقيع والختم الرسمي (العميل، 2026-12-08): قسم المراسلات المُطفأ لا يوقّع.
         "uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin", "signMessage",
     ],

@@ -9,13 +9,11 @@
 // (lib/helpers/officialLetter.ts).
 
 /**
- * رقم المعاملة إن كان للرسالة رقم. جلسةٌ أخرى تضيف هذا العمود
- * (2026-12-09_message_transactions.sql) واسمه لم يُثبَّت بعد، فيُقرأ أيّ الأسماء
- * وُجد — وحين يُثبَّت يُكتفى به.
+ * رقم المعاملة (messages.reference، مثل MSG-2026-000123 — نظام المراسلات).
+ * الرسائل التي سبقته بلا رقم: لا يُكتب في الخطاب رقمٌ لا وجود له.
  */
 export const transactionRefOf = (message) => {
-    const value = message?.reference_number ?? message?.transaction_number ?? message?.reference ?? message?.ref_number;
-    const text = String(value ?? "").trim();
+    const text = String(message?.reference ?? "").trim();
     return text || null;
 };
 
@@ -28,8 +26,8 @@ export const muscatDay = (value) => {
         .format(date);
 };
 
-/** تاريخ الخطاب: تاريخ الإرسال إن وُجد، وإلا تاريخ الإنشاء. */
-export const letterDateOf = (message) => muscatDay(message?.sent_at ?? message?.createdAt);
+/** تاريخ الخطاب: تاريخ الصف — إرسال المسودة يكتب صفّاً جديداً، فهو تاريخ الإرسال. */
+export const letterDateOf = (message) => muscatDay(message?.createdAt);
 
 /** المستلم كما يُكتب في رأس الخطاب. */
 export const recipientOf = ({ clubSender, teamSender, teamReceiver, clubReceiver, senderTeamClub } = {}) => {

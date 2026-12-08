@@ -122,11 +122,8 @@ export const AssemblyTable = ({ loading, list, search, setOpenEditModal, setOpen
                             : null
                         }
                         <Menu.Item
-                            component={"a"}
                             icon={<Printer size={18} />}
-                            href={`https://print.omkooora.com/#/assembly-card/${item?.id}`}
-                            target={"_blank"}
-                            onClick={(e) => { e.preventDefault(); openPrint(`/assembly-card/${item?.id}`); }}
+                            onClick={() => { openPrint(`/assembly-card/${item?.id}`); }}
                         >طباعة البطاقة</Menu.Item>
                     </Menu.Dropdown>
                 </Menu>
@@ -262,11 +259,8 @@ export const AssemblyTable = ({ loading, list, search, setOpenEditModal, setOpen
                             : null
                         }
                         <Menu.Item
-                            component={"a"}
                             icon={<Printer size={18} />}
-                            href={`https://print.omkooora.com/#/assembly-card/${item?.id}`}
-                            target={"_blank"}
-                            onClick={(e) => { e.preventDefault(); openPrint(`/assembly-card/${item?.id}`); }}
+                            onClick={() => { openPrint(`/assembly-card/${item?.id}`); }}
                         >طباعة البطاقة</Menu.Item>
                     </Menu.Dropdown>
               </Menu>

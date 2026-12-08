@@ -39,8 +39,8 @@ describe("officialLetterHtml", () => {
     });
 
     it("shows the transaction number and date only when present", () => {
-        const withRef = officialLetterHtml({ ...base, reference: "15/2026", date: "2026-12-08" });
-        expect(withRef).toContain("رقم المعاملة: <b><bdi>15/2026</bdi></b>");
+        const withRef = officialLetterHtml({ ...base, reference: "MSG-2026-000015", date: "2026-12-08" });
+        expect(withRef).toContain("رقم المعاملة: <b><bdi>MSG-2026-000015</bdi></b>");
         expect(withRef).toContain("التاريخ: <b><bdi>2026/12/08</bdi></b>");
 
         const bare = officialLetterHtml(base);

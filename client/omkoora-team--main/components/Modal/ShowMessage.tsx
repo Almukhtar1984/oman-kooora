@@ -36,27 +36,36 @@ import Superscript from '@tiptap/extension-superscript';
 import SubScript from '@tiptap/extension-subscript';
 import {IconChevronDown} from "@tabler/icons-react";
 import {RichTextBox} from "../RichTextEditor";
+import { MessageTransaction } from "../Messages/MessageTransaction";
+import { useMessageTransaction } from "../Messages/useMessageTransaction";
 
 type Props = {
     setSelectedData?: (id: string) => void;
     data?: any;
+    // نظام المراسلات (العميل، 2026-12-08): من أي صندوق فُتحت — الفتح من الوارد
+    // قراءة، والمستقبِل يغيّر الحالة ويردّ.
+    box?: "inbox" | "outbox";
+    canChangeStatus?: boolean;
+    canReply?: boolean;
+    onReply?: (message: any) => void;
 } & ModalProps;
 
-export const ShowMessage = (props: Props) => {
+export const ShowMessage = ({ box = "outbox", canChangeStatus, canReply, onReply, ...props }: Props) => {
     const userData = useStore((state: any) => state.userData);
     const [content, setContent] = useState("");
 
     const [getMessage, {data: dataMessage}] = useMessage();
+    const transaction = useMessageTransaction();
 
     useEffect(() => {
-        if (props.data && props.data !== "") {
+        if (props.data && props.data !== "" && props.opened) {
             getMessage({
                 variables: {id: props.data },
                 onCompleted: ({message}) => {
-                    console.log(message)
                     setContent(message?.content)
                 }
             })
+            if (box === "inbox") transaction.markRead(props.data)
         }
     }, [props.data, props.opened]);
 
@@ -91,6 +100,17 @@ export const ShowMessage = (props: Props) => {
 
             <Box sx={({ colors }) => ({padding: 20})}>
                 <Grid gutter={20}>
+                    <Col span={12}>
+                        <MessageTransaction
+                            message={dataMessage?.message}
+                            box={box}
+                            canChangeStatus={canChangeStatus}
+                            statusSaving={transaction.saving}
+                            onStatusChange={(status) => transaction.setStatus(props.data, status)}
+                            canReply={canReply}
+                            onReply={(message) => { closeModal(); onReply?.(message); }}
+                        />
+                    </Col>
                     <Col span={12} >
                         <Text size={"md"} fw={"bold"} mb={20}>
                             الموضوع :

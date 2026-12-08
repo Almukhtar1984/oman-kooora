@@ -31,7 +31,7 @@ import {
 import dayjs from "dayjs";
 import { GiSoccerBall } from "react-icons/gi";
 
-import { printUrl } from "../../lib/config";
+import { openPrint } from "../../lib/helpers/openPrint";
 
 type Props = {
     data: any;
@@ -460,28 +460,19 @@ export const LeagueCard = ({
                                 <Menu.Divider />
                                 <Menu.Item
                                     leftSection={<IconPrinter size={14} />}
-                                    component="a"
-                                    href={`${printUrl}/#/league-cards/${data?.id}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                    onClick={() => openPrint(`/league-cards/${data?.id}`)}
                                 >
                                     طباعة بطاقات ID للمشاركين
                                 </Menu.Item>
                                 <Menu.Item
                                     leftSection={<IconListDetails size={14} />}
-                                    component="a"
-                                    href={`${printUrl}/#/league-list/${data?.id}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                    onClick={() => openPrint(`/league-list/${data?.id}`)}
                                 >
                                     طباعة قائمة المشاركين
                                 </Menu.Item>
                                 <Menu.Item
                                     leftSection={<IconUsersGroup size={14} />}
-                                    component="a"
-                                    href={`${printUrl}/#/league-teams/${data?.id}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                    onClick={() => openPrint(`/league-teams/${data?.id}`)}
                                 >
                                     طباعة قائمة الفرق
                                 </Menu.Item>

@@ -5,3 +5,4 @@ export * from "./AllMessagesSender";
 export * from "./Message";
 export * from "./AllMessageReceiver";
 export * from "./AddComment";
+export * from "./MessageTransactions";

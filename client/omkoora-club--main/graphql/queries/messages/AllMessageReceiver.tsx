@@ -17,6 +17,13 @@ export const AllMessageReceiver = gql`
                 id
             }
 
+            # نظام المراسلات (العميل، 2026-12-08): رقم المعاملة وحالتها وقراءتها.
+            reference
+            status
+            read_at
+            is_draft
+            sender_name
+
             club_sender {
                 id
                 name

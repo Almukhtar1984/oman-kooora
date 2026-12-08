@@ -11,6 +11,7 @@ export const Message = gql`
             attachment {
                 id
                 content
+                label
             }
 
             comment {
@@ -48,6 +49,49 @@ export const Message = gql`
                 id
                 logo
                 name
+            }
+            club_receiver {
+                id
+                name
+            }
+
+            # نظام المراسلات (العميل، 2026-12-08).
+            reference
+            status
+            read_at
+            is_draft
+            draft_receivers
+            sender_archived
+            sender_name
+            id_parent_message
+            # المعاملة كلها: الأصل ورُدوده.
+            thread {
+                id
+                subject
+                content
+                createdAt
+                sender_name
+                club_sender {
+                    id
+                    name
+                }
+                team_sender {
+                    id
+                    name
+                }
+                team_receiver {
+                    id
+                    name
+                }
+                club_receiver {
+                    id
+                    name
+                }
+                attachment {
+                    id
+                    content
+                    label
+                }
             }
 
             createdAt
