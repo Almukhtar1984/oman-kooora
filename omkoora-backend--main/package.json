@@ -35,7 +35,8 @@
     "test:remove-team": "node tests/test-remove-participating-team.mjs",
     "test:technical-attachments": "node tests/test-technical-attachments.mjs",
     "test:assembly-team-modal": "node tests/test-assembly-team-modal.mjs",
-    "test:club-modules": "node tests/test-club-modules.mjs"
+    "test:club-modules": "node tests/test-club-modules.mjs",
+    "test:signatures": "node tests/test-signatures.mjs"
   },
   "keywords": [],
   "author": "",

@@ -41,7 +41,8 @@ import {
     resolversPendingRequests,
     resolversMembership,
     resolversClubFees,
-    resolversRequestFlow
+    resolversRequestFlow,
+    resolversSignature
 
 } from "./Resolvers/index.mjs"
 
@@ -81,7 +82,8 @@ import {
     typeDefsPendingRequests,
     typeDefsMembership,
     typeDefsClubFees,
-    typeDefsRequestFlow
+    typeDefsRequestFlow,
+    typeDefsSignature
 
 
 } from "./Schemas/index.mjs"
@@ -177,14 +179,16 @@ let schema = makeExecutableSchema({
         typeDefsClubManagement, typeDefsTransfer, typeDefsRequest, typeDefsAssembly, typeDefsMessage, typeDefsExpense, typeDefsMeeting,
         typeDefsForm, typeDefsPermission, typeDefsStadium, typeDefsLeague,typeSanction,typeActionLogs,typeNotification,typeExternal,typeStat,
         typeDefsEvent, typeCommittee, typeMemberPayment, typePortal, typeMobileStats, typeDefsAcademy, typeDefsStore, typeDefsAi,
-        typeDefsPlayerRelease, typeDefsPendingRequests, typeDefsMembership, typeDefsClubFees, typeDefsRequestFlow
+        typeDefsPlayerRelease, typeDefsPendingRequests, typeDefsMembership, typeDefsClubFees, typeDefsRequestFlow,
+        typeDefsSignature
     ],
     resolvers: [
         resolvers, resolversUser, resolversClub, resolversTeam, resolversMembers, resolversPlayers, resolversTechnicalApparatus, resolversBlog,
         resolversClubManagement, resolversTransfer, resolversRequest, resolversAssembly, resolversMessage, resolversExpense, resolversMeeting,
         resolversForm, resolversPermission, resolversStadium, resolversLeague,resolversSanction,resolversActionLogs,resolversNotification,resolversExternal,resolversStat,
         resolversEvent, resolversCommittee, resolversMemberPayment, resolversPortal, resolversMobileStats, resolversAcademy, resolversStore, resolversAi,
-        resolversPlayerRelease, resolversPendingRequests, resolversMembership, resolversClubFees, resolversRequestFlow
+        resolversPlayerRelease, resolversPendingRequests, resolversMembership, resolversClubFees, resolversRequestFlow,
+        resolversSignature
     ],
 });
  

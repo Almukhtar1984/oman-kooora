@@ -123,6 +123,8 @@ export const MODULE_MUTATIONS = {
     messages: [
         "createMessage", "updateMessage", "deleteMessage", "createComment", "updateComment", "deleteComment",
         "draftMessage",
+        // التوقيع والختم الرسمي (العميل، 2026-12-08): قسم المراسلات المُطفأ لا يوقّع.
+        "uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin", "signMessage",
     ],
     meetings: ["createMeeting", "updateMeeting", "deleteMeeting"],
     news: ["createBlog", "updateBlog", "deleteBlog", "draftNews", "generateMatchNews", "draftMatchNews"],

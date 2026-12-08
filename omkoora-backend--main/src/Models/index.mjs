@@ -60,6 +60,12 @@ import storeModel from './Store.mjs';
 import productModel from './Product.mjs';
 import orderModel from './Order.mjs';
 import orderItemModel from './OrderItem.mjs';
+// التوقيع والختم الرسمي للمراسلات (العميل، 2026-12-08).
+import signatureAssetModel from './SignatureAsset.mjs';
+import signatureGrantModel from './SignatureGrant.mjs';
+import signaturePinModel from './SignaturePin.mjs';
+import messageSignatureModel from './MessageSignature.mjs';
+import signatureAuditLogModel from './SignatureAuditLog.mjs';
 
 
 
@@ -127,6 +133,11 @@ const Store = storeModel(DB, Sequelize);
 const Product = productModel(DB, Sequelize);
 const Order = orderModel(DB, Sequelize);
 const OrderItem = orderItemModel(DB, Sequelize);
+const SignatureAsset = signatureAssetModel(DB, Sequelize);
+const SignatureGrant = signatureGrantModel(DB, Sequelize);
+const SignaturePin = signaturePinModel(DB, Sequelize);
+const MessageSignature = messageSignatureModel(DB, Sequelize);
+const SignatureAuditLog = signatureAuditLogModel(DB, Sequelize);
 
 
 
@@ -583,5 +594,6 @@ export {
     Committee, CommitteeMember, MemberPayment, DeviceToken, AiSetting,
     Academy, AcademyProgram, AcademyNews, AcademyRegistration,
     Store, Product, Order, OrderItem,
-    PlayerRelease, ClubFee, RequestPayment, RequestFlow, RequestFlowEvent
+    PlayerRelease, ClubFee, RequestPayment, RequestFlow, RequestFlowEvent,
+    SignatureAsset, SignatureGrant, SignaturePin, MessageSignature, SignatureAuditLog
 }
