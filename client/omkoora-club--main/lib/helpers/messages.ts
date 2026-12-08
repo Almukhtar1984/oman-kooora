@@ -137,7 +137,7 @@ export const unreadCount = (rows: any[]): number =>
 
 // مجموعات الرسائل في عدّاد «الطلبات» (pendingRequests.mjs في الخادم) — يجمعها
 // الشريط على بند «الرسائل».
-export const MESSAGE_GROUP_KEYS = ["messagesUnread", "messagesAction", "messagesPending"];
+export const MESSAGE_GROUP_KEYS = ["messagesUnread", "messagesAction"];
 
 export const pendingMessagesCount = (groups: { key?: string | null; count?: number | null }[] = []): number =>
     (groups || []).filter((group) => MESSAGE_GROUP_KEYS.includes(String(group?.key)))

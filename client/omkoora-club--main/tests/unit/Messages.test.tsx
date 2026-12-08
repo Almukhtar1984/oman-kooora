@@ -96,7 +96,7 @@ describe("lib/helpers/messages", () => {
 
     it("adds the message groups of the requests counter", () => {
         expect(pendingMessagesCount([
-            { key: "players", count: 4 }, { key: "messagesUnread", count: 2 }, { key: "messagesPending", count: 1 },
+            { key: "players", count: 4 }, { key: "messagesUnread", count: 2 }, { key: "messagesAction", count: 1 },
         ])).toBe(3);
         expect(pendingMessagesCount(undefined)).toBe(0);
     });

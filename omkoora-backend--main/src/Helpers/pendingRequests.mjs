@@ -18,18 +18,21 @@
 // الإخلاء والمدفوعات تفتحان أصلاً على ما ينتظر النادي.
 // مجموعات الرسائل الواردة — في عدّاد النادي وعدّاد الفريق معاً، وصفحة الرسائل
 // تفتح على ما عُدّ منها.
+//
+// العدّاد يعدّ ما لم يُقرأ وما يحتاج «الإجراءات اللازمة» وحده (قرار المالك،
+// 2026-12-08): الرسالة التي قُرئت وبقيت «قيد الانتظار» لا تبقى تُنبّه — وتظهر
+// بفلتر «قيد الانتظار» في صفحة الرسائل.
 export const MESSAGE_REQUEST_TYPES = [
     { key: "messagesUnread",  label: "رسائل واردة لم تُقرأ",                  href: "/messages?tab=inbox&status=unread" },
     { key: "messagesAction",  label: "معاملات واردة تحتاج الإجراءات اللازمة", href: "/messages?tab=inbox&status=action_required" },
-    { key: "messagesPending", label: "معاملات واردة قيد الانتظار",            href: "/messages?tab=inbox&status=pending" },
 ];
 
 /** مفاتيح مجموعات الرسائل — يجمعها الشريط على بند «الرسائل». */
 export const MESSAGE_GROUP_KEYS = MESSAGE_REQUEST_TYPES.map((type) => type.key);
 
 /** من عدّ countIncoming (messageTransactions.mjs) إلى مفاتيح المجموعات. */
-export const messageCounts = ({ unread = 0, action = 0, pending = 0 } = {}) =>
-    ({ messagesUnread: unread, messagesAction: action, messagesPending: pending });
+export const messageCounts = ({ unread = 0, action = 0 } = {}) =>
+    ({ messagesUnread: unread, messagesAction: action });
 
 export const REQUEST_TYPES = [
     // «تسجيل عضو جديد» — الباب الواحد (العميل، 2026-11-08): يفتح على طلباته في «تتبع الطلبات».

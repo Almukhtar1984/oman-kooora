@@ -208,13 +208,15 @@ const receipts = [
 check("العدّ: غير مقروءة، وبانتظار الإجراء، وقيد الانتظار", countIncoming(incoming, receipts), { unread: 1, pending: 1, action: 1 });
 check("وبلا رسائل أصفار", countIncoming([], []), { unread: 0, pending: 0, action: 0 });
 
+// المقروءة «قيد الانتظار» لا تُعدّ (قرار المالك، 2026-12-08): غير المقروءة والإجراءات اللازمة وحدهما.
 const club3 = summarizePending({ players: 2, ...messageCounts({ unread: 3, pending: 1 }) });
-check("الرسائل في عدّاد النادي", club3.total, 6);
-check("وكلٌّ بمجموعته، والفارغة تُحذف", club3.groups.map((g) => g.key), ["players", "messagesUnread", "messagesPending"]);
+check("الرسائل في عدّاد النادي — بلا المقروءة قيد الانتظار", club3.total, 5);
+check("ولا مجموعة «قيد الانتظار» في العدّاد", "messagesPending" in messageCounts({ pending: 4 }), false);
+check("وكلٌّ بمجموعته، والفارغة تُحذف", club3.groups.map((g) => g.key), ["players", "messagesUnread"]);
 check("وتفتح صفحة الرسائل على ما عُدّ",
     club3.groups.find((g) => g.key === "messagesUnread").href, "/messages?tab=inbox&status=unread");
 check("وفي عدّاد الفريق", summarizeTeamPending(messageCounts({ action: 2 })).groups.map((g) => g.key), ["messagesAction"]);
-check("ومفاتيح الرسائل معروفة للشريط", MESSAGE_GROUP_KEYS, ["messagesUnread", "messagesAction", "messagesPending"]);
+check("ومفاتيح الرسائل معروفة للشريط", MESSAGE_GROUP_KEYS, ["messagesUnread", "messagesAction"]);
 
 // ── الحارس والترحيل ──
 
