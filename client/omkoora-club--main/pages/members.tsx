@@ -268,10 +268,7 @@ function MembersContent() {
                                     {dataAllTeams?.allTeam?.map((item: any) => (
                                         <Menu.Item
                                             key={item?.id}
-                                            component={"a"}
-                                            href={`https://print.omkooora.com/#/members/${item?.id}/team`}
-                                            target={"_blank"}
-                                            onClick={(e) => { e.preventDefault(); openPrint(`/members/${item?.id}/team`); }}
+                                            onClick={() => openPrint(`/members/${item?.id}/team`)}
                                         >{item?.name}</Menu.Item>
                                     ))}
                                 </Menu.Dropdown>

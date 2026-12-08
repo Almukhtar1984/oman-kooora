@@ -2,7 +2,8 @@ import { ActionIcon,Box,Button,Center,Grid,Group,Image,Menu,Skeleton,Stack,Text,
 import { IconDotsVertical,IconPrinter,IconUserOff } from "@tabler/icons-react";
 import { useEffect,useState } from "react";
 import { useAllParticipatingTechnicalStaff } from "../../graphql";
-import { apiBaseUrl, printUrl } from "../../lib/config";
+import { apiBaseUrl } from "../../lib/config";
+import { openPrint } from "../../lib/helpers/openPrint";
 import Modal,{ Props as ModalProps } from "./Modal";
 
 const {Col} = Grid
@@ -44,14 +45,12 @@ export const ShowParticipatingTechnicalStaff = ({data, setSelectedData, ...props
 
     const handlePrintAll = () => {
         if (!data) return;
-        const url = `${printUrl}/#/team-staff-cards/${data}/all`;
-        window.open(url, "_blank", "noopener,noreferrer");
+        openPrint(`/team-staff-cards/${data}/all`);
     };
 
     const handlePrintOne = (id: string) => {
         if (!data || !id) return;
-        const url = `${printUrl}/#/team-staff-cards/${data}/${id}`;
-        window.open(url, "_blank", "noopener,noreferrer");
+        openPrint(`/team-staff-cards/${data}/${id}`);
     };
 
     return (

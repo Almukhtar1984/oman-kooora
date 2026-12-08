@@ -97,10 +97,7 @@ export const ShowParticipatingPlayers = ({data, setSelectedData, setOpenEditPart
         >
             <Button
                 color={"blue"}
-                component={"a"}
-                href={`https://print.omkooora.com/#/team-cards/${data}/all`}
-                target={"_blank"}
-                onClick={(e) => { e.preventDefault(); openPrint(`/team-cards/${data}/all`); }}
+                onClick={() => { openPrint(`/team-cards/${data}/all`); }}
                 ><IconPrinter size={18} />
                     طباعة القائمة
                 </Button>
@@ -146,11 +143,8 @@ export const ShowParticipatingPlayers = ({data, setSelectedData, setOpenEditPart
                                                             setOpenEditParticipatingPlayersModal(true)
                                                         }}
                                                     >تعديل اللاعب</Menu.Item>}
-                                                     <Menu.Item
-                                                    component={"a"} icon={<Printer size={18} />}
-                                                    href={`https://print.omkooora.com/#/team-cards/${data}/${item?.id}`}
-                                                    target={"_blank"}
-                                                    onClick={(e) => { e.preventDefault(); openPrint(`/team-cards/${data}/${item?.id}`); }}
+                                                     <Menu.Item icon={<Printer size={18} />}
+                                                    onClick={() => { openPrint(`/team-cards/${data}/${item?.id}`); }}
                                                 >طباعة البطاقة</Menu.Item>
                                                     {EditData && <Menu.Item
                                                         color="red"

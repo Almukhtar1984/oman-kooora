@@ -79,7 +79,8 @@ console.log(`${c.cyan}▶ Print app renders the roster${c.reset}`);
 console.log(`${c.cyan}▶ Organiser prints per selected team${c.reset}`);
 {
     const show = read("client", "sports-course", "src", "components", "Modals", "ShowParticipatingPlayers.tsx");
-    assert(/\/#\/team-roster\/\$\{data\}/.test(show), "ShowParticipatingPlayers links to the roster print for the selected team");
+    // بتوكن الطباعة (openPrint) لا برابطٍ مباشر بلا توكن (2026-12-08).
+    assert(/openPrint\(`\/team-roster\/\$\{data\}`\)/.test(show), "ShowParticipatingPlayers links to the roster print for the selected team");
     assert(/طباعة كشف الفريق/.test(show), "the button prints the team roster (players + staff)");
 }
 

@@ -107,11 +107,7 @@ export const ShowAssemblyTeamModal = ({hasPermission, ...props}: Props) => {
                         color={"primary"}
                         variant={"outline"}
                         disabled={!team}
-
-                        component={"a"}
-                        href={`https://print.omkooora.com/#/assembly/${team}/team`}
-                        target={"_blank"}
-                        onClick={(e) => { e.preventDefault(); if (team) openPrint(`/assembly/${team}/team`); }}
+                        onClick={() => { if (team) openPrint(`/assembly/${team}/team`); }}
                     >
                         طباعة القائمة
                     </Button>
