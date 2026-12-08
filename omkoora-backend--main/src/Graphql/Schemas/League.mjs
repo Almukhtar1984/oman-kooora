@@ -17,13 +17,13 @@ export const typeDefs = gql`
         # organiser to hand out. Public like the other print reads.
         teamRoster(id: ID!): TeamRoster
 
-        allParticipatingPlayers(idParticipatingTeams: ID): [ParticipatingPlayers!] #@auth(requires: user)
+        allParticipatingPlayers(idParticipatingTeams: ID): [ParticipatingPlayers!] # عامّ: تصفّح المسابقات — البيانات الشخصية @pii
 
-        participatingPlayersByLeague(idLeague: ID!): [ParticipatingPlayers!] #@auth(requires: user)
+        participatingPlayersByLeague(idLeague: ID!): [ParticipatingPlayers!] # عامّ: تصفّح المسابقات — البيانات الشخصية @pii
 
-        participatingTeamsByLeague(idLeague: ID!): [ParticipatingTeams!] #@auth(requires: user)
+        participatingTeamsByLeague(idLeague: ID!): [ParticipatingTeams!] # عامّ: تصفّح المسابقات — البيانات الشخصية @pii
 
-        allParticipatingTechnicalStaff(idParticipatingTeams: ID): [ParticipatingTechnicalStaff!] #@auth(requires: user)
+        allParticipatingTechnicalStaff(idParticipatingTeams: ID): [ParticipatingTechnicalStaff!] # عامّ: تصفّح المسابقات — البيانات الشخصية @pii
 
         allScorerMatch(idMatch: ID): [ScorerMatch]
         
@@ -103,8 +103,10 @@ export const typeDefs = gql`
         freePlayer(id: ID!): statusUpdate @auth(requires: user)
         updateMatchState(id: ID!, state: String!): statusUpdate @auth(requires: user)
 
-        setLeagueAdmin(idLeague: ID!, email: String!, password: String): League!
-        clearLeagueAdmin(idLeague: ID!): statusUpdate
+        # كانتا تُنفَّذان بلا حساب: أيّ متصفّح يضع بريد دخولٍ وكلمة مرور لأي دوري، أو يحذف
+        # حساب مديره (2026-12-08). المحلِّل يمنع حساب الدوري ومسؤول المباراة فوق ذلك.
+        setLeagueAdmin(idLeague: ID!, email: String!, password: String): League! @auth(requires: user)
+        clearLeagueAdmin(idLeague: ID!): statusUpdate @auth(requires: user)
     }
 
     type League {

@@ -4,12 +4,12 @@ export const typeDefs = gql`
 
     extend type Query {
         technicalApparatus(id: ID): TechnicalApparatus @auth(requires: user)
-        allTechnicalApparatus(idTeam: ID): [TechnicalApparatus!] #@auth(requires: user)
+        allTechnicalApparatus(idTeam: ID): [TechnicalApparatus!] # عامّ: تصفّح تطبيق الجوال — البيانات الشخصية @pii
         allTechnicalApparatusClub(idClub: ID): [TechnicalApparatus!] @auth(requires: user)
     }
 
     extend type Mutation {
-        createTechnicalApparatus(content: contentTechnicalApparatus!): TechnicalApparatus! # @auth(requires: user)
+        createTechnicalApparatus(content: contentTechnicalApparatus!): TechnicalApparatus! # عامّ: نموذج التسجيل في الموقع (بلا توكن)
 
         updateTechnicalApparatus (id: ID!, idPerson: ID!, content: contentTechnicalApparatus!): statusUpdate @auth(requires: user)
         
@@ -33,12 +33,13 @@ export const typeDefs = gql`
         membership_date:        Date  @date(format: "yyyy-MM-dd HH:mm:ss")
         membership_date_end:    Date  @date(format: "yyyy-MM-dd HH:mm:ss")
         paid:               Boolean
-        testimony_experience:   String
+        # شهادة الخبرة والمرفقات ملفات شخصية: null للمتصفّح المجهول (Directives/Pii.mjs).
+        testimony_experience:   String @pii
         status:         String
         note:         String
         person:              Person
         team:               Team
-        attachmentsTechnical: [AttachmentTechnical]
+        attachmentsTechnical: [AttachmentTechnical] @pii
 
         createdAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")
         updatedAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")

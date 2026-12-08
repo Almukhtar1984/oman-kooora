@@ -103,9 +103,12 @@ export const resolvers = {
         },
 
         // One search across clubs, teams, players (name/civil ID) and competitions.
-        globalSearch: async (obj, { query }) => {
+        // البحث بالرقم المدني لحسابات اللوحات وحدها: المتصفّح المجهول كان يجرّب
+        // أجزاء الأرقام المدنية فيعرف أصحابها (2026-12-08) — له الأسماء فقط.
+        globalSearch: async (obj, { query }, context) => {
             try {
                 const q = `%${("" + (query ?? "")).trim()}%`;
+                const byCard = Boolean(context?.isAuth && context?.user);
                 const [clubs, teams, players, competitions] = await Promise.all([
                     Club.findAll({ where: { name: { [Op.like]: q } }, limit: 20 }),
                     Team.findAll({ where: { name: { [Op.like]: q } }, limit: 20 }),
@@ -116,7 +119,7 @@ export const resolvers = {
                                 { first_name: { [Op.like]: q } },
                                 { second_name: { [Op.like]: q } },
                                 { third_name: { [Op.like]: q } },
-                                { card_number: { [Op.like]: q } },
+                                ...(byCard ? [{ card_number: { [Op.like]: q } }] : []),
                             ] },
                         }],
                         limit: 20,

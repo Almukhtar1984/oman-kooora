@@ -6,7 +6,8 @@ export const typeDefs = gql`
         expense(id: ID): Expense @auth(requires: user)
         allExpensesClub(idClub: ID): [Expense!] @auth(requires: user)
         allExpensesTeam(idTeam: ID): [Expense!] @auth(requires: user)
-        expenseSummary(idClub: ID, idTeam: ID): ExpenseSummary!
+        # ملخّص مالي: للوحات وحدها (كان عامّاً، وبلا نادٍ ولا فريق يجمع كل المصروفات).
+        expenseSummary(idClub: ID, idTeam: ID): ExpenseSummary! @auth(requires: user)
     }
 
     extend type Mutation {
