@@ -5,6 +5,10 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import { AllParticipatingTechnicalStaff } from "../../graphql";
 import { ShowParticipatingTechnicalStaff } from "./ShowParticipatingTechnicalStaff";
+import { openPrint } from "../../lib/helpers/openPrint";
+
+// الطباعة تُفتح بتوكن الطباعة (openPrint) لا برابطٍ مباشر بلا توكن.
+vi.mock("../../lib/helpers/openPrint", () => ({ openPrint: vi.fn() }));
 
 beforeAll(() => {
     Object.defineProperty(window, "matchMedia", {
@@ -130,9 +134,7 @@ describe("ShowParticipatingTechnicalStaff", () => {
     });
 
     test("offers a print-all button that opens the staff-cards print route", async () => {
-        const openSpy = vi.fn();
-        const originalOpen = window.open;
-        window.open = openSpy as any;
+        vi.mocked(openPrint).mockClear();
 
         const mocks = [
             {
@@ -152,10 +154,8 @@ describe("ShowParticipatingTechnicalStaff", () => {
 
         fireEvent.click(screen.getByText("طباعة بطاقات الجهاز الفني"));
 
-        expect(openSpy).toHaveBeenCalledTimes(1);
-        expect(String(openSpy.mock.calls[0][0])).toContain(`/#/team-staff-cards/${TEAM_ID}/all`);
-
-        window.open = originalOpen;
+        expect(openPrint).toHaveBeenCalledTimes(1);
+        expect(openPrint).toHaveBeenCalledWith(`/team-staff-cards/${TEAM_ID}/all`);
     });
 
     test("does NOT fire the query while the modal is closed", async () => {

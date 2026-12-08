@@ -3,11 +3,14 @@ import {gql} from "apollo-server-express";
 export const typeDefs = gql`
 
     extend type Query {
-        assembly(id: ID): Assembly #@auth(requires: user)
-        allAssemblyClub(idClub: ID): [Assembly!] #@auth(requires: user)
+        # عضوية الجمعية العمومية بأرقامها المدنية وهواتفها وملفات بطاقاتها: بحساب فقط
+        # (كانت عامّة — 2026-12-08)، والمحلِّل يحصرها في نادي المستدعي أو فريقه.
+        # تطبيق الطباعة يصلها بتوكن الطباعة (openPrint).
+        assembly(id: ID): Assembly @auth(requires: user)
+        allAssemblyClub(idClub: ID): [Assembly!] @auth(requires: user)
         # withClubMembers: also include the club's membership records for the
         # team's players / staff / members (matched by civil ID).
-        allAssemblyTeam(idTeam: ID, withClubMembers: Boolean): [Assembly!] #@auth(requires: user)
+        allAssemblyTeam(idTeam: ID, withClubMembers: Boolean): [Assembly!] @auth(requires: user)
         # «إضافة عضو موجود»: البحث في جمعية نادي المستدعي بالاسم أو الرقم المدني أو رقم العضوية.
         searchClubMembers(query: String!): [Assembly!] @auth(requires: user)
         # ما يطلبه النادي من مرفقات عند «تسجيل عضو جديد» (نادي المستدعي؛ والسوبر أدمن يسمّي النادي).
@@ -57,10 +60,11 @@ export const typeDefs = gql`
         second_name:        String
         third_name:         String
         tribe:              String
-        date_birth:         Date @date(format: "yyyy-MM-dd")
-        card_number:        String
+        # البيانات الشخصية: null للمتصفّح المجهول (Directives/Pii.mjs).
+        date_birth:         Date @date(format: "yyyy-MM-dd") @pii
+        card_number:        String @pii
         membership_number:  String
-        phone:              String
+        phone:              String @pii
         type:               String
         # اعتماد النادي: waiting_club | accepted | rejected — وفارغ لعضوٍ قديم معتمد.
         status:             String
@@ -70,11 +74,11 @@ export const typeDefs = gql`
         # Teams this person is registered in (matched by card_number).
         affiliations:       [AssemblyAffiliation!]
 
-        nationalID:         String
-        nationalIDBack:     String
+        nationalID:         String @pii
+        nationalIDBack:     String @pii
         # «استمارة طلب العضوية، وإذا كان أقل من 18 تعهد ولي الأمر» (العميل، 2026-11-19).
-        membership_form:    String
-        guardian_form:      String
+        membership_form:    String @pii
+        guardian_form:      String @pii
 
         membership_date:    Date @date(format: "yyyy-MM-dd")
         gender:             Gander

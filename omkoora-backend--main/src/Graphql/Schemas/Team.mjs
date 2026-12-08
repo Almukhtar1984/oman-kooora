@@ -4,8 +4,8 @@ export const typeDefs = gql`
 
     extend type Query {
         team(id: ID): Team   # public: team detail page (mobile app browsing)
-        allTeam(idClub: ID): [Team!] #@auth(requires: user)
-        allTeams: [Team!] #@auth(requires: user)
+        allTeam(idClub: ID): [Team!] # عامّ: الموقع (بلا توكن) والجوال
+        allTeams: [Team!] # عامّ: الجوال وتطبيق المسابقات
         statisticsTeam(idTeam: ID): StatisticsTeam @auth(requires: user)
         statisticsClub(idClub: ID): StatisticsClub @auth(requires: user)
     }

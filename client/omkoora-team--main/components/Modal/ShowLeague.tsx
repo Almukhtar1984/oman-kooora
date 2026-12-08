@@ -105,10 +105,7 @@ export const ShowLeague = ({ data, setSelectedData, setOpenShowParticipatingPlay
         >
         <Button
         color={"blue"}
-        component={"a"}
-        href={`https://print.omkooora.com/#/league/${data?.id}`}
-        target={"_blank"}
-        onClick={(e) => { e.preventDefault(); openPrint(`/league/${data?.id}`); }}
+        onClick={() => { openPrint(`/league/${data?.id}`); }}
         ><IconPrinter size={18} />
             طباعة الاحصائيات
         </Button>

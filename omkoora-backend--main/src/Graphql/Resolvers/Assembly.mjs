@@ -11,7 +11,8 @@ import {createWriteStream} from "fs";
 import {__dirname} from "../../app.mjs";
 import { callerClubId, callerTeamId, clubOfTeam } from "../../Helpers/clubScope.mjs";
 import {
-    attachToTeamProblem, clubBulkProblem, memberAccessProblem, memberCreateProblem, ownershipFieldsFor,
+    assemblyListProblem, attachToTeamProblem, clubBulkProblem, memberAccessProblem, memberCreateProblem,
+    memberReadProblem, ownershipFieldsFor,
 } from "../../Helpers/memberAccess.mjs";
 import { openFlow } from "../../Helpers/requestFlowRunner.mjs";
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
@@ -169,8 +170,13 @@ export const resolvers = {
                 throw new ApolloError("تعذّر البحث في العضوية", "SEARCH_FAILED");
             }
         },
+        // سجلّ عضو واحد: لمن يملك العضو — مدير النظام، وناديه، وفريقه (memberReadProblem).
         assembly: async (obj, {id}, context, info) =>  {
             try {
+                const member = await memberOf(id)
+                if (!member) return null
+                const problem = memberReadProblem(await callerOf(context), member)
+                if (problem) return new ApolloError(problem.message, problem.code)
                 return await Assembly.findByPk(id)
             } catch (error) {
                 logger.error(`Assembly.assembly: ${error?.message || error}`)
@@ -178,8 +184,12 @@ export const resolvers = {
             }
         },
 
+        // عضوية النادي كاملةً: لمدير النظام وللنادي نفسه (assemblyListProblem).
         allAssemblyClub: async (obj, {idClub}, context, info) =>  {
             try {
+                if (!idClub) return []
+                const problem = assemblyListProblem(await callerOf(context), { idClub })
+                if (problem) return new ApolloError(problem.message, problem.code)
                 return await Assembly.findAll({
                     where: {
                         id_club: idClub
@@ -191,9 +201,12 @@ export const resolvers = {
             }
         },
 
+        // عضوية فريق: لمدير النظام، ولنادي الفريق، وللفريق نفسه (assemblyListProblem).
         allAssemblyTeam: async (obj, {idTeam, withClubMembers}, context, info) =>  {
             try {
                 if (!idTeam) return []
+                const problem = assemblyListProblem(await callerOf(context), { idTeam, teamClub: await clubOfTeam(idTeam) })
+                if (problem) return new ApolloError(problem.message, problem.code)
 
                 const order = [["first_name", "ASC"], ["second_name", "ASC"], ["third_name", "ASC"], ["tribe", "ASC"]]
 

@@ -398,11 +398,8 @@ export const PlayersTableMobile = ({ loading, list, search, setOpenEditModal, se
                 
                 {hasPermission("5")
                     ? (item?.status === "accepted"
-                        ? <Menu.Item
-                            component={"a"} icon={<Printer size={18} />}
-                            href={`https://print.omkooora.com/#/${item?.id}`}
-                            target={"_blank"}
-                            onClick={(e) => { e.preventDefault(); openPrint(`/${item?.id}`); }}
+                        ? <Menu.Item icon={<Printer size={18} />}
+                            onClick={() => { openPrint(`/${item?.id}`); }}
                         >طباعة البطاقة</Menu.Item>
                         : <Menu.Item icon={<Printer size={18} />} disabled>طباعة البطاقة (بعد الاعتماد)</Menu.Item>)
                     : null

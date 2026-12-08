@@ -3,14 +3,16 @@ import {gql} from "apollo-server-express";
 export const typeDefs = gql`
 
     extend type Query {
-        member(id: ID): Member #@auth(requires: user)
-        allMembers(idTeam: ID): [Member!] #@auth(requires: user)
+        # عضو واحد بمعرّفه: للوحات وتطبيق الطباعة (بتوكن الطباعة) — لا متصفّح مجهول.
+        member(id: ID): Member @auth(requires: user)
+        # قائمة فريقٍ عامّة لتصفّح تطبيق الجوال؛ البيانات الشخصية فيها @pii.
+        allMembers(idTeam: ID): [Member!] # عامّ: تصفّح تطبيق الجوال — البيانات الشخصية @pii
         allMembersHasAccount(idTeam: ID): [Member!] @auth(requires: user)
         allMembersClub(idClub: ID): [Member!] @auth(requires: user)
     }
 
     extend type Mutation {
-        createMember(content: contentMember!): Member! #@auth(requires: user)
+        createMember(content: contentMember!): Member! # عامّ: نموذج التسجيل في الموقع (بلا توكن)
         
         createAdminMember(content: contentAdminMember!): Member! @auth(requires: user)
 

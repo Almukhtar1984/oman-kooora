@@ -33,6 +33,9 @@ async function fetchPrintToken(): Promise<string | null> {
  * new tab, carrying a fresh short-lived token so the protected API serves the
  * print queries. If the token can't be fetched it still opens the print tab —
  * print's public endpoints keep working as a fallback.
+ *
+ * كل زرّ طباعة يمرّ من هنا — لا رابط مباشر إلى print.omkooora.com: الرابط بلا توكن
+ * (فتحه في تبويب جديد بالزرّ الأوسط) لا يقرأ العضوية ولا البيانات الشخصية (2026-12-08).
  */
 export async function openPrint(path: string): Promise<void> {
     if (typeof window === "undefined") return;

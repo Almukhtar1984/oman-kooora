@@ -1,10 +1,12 @@
 import FormatDate from "./FormatDate.mjs"
 import authDirective from "./AuthRoles.mjs"
 import imgUrlDirective from "./ImgUrl.mjs"
+import piiDirective from "./Pii.mjs"
 
 const { dateDirectiveTypeDefs, dateDirectiveTransformer } = FormatDate("date")
 const { authDirectiveTypeDefs, authDirectiveTransformer } = authDirective('auth')
 const { imgUrlDirectiveTypeDefs, imgUrlDirectiveTransformer } = imgUrlDirective('imgUrl')
+const { piiDirectiveTypeDefs, piiDirectiveTransformer } = piiDirective('pii')
 
 export {
     dateDirectiveTypeDefs,
@@ -12,5 +14,7 @@ export {
     authDirectiveTypeDefs,
     authDirectiveTransformer,
     imgUrlDirectiveTypeDefs,
-    imgUrlDirectiveTransformer
+    imgUrlDirectiveTransformer,
+    piiDirectiveTypeDefs,
+    piiDirectiveTransformer
 }

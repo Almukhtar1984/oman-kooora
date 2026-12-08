@@ -182,11 +182,7 @@ export default function Players() {
                                 ? <Button
                                     rightIcon={<Printer size={18} />}
                                     color={"primary"}
-
-                                    component={"a"}
-                                    href={`https://print.omkooora.com/#/players/${userData?.person?.member?.team?.id}/team`}
-                                    target={"_blank"}
-                                    onClick={(e) => { e.preventDefault(); openPrint(`/players/${userData?.person?.member?.team?.id}/team`); }}
+                                    onClick={() => { openPrint(`/players/${userData?.person?.member?.team?.id}/team`); }}
                                 >
                                     طباعة قائمة اللاعبين
                                 </Button>

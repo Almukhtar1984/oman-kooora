@@ -100,7 +100,8 @@ console.log(`${c.cyan}▶ Print app renders the report${c.reset}`);
 console.log(`${c.cyan}▶ Organiser can trigger the print${c.reset}`);
 {
     const show = read("client", "sports-course", "src", "components", "Modals", "ShowMatch.tsx");
-    assert(/\/#\/match-list\/\$\{item\?\.id\}/.test(show), "ShowMatch links to the print route");
+    // بتوكن الطباعة (openPrint) لا برابطٍ مباشر بلا توكن (2026-12-08).
+    assert(/openPrint\(`\/match-list\/\$\{item\?\.id\}`\)/.test(show), "ShowMatch links to the print route");
     assert(/طباعة كشف اللاعبين/.test(show), "the menu item is labelled for printing the player list");
 }
 

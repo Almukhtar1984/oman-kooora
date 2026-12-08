@@ -3,14 +3,15 @@ import {gql} from "apollo-server-express";
 export const typeDefs = gql`
 
     extend type Query {
-        player(id: ID): Player #@auth(requires: user)
+        player(id: ID): Player # عامّ: تصفّح تطبيق الجوال — البيانات الشخصية @pii
         playerAccepted(id: ID): Player @auth(requires: user)
-        allPlayers(idTeam: ID): [Player!] #@auth(requires: user)
+        allPlayers(idTeam: ID): [Player!] # عامّ: تصفّح تطبيق الجوال — البيانات الشخصية @pii
         allPlayersAccpted(idTeam: ID): [Player!] @auth(requires: user)
-        allPlayersClub(idClub: ID): [Player!] #@auth(requires: user)
-        allPlayersByClass(idTeam: ID, className: String): [Player!] #@auth(requires: user)
+        allPlayersClub(idClub: ID): [Player!] # عامّ: تصفّح تطبيق الجوال — البيانات الشخصية @pii
+        # قوائم الطباعة حسب الفئة: تطبيق الطباعة وحده يطلبها، بتوكن الطباعة.
+        allPlayersByClass(idTeam: ID, className: String): [Player!] @auth(requires: user)
         allPlayersByClassAccpted(idTeam: ID, className: String): [Player!] @auth(requires: user)
-        allPlayersClubByClass(idClub: ID, className: String): [Player!] #@auth(requires: user)
+        allPlayersClubByClass(idClub: ID, className: String): [Player!] @auth(requires: user)
         # Public (mobile app): paginated accepted-players list, page size capped server-side.
         allPlayersAcceptedExternal(limit: Int, offset: Int): PlayerPage!
         allPlayersClubTransferred(idClub: ID): [Player!] @auth(requires: user)
@@ -22,7 +23,7 @@ export const typeDefs = gql`
     }
 
     extend type Mutation {
-        createPlayer(content: contentPlayer!): Player! #@auth(requires: user)
+        createPlayer(content: contentPlayer!): Player! # عامّ: نموذج التسجيل في الموقع (بلا توكن)
         createListPlayer(content: [contentPlayer!]): [Player!] @auth(requires: user)
 
         updatePlayer (id: ID!, idPerson: ID!, content: contentPlayer!): statusUpdate @auth(requires: user)
@@ -36,7 +37,8 @@ export const typeDefs = gql`
         addAttachmentPlayer (idPlayer: ID!, attachments: [Upload!]): [AttachmentPlayer] @auth(requires: user)
         updateAttachmentPlayer (idPlayer: ID!, attachments: [Upload!]): [AttachmentPlayer] @auth(requires: user)
         deleteAttachmentPlayer ( id: ID! ): statusDelete @auth(requires: user)
-        convertPlayerToTechnical(idPlayer: ID!,classification: String!,membership_date: String!,membership_date_end: String!): TechnicalApparatus!
+        # كانت تُنفَّذ بلا حساب: أيّ متصفّح يحوّل لاعباً إلى جهاز فني (2026-12-08).
+        convertPlayerToTechnical(idPlayer: ID!,classification: String!,membership_date: String!,membership_date_end: String!): TechnicalApparatus! @auth(requires: user)
 
         convertTechnicalToPlayer(idTechnical: ID!,activity: String!, player_center: String!, class: String! ): Player! @auth(requires: user)
         # ضمّ لاعب بلا فريق إلى أحد فرق النادي — للنادي صاحب الفريق فقط.
@@ -49,10 +51,11 @@ export const typeDefs = gql`
         player_center:  String
         number:         String   # رقم القميص
         job:            String
-        nationalID:     String
-        nationalIDBack: String
+        # صور البطاقة وموافقة ولي الأمر ومرفقات اللاعب: null للمتصفّح المجهول (Directives/Pii.mjs).
+        nationalID:     String @pii
+        nationalIDBack: String @pii
         
-        parentApproval: String
+        parentApproval: String @pii
 
         status:         String
         note:           String
@@ -65,7 +68,7 @@ export const typeDefs = gql`
         lastTransfer:   Transfer
         lastLoan:       Transfer
         latestLoan:     Transfer
-        attachmentsPlayer: [AttachmentPlayer]
+        attachmentsPlayer: [AttachmentPlayer] @pii
 
         # Computed counts for the mobile app (no extra tables).
         transfers_count:     Int

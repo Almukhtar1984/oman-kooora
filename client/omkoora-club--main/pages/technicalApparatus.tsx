@@ -280,10 +280,7 @@ export default function TechnicalApparatus() {
                                     {dataAllTeams?.allTeam?.map((item: any) => (
                                         <Menu.Item
                                             key={item?.id}
-                                            component={"a"}
-                                            href={`https://print.omkooora.com/#/technicals/${item?.id}/team`}
-                                            target={"_blank"}
-                                            onClick={(e) => { e.preventDefault(); openPrint(`/technicals/${item?.id}/team`); }}
+                                            onClick={() => openPrint(`/technicals/${item?.id}/team`)}
                                         >{item?.name}</Menu.Item>
                                     ))}
                                 </Menu.Dropdown>

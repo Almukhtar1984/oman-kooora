@@ -84,11 +84,8 @@ export const ShowParticipatingTechnicalStaff = ({data, setSelectedData, ...props
 
                                         <Menu.Dropdown>
                                             
-                                                <Menu.Item
-                                            component={"a"} icon={<Printer size={18} />}
-                                            href={`https://print.omkooora.com/#/team-staff-cards/${data}/${item?.id}`}
-                                            target={"_blank"}
-                                            onClick={(e) => { e.preventDefault(); openPrint(`/team-staff-cards/${data}/${item?.id}`); }}
+                                                <Menu.Item icon={<Printer size={18} />}
+                                            onClick={() => { openPrint(`/team-staff-cards/${data}/${item?.id}`); }}
                                         >طباعة البطاقة</Menu.Item>
                                         </Menu.Dropdown>
                                     </Menu>

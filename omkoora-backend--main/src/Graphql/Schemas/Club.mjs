@@ -4,7 +4,7 @@ export const typeDefs = gql`
 
     extend type Query {
         club(id: ID): Club   # public: club detail page (mobile app browsing)
-        allClub: [Club!] #@auth(requires: user)
+        allClub: [Club!] # عامّ: الموقع (بلا توكن) والجوال
         # الباقات الجاهزة فوق أقسام النادي — أزرار في لوحة السوبر أدمن.
         clubModulePresets: [ClubModulePreset!]
     }

@@ -3,8 +3,8 @@ import {gql} from "apollo-server-express";
 export const typeDefs = gql`
 
     extend type Query {
-        blog(id: ID): Blog #@auth(requires: user)
-        allBlogs: [Blog!] #@auth(requires: user)
+        blog(id: ID): Blog # عامّ: الموقع (بلا توكن) والجوال
+        allBlogs: [Blog!] # عامّ: الموقع (بلا توكن) والجوال
         allBlogsClub(idClub: ID): [Blog!] @auth(requires: user)
         allBlogsTeam(idTeam: ID): [Blog!] @auth(requires: user)
     }
