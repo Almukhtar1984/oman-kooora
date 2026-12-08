@@ -10,3 +10,4 @@ export * from "./AddComment";
 export * from "./UpdateComment";
 export * from "./DeleteComment";
 export * from "./AllMessageReceiver";
+export * from "./MessageTransactions";

@@ -1,115 +1,129 @@
-import { useTheme } from "@emotion/react";
-import { ActionIcon, Box, Button, Col, Container, Grid, Group, MantineTheme, Menu, Stack, TextInput, Title, Tabs, Paper, Text } from "@mantine/core";
+import { Badge, Box, Button, Container, Group, Paper, Select, Stack, Tabs, Text, TextInput, Title } from "@mantine/core";
 import { Lock, Plus, Search, Inbox as InboxIcon, Send } from "tabler-icons-react";
+import { useRouter } from "next/router";
 import Head from "next/head";
-import React, { useEffect, useState } from "react";
-import { searchSortedData, sortedData } from "../lib/helpers/sort";
+import React, { useEffect, useMemo, useState } from "react";
+import { Notyf } from "notyf";
+import { sortedData } from "../lib/helpers/sort";
+import {
+    filterMessages, MessageBox, MessageFilter, messageFilterFrom, messageFilterOptions, unreadCount,
+} from "../lib/helpers/messages";
 import {
     AddCommentModal,
     AddMessage,
     DeleteMessageModal,
     ShowMessage,
-    UpdateMessage
 } from "../components/Modal";
-import { useAllMessageReceiver, useAllMessagesSender } from "../graphql";
+import {
+    AllMessagesSender, useAllMessageReceiver, useAllMessagesSender, useArchiveMessage, useSendMessage,
+} from "../graphql";
 import useStore from "../store/useStore";
 import { InboxTable, OutboxTable } from "../components/Tables";
 import { useDisclosure } from "@mantine/hooks";
 import { CommentDrawer } from "../components/Drawer";
+import { useMessageTransaction } from "../components/Messages/useMessageTransaction";
+
+// الرسائل — نظام المراسلات (العميل، 2026-12-08): رقم المعاملة وحالتها، والبحث
+// الواحد، وفلتر الحالة، والمسودات، والرد.
+
+type Compose = { draftId?: string | null; replyTo?: any } | null;
+
+const notify = () => new Notyf({ position: { x: "right", y: "bottom" } });
 
 export default function Messages() {
+    const router = useRouter();
+    const { tab, status: statusQuery } = router.query;
     const userData = useStore((state: any) => state.userData);
-    const theme = useTheme() as MantineTheme;
-    
-    // UI States
-    const [activeTab, setActiveTab] = useState<string | null>("inbox");
+
     const [searchValue, setSearchValue] = useState<string>("");
+    const [statusFilter, setStatusFilter] = useState<MessageFilter>("all");
+    const [selectedData, setSelectedData] = useState<any>("");
+    const [showBox, setShowBox] = useState<MessageBox>("inbox");
     const [opened, { open, close }] = useDisclosure(false);
 
-    // Modal States
-    const [openAddModal, setOpenAddModal] = useState<boolean>(false);
-    const [openEditModal, setOpenEditModal] = useState<boolean>(false);
+    const [compose, setCompose] = useState<Compose>(null);
     const [openDeleteModal, setOpenDeleteModal] = useState<boolean>(false);
     const [openShowModal, setOpenShowModal] = useState<boolean>(false);
     const [openCommentModal, setOpenCommentModal] = useState<boolean>(false);
-    const [openChangeStatusModal, setOpenChangeStatusModal] = useState<boolean>(false);
 
-    // Data States
-    const [selectedData, setSelectedData] = useState<any>("");
-    const [newStatus, setNewStatus] = useState("");
-    
-    const [inboxMessages, setInboxMessages] = useState<object[]>([]);
-    const [inboxFiltered, setInboxFiltered] = useState<object[]>([]);
-    
-    const [outboxMessages, setOutboxMessages] = useState<object[]>([]);
-    const [outboxFiltered, setOutboxFiltered] = useState<object[]>([]);
-
-    const [role, setRole] = useState("");
-    const [permissions, setPermissions] = useState<any>(null);
-
-    // Queries
     const [getInbox, { data: dataInbox, loading: loadingInbox }] = useAllMessageReceiver();
     const [getOutbox, { data: dataOutbox, loading: loadingOutbox }] = useAllMessagesSender();
+    const [sendMessage] = useSendMessage();
+    const [archiveMessage] = useArchiveMessage();
+    const transaction = useMessageTransaction();
 
+    const teamId = userData?.person?.member?.team?.id;
     useEffect(() => {
-        const teamId = userData?.person?.member?.team?.id;
         if (teamId) {
             getInbox({ variables: { idTeam: teamId } });
             getOutbox({ variables: { idTeam: teamId } });
         }
-
-        if (userData?.person?.member?.classification) {
-            setRole(userData.person.member.classification === "رئيس" ? "1" : "2");
-        }
-
-        if (userData?.permission) {
-            setPermissions(userData.permission);
-        }
-    }, [userData]);
-
-    // Handle Inbox Data
-    useEffect(() => {
-        if (dataInbox?.allMessageTeamReceiver) {
-            const sorted = sortedData(dataInbox.allMessageTeamReceiver);
-            setInboxMessages(dataInbox.allMessageTeamReceiver);
-            setInboxFiltered(sorted);
-        }
-    }, [dataInbox]);
-
-    // Handle Outbox Data
-    useEffect(() => {
-        if (dataOutbox?.allMessageTeamSender) {
-            const sorted = sortedData(dataOutbox.allMessageTeamSender);
-            setOutboxMessages(dataOutbox.allMessageTeamSender);
-            setOutboxFiltered(sorted);
-        }
-    }, [dataOutbox]);
+    }, [teamId]);
 
     useEffect(() => {
         useStore.setState({ isLayoutDisabled: false });
     }, []);
 
-    const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-        const { value } = event.currentTarget;
-        setSearchValue(value);
-        
-        if (activeTab === "inbox") {
-            setInboxFiltered(searchSortedData(inboxMessages, ['name', 'title'], value));
-        } else {
-            setOutboxFiltered(searchSortedData(outboxMessages, ['name', 'title'], value));
-        }
+    // رئيس الفريق يملك كل شيء، وغيره بصلاحيات صندوقيه — منفصلين.
+    const role = userData?.person?.member?.classification === "رئيس" ? "1" : "2";
+    const codes = (value?: string | null) => (value ? String(value).split(",") : []);
+    const inboxCodes = codes(userData?.permission?.inbox);
+    const outboxCodes = codes(userData?.permission?.outbox);
+    const hasInboxPermission = (code: string) => role === "1" || inboxCodes.includes(code);
+    const hasOutboxPermission = (code: string) => role === "1" || outboxCodes.includes(code);
+
+    const activeTab: MessageBox = tab === "outbox" || (!hasInboxPermission("1") && hasOutboxPermission("1"))
+        ? "outbox" : "inbox";
+
+    // «الطلبات» تفتح الصفحة على ما عدّته: ?status=unread أو حالةٌ من الحالات.
+    useEffect(() => {
+        setStatusFilter(messageFilterFrom(statusQuery, activeTab));
+    }, [statusQuery, activeTab]);
+
+    const inboxRows = useMemo(() => sortedData(dataInbox?.allMessageTeamReceiver || []), [dataInbox]);
+    const outboxRows = useMemo(() => sortedData(dataOutbox?.allMessageTeamSender || []), [dataOutbox]);
+    const unread = unreadCount(inboxRows);
+
+    const visible = useMemo(
+        () => filterMessages(activeTab === "inbox" ? inboxRows : outboxRows, { box: activeTab, status: statusFilter, search: searchValue }),
+        [activeTab, inboxRows, outboxRows, statusFilter, searchValue],
+    );
+
+    const handleTabChange = (value: string) => {
+        const { status, ...rest } = router.query;
+        router.push({ query: { ...rest, tab: value } }, undefined, { shallow: true });
+        setSearchValue("");
+        setStatusFilter("all");
     };
 
-    const hasInboxPermission = (p: string) => {
-        if (role === "1") return true;
-        const perms = permissions?.inbox?.split(",") || [];
-        return perms.includes(p);
+    const openMessage = (box: MessageBox) => (id: string) => {
+        setSelectedData(id);
+        setShowBox(box);
+        setOpenShowModal(true);
     };
 
-    const hasOutboxPermission = (p: string) => {
-        if (role === "1") return true;
-        const perms = permissions?.outbox?.split(",") || [];
-        return perms.includes(p);
+    const openComments = (id: string) => {
+        setSelectedData(id);
+        open();
+    };
+
+    const onSend = (row: any) => {
+        const notyf = notify();
+        sendMessage({ variables: { id: row?.id }, refetchQueries: [AllMessagesSender] })
+            .then(() => notyf.success("تم ارسال الرسالة"))
+            .catch((error: any) => notyf.error(error?.graphQLErrors?.[0]?.message || "تعذّر إرسال المسودة"));
+    };
+
+    const onArchive = (row: any, archived: boolean) => {
+        const notyf = notify();
+        archiveMessage({ variables: { id: row?.id, archived }, refetchQueries: [AllMessagesSender] })
+            .then(() => notyf.success(archived ? "أُرشفت الرسالة في صادرك" : "أُعيدت الرسالة من الأرشيف"))
+            .catch((error: any) => notyf.error(error?.graphQLErrors?.[0]?.message || "تعذّرت الأرشفة"));
+    };
+
+    const onDelete = (id: string) => {
+        setSelectedData(id);
+        setOpenDeleteModal(true);
     };
 
     if (!hasInboxPermission("1") && !hasOutboxPermission("1")) {
@@ -138,33 +152,54 @@ export default function Messages() {
                 </Box>
 
                 <Paper shadow="sm" radius="md" p="xl" withBorder>
-                    <Tabs value={activeTab} onTabChange={setActiveTab} styles={{
+                    <Tabs value={activeTab} onTabChange={handleTabChange} styles={{
                         tabsList: { borderBottom: '2px solid #E5E7EB', marginBottom: '2rem' },
-                        tab: { 
-                            fontWeight: 600, 
+                        tab: {
+                            fontWeight: 600,
                             fontSize: '1.1rem',
                             padding: '1rem 1.5rem',
                             '&[data-active]': { borderColor: '#2563EB', color: '#2563EB' }
                         }
                     }}>
                         <Tabs.List position="center">
-                            {hasInboxPermission("1") && <Tabs.Tab value="inbox" icon={<InboxIcon size={20} />}>البريد الوارد</Tabs.Tab>}
+                            {hasInboxPermission("1") && (
+                                <Tabs.Tab
+                                    value="inbox"
+                                    icon={<InboxIcon size={20} />}
+                                    rightSection={unread > 0
+                                        ? <Badge color="red" variant="filled" size="sm" aria-label={`${unread} رسائل جديدة`}>{unread}</Badge>
+                                        : null}
+                                >
+                                    البريد الوارد
+                                </Tabs.Tab>
+                            )}
                             {hasOutboxPermission("1") && <Tabs.Tab value="outbox" icon={<Send size={20} />}>البريد الصادر</Tabs.Tab>}
                         </Tabs.List>
 
                         <Box mb="xl">
                             <Group position="apart">
-                                <TextInput 
-                                    value={searchValue} 
-                                    icon={<Search size={16} color="#ADB5BD" />} 
-                                    placeholder="بحث عن رسالة" 
-                                    onChange={handleSearchChange}
-                                    sx={{ width: 300 }}
-                                />
+                                <Group spacing="sm">
+                                    <TextInput
+                                        value={searchValue}
+                                        icon={<Search size={16} color="#ADB5BD" />}
+                                        placeholder="بحث: رقم المعاملة، الموضوع، الجهة، التاريخ"
+                                        aria-label="بحث في الرسائل"
+                                        onChange={(event) => setSearchValue(event.currentTarget.value)}
+                                        sx={{ width: 320 }}
+                                    />
+                                    <Select
+                                        aria-label="حالة المعاملة"
+                                        value={statusFilter}
+                                        onChange={(value) => setStatusFilter((value as MessageFilter) || "all")}
+                                        data={messageFilterOptions(activeTab)}
+                                        withinPortal
+                                        sx={{ width: 200 }}
+                                    />
+                                </Group>
                                 {activeTab === "outbox" && hasOutboxPermission("2") && (
-                                    <Button 
-                                        rightIcon={<Plus size={16} strokeWidth={3} />} 
-                                        onClick={() => setOpenAddModal(true)}
+                                    <Button
+                                        rightIcon={<Plus size={16} strokeWidth={3} />}
+                                        onClick={() => setCompose({})}
                                         color="blue"
                                     >
                                         إضافة رسالة
@@ -174,34 +209,29 @@ export default function Messages() {
                         </Box>
 
                         <Tabs.Panel value="inbox">
-                            <InboxTable loading={loadingInbox}
-                                list={inboxFiltered}
-                                search={searchValue}
-                                setOpenChangeStatusModal={setOpenChangeStatusModal}
-                                setOpenCommentModal={setOpenCommentModal}
-                                setSelectedRow={setSelectedData}
-                                setNewStatus={setNewStatus}
-                                openDrawer={open}
-                                setSelectedDrawer={() => {}} 
-                                setOpenDeleteModal={setOpenDeleteModal}
-                                setOpenShowModal={setOpenShowModal}
+                            <InboxTable
+                                loading={loadingInbox}
+                                list={activeTab === "inbox" ? visible : []}
                                 hasPermission={hasInboxPermission}
+                                canReply={hasOutboxPermission("2")}
+                                onOpen={openMessage("inbox")}
+                                onComments={openComments}
+                                onReply={(row) => setCompose({ replyTo: row })}
+                                onStatus={(row, status) => transaction.setStatus(row?.id, status)}
                             />
                         </Tabs.Panel>
 
                         <Tabs.Panel value="outbox">
-                            <OutboxTable loading={loadingOutbox}
-                                list={outboxFiltered}
-                                search={searchValue}
-                                setOpenChangeStatusModal={setOpenChangeStatusModal}
-                                setOpenEditModal={setOpenEditModal}
-                                setSelectedRow={setSelectedData}
-                                setNewStatus={setNewStatus}
-                                openDrawer={open}
-                                setSelectedDrawer={() => {}}
-                                setOpenDeleteModal={setOpenDeleteModal}
-                                setOpenShowModal={setOpenShowModal}
+                            <OutboxTable
+                                loading={loadingOutbox}
+                                list={activeTab === "outbox" ? visible : []}
                                 hasPermission={hasOutboxPermission}
+                                onOpen={openMessage("outbox")}
+                                onComments={openComments}
+                                onEdit={(id) => setCompose({ draftId: id })}
+                                onSend={onSend}
+                                onArchive={onArchive}
+                                onDelete={onDelete}
                             />
                         </Tabs.Panel>
                     </Tabs>
@@ -209,9 +239,23 @@ export default function Messages() {
             </Container>
 
             {/* shared Portals */}
-            <AddMessage title="إضافة رسالة" opened={openAddModal} onClose={() => setOpenAddModal(false)} />
-            <ShowMessage title="عرض الرسالة" data={selectedData} opened={openShowModal} onClose={() => setOpenShowModal(false)} />
-            <UpdateMessage title="تعديل الرسالة" data={selectedData} opened={openEditModal} onClose={() => setOpenEditModal(false)} />
+            <AddMessage
+                title={compose?.draftId ? "تعديل المسودة" : compose?.replyTo ? "رد على رسالة" : "إضافة رسالة"}
+                opened={Boolean(compose)}
+                draftId={compose?.draftId || null}
+                replyTo={compose?.replyTo || null}
+                onClose={() => setCompose(null)}
+            />
+            <ShowMessage
+                title="عرض الرسالة"
+                data={selectedData}
+                opened={openShowModal}
+                box={showBox}
+                canChangeStatus={hasInboxPermission("2")}
+                canReply={hasOutboxPermission("2")}
+                onReply={(message) => setCompose({ replyTo: message })}
+                onClose={() => setOpenShowModal(false)}
+            />
             <DeleteMessageModal title="حذف الرسالة" data={selectedData} opened={openDeleteModal} onClose={() => setOpenDeleteModal(false)} />
             <AddCommentModal title="إضافة تعليق" data={selectedData} opened={openCommentModal} onClose={() => setOpenCommentModal(false)} />
             <CommentDrawer data={selectedData} opened={opened} onClose={close} setOpenCommentModal={setOpenCommentModal} />

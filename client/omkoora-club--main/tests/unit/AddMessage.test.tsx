@@ -12,6 +12,10 @@ vi.setConfig({ testTimeout: 15_000 });
 
 const h = vi.hoisted(() => ({
     createMessage: vi.fn(),
+    // نظام المراسلات (2026-12-08): المسودة تُعدَّل ثم تُرسل.
+    updateMessage: vi.fn(),
+    sendMessage: vi.fn(),
+    getMessage: vi.fn(),
     draftMessage: vi.fn(),
     getAllTeam: vi.fn(),
     teamsResult: { data: undefined as any, loading: false },
@@ -25,6 +29,9 @@ const h = vi.hoisted(() => ({
 vi.mock("../../graphql", () => ({
     AllMessagesSender: { kind: "Document", definitions: [] },
     useAddMessage: () => [h.createMessage],
+    useUpdateMessage: () => [h.updateMessage],
+    useSendMessage: () => [h.sendMessage],
+    useMessage: () => [h.getMessage, { data: undefined }],
     // added by the AI compose assist
     useDraftMessage: () => [h.draftMessage, { loading: false }],
     // Mirrors Apollo 3.7 on a cache hit: `data` is there, but the per-call
@@ -80,6 +87,8 @@ const renderModal = async (props: Partial<React.ComponentProps<typeof AddMessage
 const subjectInput = () => screen.getByPlaceholderText("الموضوع") as HTMLInputElement;
 const priorityInput = () => screen.getByPlaceholderText("اختر نوع الاولوية") as HTMLInputElement;
 const submitButton = () => screen.getByRole("button", { name: /تأكيد/ });
+const draftButton = () => screen.getByRole("button", { name: /حفظ كمسودة/ });
+const previewButton = () => screen.getByRole("button", { name: /معاينة/ });
 
 // "All teams" is the default; the team list only appears for «فرق محددة».
 const chooseSomeTeams = () => fireEvent.click(screen.getByLabelText("فرق محددة"));
@@ -127,6 +136,7 @@ const dropFiles = async (files: File[]) => {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    h.getMessage.mockResolvedValue({ data: { message: null } });
     h.teamsResult = { data: { allTeam: TEAMS }, loading: false };
     h.userData = { person: { clubManagement: { club: { id: "club-1" } } } };
 });
@@ -397,3 +407,144 @@ describe("AddMessage (club) — attachments", () => {
         expect(screen.queryByText("virus.exe")).not.toBeInTheDocument();
     });
 });
+
+// ---- نظام المراسلات (العميل، 2026-12-08): المعاينة والمسودة والرد ----------
+
+describe("AddMessage (club) — «معاينة» before sending", () => {
+    it("shows the message as it will arrive, without sending it", async () => {
+        await renderModal();
+        userEvent.type(subjectInput(), "دعوة اجتماع");
+        await setEditorHtml("<p>نص الدعوة</p>");
+        await openAndPick(priorityInput(), "عاجل");
+        await dropFiles([new File(["%PDF"], "agenda.pdf", { type: "application/pdf" })]);
+
+        fireEvent.click(previewButton());
+
+        const preview = await waitFor(() => {
+            const el = document.querySelector("[data-message-preview]") as HTMLElement;
+            expect(el).toBeTruthy();
+            return el;
+        });
+        expect(within(preview).getByText("دعوة اجتماع")).toBeInTheDocument();
+        expect(within(preview).getByText("جميع فرق النادي (2)")).toBeInTheDocument();
+        expect(within(preview).getByText("عاجل")).toBeInTheDocument();
+        expect(within(preview).getByText("agenda.pdf")).toBeInTheDocument();
+        expect(within(preview).getByText("يُعطى عند الإرسال")).toBeInTheDocument();
+        expect(h.createMessage).not.toHaveBeenCalled();
+    });
+
+    it("will not preview an incomplete message", async () => {
+        await renderModal();
+        fireEvent.click(previewButton());
+        expect(await screen.findByText("الموضوع مطلوب")).toBeInTheDocument();
+        expect(document.querySelector("[data-message-preview]")).toBeNull();
+    });
+
+    it("goes back to editing with everything kept, and sends from the preview", async () => {
+        h.createMessage.mockImplementation((opts: any) => opts.onCompleted());
+        await renderModal();
+        userEvent.type(subjectInput(), "تعميم");
+        await openAndPick(priorityInput(), "عادي");
+        fireEvent.click(previewButton());
+        await waitFor(() => expect(document.querySelector("[data-message-preview]")).toBeTruthy());
+
+        fireEvent.click(screen.getByRole("button", { name: /رجوع للتعديل/ }));
+        expect(document.querySelector("[data-message-preview]")).toBeNull();
+        expect(subjectInput().value).toBe("تعميم");
+
+        fireEvent.click(previewButton());
+        await waitFor(() => expect(document.querySelector("[data-message-preview]")).toBeTruthy());
+        fireEvent.click(submitButton());
+        await waitFor(() => expect(h.createMessage).toHaveBeenCalledTimes(1));
+        expect(h.createMessage.mock.calls[0][0].variables.content.subject).toBe("تعميم");
+    });
+});
+
+describe("AddMessage (club) — «حفظ كمسودة»", () => {
+    it("saves a draft with the subject alone — no priority needed, nothing sent", async () => {
+        h.createMessage.mockImplementation((opts: any) => opts.onCompleted());
+        const { onClose } = await renderModal();
+        userEvent.type(subjectInput(), "مسودة تعميم");
+
+        fireEvent.click(draftButton());
+
+        await waitFor(() => expect(h.createMessage).toHaveBeenCalledTimes(1));
+        expect(h.createMessage.mock.calls[0][0].variables.content).toMatchObject({
+            subject: "مسودة تعميم",
+            is_draft: true,
+            id_club_sender: "club-1",
+        });
+        expect(onClose).toHaveBeenCalled();
+        expect(h.notyfSuccess).toHaveBeenCalledWith("تم حفظ المسودة");
+    });
+
+    it("asks for the subject before saving a draft", async () => {
+        await renderModal();
+        fireEvent.click(draftButton());
+        expect(await screen.findByText("الموضوع مطلوب")).toBeInTheDocument();
+        expect(h.createMessage).not.toHaveBeenCalled();
+    });
+
+    it("opens a draft with what was saved, then saves and sends it", async () => {
+        h.getMessage.mockResolvedValue({
+            data: {
+                message: {
+                    id: "draft-1", subject: "مسودة قديمة", content: "<p>نص المسودة</p>", priority: "urgent",
+                    draft_receivers: ["team-2"], team_receiver: null, is_draft: true,
+                    attachment: [{ id: "att-1", content: "x.pdf", label: "محضر.pdf" }],
+                },
+            },
+        });
+        h.updateMessage.mockResolvedValue({ data: { updateMessage: { status: true } } });
+        h.sendMessage.mockResolvedValue({ data: { sendMessage: { id: "m-9", reference: "MSG-2026-000009" } } });
+        const { onClose } = await renderModal({ draftId: "draft-1" } as any);
+
+        await waitFor(() => expect(subjectInput().value).toBe("مسودة قديمة"));
+        expect(priorityInput().value).toBe("عاجل");
+        expect(screen.getByLabelText("فرق محددة")).toBeChecked();
+        expect(chosenTeams()).toEqual(["الفريق الأول"]);
+        expect(screen.getByText("محضر.pdf")).toBeInTheDocument();
+
+        // يُزال مرفقٌ محفوظ قبل الإرسال.
+        const row = screen.getByText("محضر.pdf").closest("[data-attachment]") as HTMLElement;
+        fireEvent.click(within(row).getByRole("button", { name: "حذف المرفق" }));
+
+        fireEvent.click(submitButton());
+
+        await waitFor(() => expect(h.sendMessage).toHaveBeenCalledTimes(1));
+        expect(h.updateMessage.mock.calls[0][0].variables).toMatchObject({
+            id: "draft-1",
+            content: { subject: "مسودة قديمة", priority: "urgent", id_teams_receiver: ["team-2"], remove_attachments: ["att-1"] },
+        });
+        expect(h.sendMessage.mock.calls[0][0].variables).toEqual({ id: "draft-1" });
+        expect(h.createMessage).not.toHaveBeenCalled();
+        await waitFor(() => expect(onClose).toHaveBeenCalled());
+        expect(h.notyfSuccess).toHaveBeenCalledWith("تم ارسال الرسالة");
+    });
+});
+
+describe("AddMessage (club) — «رد»", () => {
+    const original = {
+        id: "msg-7", subject: "طلب ملعب", reference: "MSG-2026-000007", priority: "normal",
+        team_sender: { id: "team-1", name: "فريق الناشئين" },
+    };
+
+    it("replies to the sender with «رد:», no receiver to pick, and the original's number", async () => {
+        h.createMessage.mockImplementation((opts: any) => opts.onCompleted());
+        await renderModal({ replyTo: original } as any);
+
+        await waitFor(() => expect(subjectInput().value).toBe("رد: طلب ملعب"));
+        expect(screen.queryByLabelText("جميع الفرق")).toBeNull();
+        const banner = document.querySelector("[data-reply-to]") as HTMLElement;
+        expect(within(banner).getByText("MSG-2026-000007")).toBeInTheDocument();
+        expect(banner.textContent).toContain("فريق الناشئين");
+
+        fireEvent.click(submitButton());
+
+        await waitFor(() => expect(h.createMessage).toHaveBeenCalledTimes(1));
+        const content = h.createMessage.mock.calls[0][0].variables.content;
+        expect(content).toMatchObject({ subject: "رد: طلب ملعب", id_parent_message: "msg-7" });
+        expect(content).not.toHaveProperty("id_teams_receiver");
+    });
+});
+

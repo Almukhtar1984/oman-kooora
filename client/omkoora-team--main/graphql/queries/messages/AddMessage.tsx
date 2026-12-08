@@ -22,7 +22,10 @@ export const AddMessage = gql`
             team_receiver {
                 id
             }
-            
+
+            reference
+            is_draft
+
             createdAt
             updatedAt
         }
