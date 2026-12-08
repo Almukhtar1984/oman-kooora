@@ -43,12 +43,14 @@ const loadCaller = async (context) => {
         const [clubId, teamId] = await Promise.all([callerClubId(context), callerTeamId(context)]);
         scope = scopeOf({ clubId, teamId: role === "3" ? teamId : null });
     }
-    if (role === "2" && user.id_person) {
-        const mgmt = await ClubManagement.findOne({ where: { id_person: user.id_person }, attributes: ["role"] });
+    // الصفة من صفّ النطاق نفسه: شخصٌ «رئيس» في فريقٍ ولاعبٌ في آخر لا يدير
+    // إعدادات الثاني بصفته في الأول.
+    if (role === "2" && user.id_person && scope?.id_club) {
+        const mgmt = await ClubManagement.findOne({ where: { id_person: user.id_person, id_club: scope.id_club }, attributes: ["role"] });
         clubManagementRole = mgmt?.role ?? null;
     }
-    if (role === "3" && user.id_person) {
-        const member = await Members.findOne({ where: { id_person: user.id_person }, attributes: ["classification"] });
+    if (role === "3" && user.id_person && scope?.id_team) {
+        const member = await Members.findOne({ where: { id_person: user.id_person, id_team: scope.id_team }, attributes: ["classification"] });
         classification = member?.classification ?? null;
     }
     if (scope?.kind === "team") entityName = (await Team.findByPk(scope.id_team, { attributes: ["name"] }))?.name ?? null;
