@@ -123,6 +123,9 @@ export const MODULE_MUTATIONS = {
     messages: [
         "createMessage", "updateMessage", "deleteMessage", "createComment", "updateComment", "deleteComment",
         "draftMessage",
+        // نظام المراسلات (العميل، 2026-12-08): إرسال المسودة، وحالة المعاملة،
+        // وأرشفة المُرسِل، والقراءة.
+        "sendMessage", "setMessageStatus", "archiveMessage", "markMessageRead",
     ],
     meetings: ["createMeeting", "updateMeeting", "deleteMeeting"],
     news: ["createBlog", "updateBlog", "deleteBlog", "draftNews", "generateMatchNews", "draftMatchNews"],

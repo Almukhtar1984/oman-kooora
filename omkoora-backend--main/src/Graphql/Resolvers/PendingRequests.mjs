@@ -3,11 +3,13 @@ import sequelize from 'sequelize';
 
 import logger from "../../Config/logger.mjs";
 import {
-    Blog, Members, Players, PlayerRelease, Request, RequestFlow, RequestPayment, Team, TechnicalApparatus, Transfer,
+    Blog, Members, Message, MessageReceipt, Players, PlayerRelease, Request, RequestFlow, RequestPayment, Team,
+    TechnicalApparatus, Transfer,
 } from '../../Models/index.mjs';
 import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { PAYMENT_WAITING } from "../../Helpers/clubFees.mjs";
-import { liveCharges, summarizePending, summarizeTeamPending } from "../../Helpers/pendingRequests.mjs";
+import { liveCharges, messageCounts, summarizePending, summarizeTeamPending } from "../../Helpers/pendingRequests.mjs";
+import { countIncoming } from "../../Helpers/messageTransactions.mjs";
 import {
     AWAITING_PAYMENT, CANCELLED, CLUB_PROCESSING, PAID_REVIEW, REJECTED_FINAL, REJECTED_INITIAL, SUBMITTED,
 } from "../../Helpers/requestFlow.mjs";
@@ -80,6 +82,50 @@ const pendingScopes = async (idClub) => {
     };
 };
 
+// الرسائل الواردة التي تنتظر المستقبِل (العميل، 2026-12-08): ما لم يُقرأ، وما
+// قُرئ ومعاملته مفتوحة. الإيصال يقول ما قرأه هذا المستقبِل وما حالة المعاملة
+// عنده. وعطلٌ هنا — جدولٌ لم يُنشأ بعد — لا يُسقط عدّاد الطلبات كله.
+const incomingMessages = async ({ where, receiver }) => {
+    try {
+        const rows = await Message.findAll({
+            where: { ...where, is_draft: false, reference: { [Op.ne]: null } },
+            attributes: ["id", "reference", "is_draft"],
+            raw: true,
+        });
+        if (!rows.length) return messageCounts();
+        const receipts = await MessageReceipt.findAll({
+            where: { ...receiver, id_message: { [Op.in]: rows.map((row) => row.id) } },
+            attributes: ["id_message", "status", "read_at"],
+            raw: true,
+        });
+        return messageCounts(countIncoming(rows, receipts));
+    } catch (error) {
+        logger.error(`PendingRequests.incomingMessages: ${error?.message || error}`);
+        return messageCounts();
+    }
+};
+
+// ما وصل النادي: رسائل فرقه إليه (بلا فريقٍ مستقبِل).
+const clubIncoming = async (idClub) => {
+    const teams = await Team.findAll({ where: { id_club: idClub }, attributes: ["id"] });
+    if (!teams.length) return messageCounts();
+    return incomingMessages({
+        where: { id_team_sender: { [Op.in]: teams.map((team) => team.id) }, id_team_receiver: null, id_club_sender: null },
+        receiver: { receiver_type: "club", receiver_id: idClub },
+    });
+};
+
+// ما وصل الفريق: ما كُتب إليه، وتعميم ناديه لكل فرقه.
+const teamIncoming = async (idTeam) => {
+    const team = await Team.findByPk(idTeam, { attributes: ["id", "id_club"] });
+    const reaches = [{ id_team_receiver: idTeam }];
+    if (team?.id_club) reaches.push({ id_team_receiver: null, id_club_sender: team.id_club });
+    return incomingMessages({
+        where: { [Op.or]: reaches },
+        receiver: { receiver_type: "team", receiver_id: idTeam },
+    });
+};
+
 export const resolvers = {
     Query: {
         clubPendingRequests: async (obj, args, context) => {
@@ -90,11 +136,17 @@ export const resolvers = {
                 const scopes = await pendingScopes(idClub);
                 const keys = Object.keys(scopes);
                 // Counted in parallel: this runs behind a badge on every page.
-                const totals = await Promise.all(keys.map((key) => (
-                    scopes[key] ? scopes[key].model.count({ where: scopes[key].where }) : 0
-                )));
+                const [totals, messages] = await Promise.all([
+                    Promise.all(keys.map((key) => (
+                        scopes[key] ? scopes[key].model.count({ where: scopes[key].where }) : 0
+                    ))),
+                    clubIncoming(idClub),
+                ]);
 
-                return summarizePending(Object.fromEntries(keys.map((key, index) => [key, totals[index]])));
+                return summarizePending({
+                    ...Object.fromEntries(keys.map((key, index) => [key, totals[index]])),
+                    ...messages,
+                });
             } catch (error) {
                 logger.error(`PendingRequests.clubPendingRequests: ${error?.message || error}`);
                 throw new ApolloError(error);
@@ -133,7 +185,7 @@ export const resolvers = {
                     ] }
                     : { id_team: idTeam };
 
-                const [charges, returned, playerRequests] = await Promise.all([
+                const [charges, returned, playerRequests, messages] = await Promise.all([
                     RequestPayment.findAll({
                         where: { id_team: idTeam, status: PAYMENT_WAITING },
                         attributes: ["id", "entity_type", "entity_id"],
@@ -143,6 +195,7 @@ export const resolvers = {
                         where: { status: "waiting" },
                         include: { model: Players, as: "player", required: true, attributes: [], where: { id_team: idTeam } },
                     }),
+                    teamIncoming(idTeam),
                 ]);
 
                 const entityIds = charges.map((payment) => payment.entity_id).filter(Boolean);
@@ -153,7 +206,7 @@ export const resolvers = {
                     })
                     : [];
 
-                return summarizeTeamPending({ payments: liveCharges(charges, closed).length, returned, playerRequests });
+                return summarizeTeamPending({ payments: liveCharges(charges, closed).length, returned, playerRequests, ...messages });
             } catch (error) {
                 logger.error(`PendingRequests.teamPendingRequests: ${error?.message || error}`);
                 throw new ApolloError(error);

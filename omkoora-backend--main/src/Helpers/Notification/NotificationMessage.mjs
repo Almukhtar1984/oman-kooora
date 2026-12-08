@@ -1,70 +1,40 @@
-import {Notification} from "../../Models/index.mjs"
-import {getSocketServerInstance } from "../../Socket/index.mjs"
-import {Team} from "../../Models/index.mjs"
+// إشعار الرسالة الجديدة لمستقبِليها الحقيقيين.
+//
+// كان الإشعار يُبنى في LoggingPlugin من مدخلات الواجهة: `"id_team_receiver" in
+// content` صحيحٌ دائماً لأن اللوحتين ترسلانه — null لـ«جميع الفرق» ولرسالة الفريق
+// إلى ناديه — فيُكتب الإشعار بلا فريق ولا نادٍ ولا يصل أحداً. الآن يُبنى بعد
+// الإرسال من الصفوف المكتوبة نفسها: كل فريقٍ مستقبِل، وكل فرق النادي للتعميم،
+// ونادي الفريق لرسالته إليه (العميل، 2026-12-08: «الطلبات والإشعارات»).
+//
+// المسودة لا تُخبِر أحداً؛ تُخبِر حين تُرسل.
 
+import { Team } from "../../Models/index.mjs";
+import { CreateDirectNotification } from "../Notification.mjs";
+import { messageNotice, notificationTargets } from "../messageTransactions.mjs";
+import logger from "../../Config/logger.mjs";
 
-
-export const CreateNotificationMessage = async (content) => {
-    console.log("inside create ")
+/**
+ * @param {object[]} rows   صفوف الإرسال الواحد (تحمل رقم المعاملة نفسه)
+ * @param {object}   opts   { reply } — ردٌّ على معاملة قائمة
+ */
+export const notifyNewMessage = async (rows = [], { reply = false } = {}) => {
     try {
-    let BodyText = "لديك رسالة جديدة"
-    const socketServer = getSocketServerInstance();
-    
-        if("id_team_receiver" in content){
-            //message to team
-            
-            let id_team = content.id_team_receiver
-            
-            const notification = await Notification.create({
-                body : BodyText,
-                id_team: id_team ,
-        
-            });
-            socketServer.sendNewNotification('team',id_team, notification);
-        }
-        else {
-      
-            if(content.id_club_sender.length === 0){
-                //club to team
-                let id_team = content.id_team_sender
-                const team = await Team.findByPk(id_team)
-           
-                let id_club =team.id_club
-                const notification = await Notification.create({
-                    body : BodyText,
-                    id_club: id_club ,
-            
-                });
-                socketServer.sendNewNotification('club',id_club, notification);
+        const sent = (rows || []).filter((row) => row && !row.is_draft);
+        if (!sent.length) return;
+        const first = sent[0];
 
-            }
-            else{
-                //from club to all
-                let id_club = content.id_club_sender
-                const team = await Team.findAll({
-                    where: {
-                        id_club: id_club
-                    }
-                })
-                await Promise.all(
-                    team.map(async t => {
-                        const notification = await Notification.create({
-                            body: BodyText,
-                            id_team: t.id,
-                        });
-                        socketServer.sendNewNotification('team', t.id, notification);
-                    })
-                );
-            }
-        }
+        const senderTeam = first.id_team_sender
+            ? await Team.findByPk(first.id_team_sender, { attributes: ["id", "id_club"] })
+            : null;
+        const broadcast = sent.some((row) => !row.id_team_receiver && row.id_club_sender);
+        const clubTeams = broadcast
+            ? (await Team.findAll({ where: { id_club: first.id_club_sender }, attributes: ["id"] })).map((team) => team.id)
+            : [];
+
+        const targets = notificationTargets(sent, { clubTeams, senderTeamClub: senderTeam?.id_club || null });
+        const body = messageNotice({ subject: first.subject, reference: first.reference, reply });
+        await Promise.all(targets.map((target) => CreateDirectNotification({ ...target, body })));
+    } catch (error) {
+        logger.error(`notifyNewMessage: ${error?.message || error}`);
     }
-        
-    catch (error) {
-        console.error("Error occurred:", error);
-        return;
-    }
-
-
-    
-    
-}
+};

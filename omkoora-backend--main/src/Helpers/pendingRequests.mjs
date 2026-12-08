@@ -16,6 +16,21 @@
 // اللاعب… لا تعرف أين مكان الطلب، لازم تدور واحد واحد» (العميل، 2026-11-05).
 // `?pending=` تحمل مفتاح المجموعة، والصفحة تسأل clubPendingIds عمّا عدّه العدّاد.
 // الإخلاء والمدفوعات تفتحان أصلاً على ما ينتظر النادي.
+// مجموعات الرسائل الواردة — في عدّاد النادي وعدّاد الفريق معاً، وصفحة الرسائل
+// تفتح على ما عُدّ منها.
+export const MESSAGE_REQUEST_TYPES = [
+    { key: "messagesUnread",  label: "رسائل واردة لم تُقرأ",                  href: "/messages?tab=inbox&status=unread" },
+    { key: "messagesAction",  label: "معاملات واردة تحتاج الإجراءات اللازمة", href: "/messages?tab=inbox&status=action_required" },
+    { key: "messagesPending", label: "معاملات واردة قيد الانتظار",            href: "/messages?tab=inbox&status=pending" },
+];
+
+/** مفاتيح مجموعات الرسائل — يجمعها الشريط على بند «الرسائل». */
+export const MESSAGE_GROUP_KEYS = MESSAGE_REQUEST_TYPES.map((type) => type.key);
+
+/** من عدّ countIncoming (messageTransactions.mjs) إلى مفاتيح المجموعات. */
+export const messageCounts = ({ unread = 0, action = 0, pending = 0 } = {}) =>
+    ({ messagesUnread: unread, messagesAction: action, messagesPending: pending });
+
 export const REQUEST_TYPES = [
     // «تسجيل عضو جديد» — الباب الواحد (العميل، 2026-11-08): يفتح على طلباته في «تتبع الطلبات».
     { key: "assembly",   label: "تسجيل أعضاء جدد",     href: "/tracking?type=member_registration" },
@@ -28,6 +43,9 @@ export const REQUEST_TYPES = [
     { key: "teams",      label: "تسجيل فرق",           href: "/tracking?type=team_registration" },
     { key: "payments",   label: "إيصالات بانتظار الاعتماد", href: "/payments" },
     { key: "news",       label: "أخبار بانتظار الاعتماد", href: "/blog?pending=news" },
+    // الرسائل الواردة (العميل، 2026-12-08: «الطلبات والإشعارات») — ما لم يُقرأ، وما
+    // قُرئ وما زالت معاملته مفتوحة. تنزل حين تُفتح الرسالة أو تُغيَّر حالتها.
+    ...MESSAGE_REQUEST_TYPES,
 ];
 
 // وما ينتظر الفريق نفسه — الوجه الآخر للعدّاد. الفريق لا يقرّر في طلبات
@@ -37,6 +55,7 @@ export const TEAM_REQUEST_TYPES = [
     { key: "payments",       label: "رسوم بانتظار السداد",          href: "/payments" },
     { key: "returned",       label: "طلبات أعادها النادي للتعديل",  href: "/tracking" },
     { key: "playerRequests", label: "طلبات اللاعبين بانتظار ردّك",  href: "/requests?pending=1" },
+    ...MESSAGE_REQUEST_TYPES,
 ];
 
 const summarize = (types, counts = {}) => {

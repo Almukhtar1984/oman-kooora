@@ -1,7 +1,7 @@
 import { ActionLog,Club,User,Person, ClubManagement,Members,Team } from "../Models/index.mjs";
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
-import {CreateNotificationMessage ,CreateNotificationMemeber} from "../Helpers/Notification/index.mjs"
+import {CreateNotificationMemeber} from "../Helpers/Notification/index.mjs"
 import logger from "../Config/logger.mjs";
 import { shouldEnableActionLogging } from "../Config/runtime.mjs";
 
@@ -214,10 +214,9 @@ const LoggingPlugin = {
                     if(!(!response.errors)){
                         return
                     }
-                    if( ActionType ==="Create" &&  EntityType ==="Message"){
-                       
-                        void CreateNotificationMessage(variables?.content)
-                    } 
+                    // إشعار الرسالة الجديدة يُرسَل من createMessage/sendMessage نفسيهما إلى
+                    // مستقبِليها الحقيقيين (notifyNewMessage) — كان يُبنى هنا من مدخلات
+                    // الواجهة فلا يصل أحداً (العميل، 2026-12-08).
                     if( ActionType ==="Create" &&  EntityType ==="Technical"){
                        
                     

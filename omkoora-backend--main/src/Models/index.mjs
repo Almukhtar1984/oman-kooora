@@ -53,6 +53,9 @@ import clubFeeModel from './ClubFee.mjs';
 import requestPaymentModel from './RequestPayment.mjs';
 import requestFlowModel from './RequestFlow.mjs';
 import requestFlowEventModel from './RequestFlowEvent.mjs';
+// نظام المراسلات (العميل، 2026-12-08): إيصالات المستقبِلين وعدّاد أرقام المعاملات.
+import messageReceiptModel from './MessageReceipt.mjs';
+import messageCounterModel from './MessageCounter.mjs';
 import academyProgramModel from './AcademyProgram.mjs';
 import academyNewsModel from './AcademyNews.mjs';
 import academyRegistrationModel from './AcademyRegistration.mjs';
@@ -120,6 +123,8 @@ const ClubFee = clubFeeModel(DB, Sequelize);
 const RequestPayment = requestPaymentModel(DB, Sequelize);
 const RequestFlow = requestFlowModel(DB, Sequelize);
 const RequestFlowEvent = requestFlowEventModel(DB, Sequelize);
+const MessageReceipt = messageReceiptModel(DB, Sequelize);
+const MessageCounter = messageCounterModel(DB, Sequelize);
 const AcademyProgram = academyProgramModel(DB, Sequelize);
 const AcademyNews = academyNewsModel(DB, Sequelize);
 const AcademyRegistration = academyRegistrationModel(DB, Sequelize);
@@ -279,6 +284,10 @@ Attachment.belongsTo(Comment, { foreignKey: { name: 'id_comment' }, onDelete: 'C
 // Assembly 1 * Attachment — مرفقات «تسجيل عضو جديد» الأخرى (العميل، 2026-11-19)
 Assembly.hasMany(Attachment, { foreignKey: { name: 'id_assembly' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
 Attachment.belongsTo(Assembly, { foreignKey: { name: 'id_assembly' }, onDelete: 'CASCADE', onUpdate: 'CASCADE'  });
+
+// Message 1 * MessageReceipt — لكل مستقبِلٍ إيصاله: قراءته وحالة المعاملة عنده (2026-12-08).
+Message.hasMany(MessageReceipt, { as: 'receipts', foreignKey: { name: 'id_message' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
+MessageReceipt.belongsTo(Message, { foreignKey: { name: 'id_message' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
 
 // Message 1 * Comment
 Message.hasOne(Comment, { foreignKey: { name: 'id_message' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
@@ -583,5 +592,6 @@ export {
     Committee, CommitteeMember, MemberPayment, DeviceToken, AiSetting,
     Academy, AcademyProgram, AcademyNews, AcademyRegistration,
     Store, Product, Order, OrderItem,
-    PlayerRelease, ClubFee, RequestPayment, RequestFlow, RequestFlowEvent
+    PlayerRelease, ClubFee, RequestPayment, RequestFlow, RequestFlowEvent,
+    MessageReceipt, MessageCounter
 }
