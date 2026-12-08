@@ -22,3 +22,6 @@ export * from "./payments";
 
 export * from "./requestFlow";
 export * from "./releases";
+
+// التوقيع والختم الرسمي، والخطاب الرسمي (العميل، 2026-12-08).
+export * from "./signatures";

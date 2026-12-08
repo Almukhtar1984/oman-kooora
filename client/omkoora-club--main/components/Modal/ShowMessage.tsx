@@ -13,7 +13,7 @@ import {
     Select, Avatar,
 } from "@mantine/core";
 import {Calendar, Check, ChevronDown, Download, Printer, X} from "tabler-icons-react";
-import React, {useEffect, useRef, useState} from "react";
+import React, {useEffect, useMemo, useRef, useState} from "react";
 import { useForm } from "@mantine/form";
 import Modal, { Props as ModalProps } from "./Modal";
 import {AllMessagesSender, useAddMessage, useMessage} from "../../graphql";
@@ -34,7 +34,8 @@ import SubScript from '@tiptap/extension-subscript';
 import {IconChevronDown} from "@tabler/icons-react";
 import {RichTextBox} from "../RichTextEditor";
 import { getImageUrl } from "../../lib/helpers/image";
-import { printAttachment, printDocument } from "../../lib/helpers/print";
+import { printAttachment } from "../../lib/helpers/print";
+import { OfficialLetterPanel } from "../Messages/OfficialLetterPanel";
 
 type Props = {
     setSelectedData?: (id: string) => void;
@@ -66,36 +67,15 @@ export const ShowMessage = (props: Props) => {
     const popupBlocked = () =>
         new Notyf({position: {x: "right", y: "bottom"}}).error("المتصفح منع نافذة الطباعة، اسمح بالنوافذ المنبثقة لهذا الموقع");
 
-    // The whole letter: heading, sender, date, body and every scanned page —
-    // available on any message, including one that carries no attachment.
-    const handlePrintMessage = () => {
-        const msg = dataMessage?.message;
-        if (!msg) return;
-
-        const sender = msg?.club_sender?.name || msg?.team_sender?.name || "";
-        const attachments = (msg?.attachment || []).map((item: any) => getImageUrl(item?.content));
-        const isImage = (url: string) => /\.(jpe?g|png|gif|webp|bmp|svg)(\?|#|$)/i.test(url);
-
-        const opened = printDocument({
-            title: msg?.subject || "رسالة",
-            heading: msg?.subject || "رسالة",
-            subtitle: sender ? `من: ${sender}` : null,
-            logoUrl: msg?.club_sender?.logo || msg?.team_sender?.logo
-                ? getImageUrl(msg?.club_sender?.logo || msg?.team_sender?.logo)
-                : null,
-            fields: [
-                {label: "التاريخ", value: msg?.createdAt ? String(msg.createdAt).slice(0, 10) : null},
-                {label: "الجهة المرسلة", value: sender || null},
-                {label: "الجهة المستقبلة", value: msg?.team_receiver?.name
-                    // No receiving team: a club message went to all its teams, a team message to its club.
-                    || (msg?.club_sender ? "جميع فرق النادي" : msg?.team_sender ? "النادي" : null)},
-            ],
-            bodyHtml: content || msg?.content || null,
-            images: attachments.filter(isImage),
-            files: attachments.filter((url: string) => !isImage(url)).map((url: string, i: number) => ({label: `مرفق ${i + 1}`, url})),
-        });
-        if (!opened) popupBlocked();
-    };
+    // طباعة الرسالة صارت الخطاب الرسمي (العميل، 2026-12-08: «زر طباعة بتنسيقٍ
+    // رسمي يحفظ الشعارين والتوقيع والختم ورقم المعاملة وتاريخها») — في
+    // OfficialLetterPanel، ومعه الصور الممسوحة صفحاتٍ بعده كما كانت.
+    const letterAttachments = useMemo(
+        () => (dataMessage?.message?.attachment || [])
+            .map((item: any) => getImageUrl(item?.content))
+            .filter((url: string) => /\.(jpe?g|png|gif|webp|bmp)(\?|#|$)/i.test(url)),
+        [dataMessage?.message?.attachment],
+    );
 
     const handlePrint = (fileName: string) => {
         const opened = printAttachment(getImageUrl(fileName), dataMessage?.message?.subject || "طباعة المرفق");
@@ -108,18 +88,7 @@ export const ShowMessage = (props: Props) => {
     };
 
     return (
-        <Modal
-            {...props} onClose={closeModal}
-            footer={
-                <Box py={16} px={20} bg="slate.0">
-                    <Group position={"left"}>
-                        <Button leftIcon={<Printer size={16} />} onClick={handlePrintMessage} disabled={!dataMessage?.message}>
-                            طباعة الرسالة
-                        </Button>
-                    </Group>
-                </Box>
-            }
-        >
+        <Modal {...props} onClose={closeModal}>
 
             <Box sx={({ colors }) => ({padding: 20})}>
                 <Grid gutter={20}>
@@ -139,6 +108,10 @@ export const ShowMessage = (props: Props) => {
                         </Col>
                         : null
                     }
+
+                    <Col span={12}>
+                        <OfficialLetterPanel idMessage={props.data || null} opened={props.opened} attachments={letterAttachments} />
+                    </Col>
 
                     <Col span={12} >
                         {dataMessage?.message?.club

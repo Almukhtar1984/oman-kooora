@@ -1,6 +1,6 @@
 import { useTheme } from "@emotion/react";
 import { ActionIcon, Box, Button, Col, Container, Grid, Group, MantineTheme, Menu, Stack, TextInput, Title, Tabs, Paper, Text } from "@mantine/core";
-import { Lock, Plus, Search, Inbox as InboxIcon, Send } from "tabler-icons-react";
+import { Lock, Plus, Search, Inbox as InboxIcon, Send, Signature } from "tabler-icons-react";
 import Head from "next/head";
 import React, { useEffect, useState } from "react";
 import { searchSortedData, sortedData } from "../lib/helpers/sort";
@@ -16,6 +16,7 @@ import useStore from "../store/useStore";
 import { InboxTable, OutboxTable } from "../components/Tables";
 import { useDisclosure } from "@mantine/hooks";
 import { CommentDrawer } from "../components/Drawer";
+import { SignatureSettingsModal } from "../components/Messages/SignatureSettingsModal";
 
 export default function Messages() {
     const userData = useStore((state: any) => state.userData);
@@ -33,6 +34,8 @@ export default function Messages() {
     const [openShowModal, setOpenShowModal] = useState<boolean>(false);
     const [openCommentModal, setOpenCommentModal] = useState<boolean>(false);
     const [openChangeStatusModal, setOpenChangeStatusModal] = useState<boolean>(false);
+    // «إعدادات التوقيع والختم» (العميل، 2026-12-08) — الخادم يقرّر ما يراه كل حساب.
+    const [openSignatureSettings, setOpenSignatureSettings] = useState<boolean>(false);
 
     // Data States
     const [selectedData, setSelectedData] = useState<any>("");
@@ -161,15 +164,24 @@ export default function Messages() {
                                     onChange={handleSearchChange}
                                     sx={{ width: 300 }}
                                 />
-                                {activeTab === "outbox" && hasOutboxPermission("2") && (
-                                    <Button 
-                                        rightIcon={<Plus size={16} strokeWidth={3} />} 
-                                        onClick={() => setOpenAddModal(true)}
-                                        color="blue"
+                                <Group spacing="xs">
+                                    <Button
+                                        variant="light"
+                                        leftIcon={<Signature size={16} />}
+                                        onClick={() => setOpenSignatureSettings(true)}
                                     >
-                                        إضافة رسالة
+                                        إعدادات التوقيع والختم
                                     </Button>
-                                )}
+                                    {activeTab === "outbox" && hasOutboxPermission("2") && (
+                                        <Button 
+                                            rightIcon={<Plus size={16} strokeWidth={3} />} 
+                                            onClick={() => setOpenAddModal(true)}
+                                            color="blue"
+                                        >
+                                            إضافة رسالة
+                                        </Button>
+                                    )}
+                                </Group>
                             </Group>
                         </Box>
 
@@ -215,6 +227,7 @@ export default function Messages() {
             <DeleteMessageModal title="حذف الرسالة" data={selectedData} opened={openDeleteModal} onClose={() => setOpenDeleteModal(false)} />
             <AddCommentModal title="إضافة تعليق" data={selectedData} opened={openCommentModal} onClose={() => setOpenCommentModal(false)} />
             <CommentDrawer data={selectedData} opened={opened} onClose={close} setOpenCommentModal={setOpenCommentModal} />
+            <SignatureSettingsModal opened={openSignatureSettings} onClose={() => setOpenSignatureSettings(false)} />
         </Box>
     );
 }
