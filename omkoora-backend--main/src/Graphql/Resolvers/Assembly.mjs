@@ -14,7 +14,8 @@ import {
     assemblyListProblem, attachToTeamProblem, clubBulkProblem, memberAccessProblem, memberCreateProblem,
     memberReadProblem, ownershipFieldsFor,
 } from "../../Helpers/memberAccess.mjs";
-import { openFlow } from "../../Helpers/requestFlowRunner.mjs";
+import { flowFor, openFlow } from "../../Helpers/requestFlowRunner.mjs";
+import { isDone } from "../../Helpers/requestFlow.mjs";
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import {
     assemblyUpdateFields, documentsProblem, normalizeCardNumber, parseRequirements, registrationProblem,
@@ -543,6 +544,35 @@ export const resolvers = {
                 if (error instanceof ApolloError) throw error;
                 if (error?.code === "NOT_AN_IMAGE") return new ApolloError(error.message, error.code);
                 logger.error(`Assembly.updateAssembly: ${error?.message || error}`)
+                throw new ApolloError(error)
+            }
+        },
+
+        // «واجدات مرفقات معه واريد امسح منهن بس ما يرضى يمتسح» (العميل، 2026-12-09):
+        // كل «تعديل» يضيف ما يُرفع إلى ما قبله، ولم يكن للمكرّر حذف. يحذفه من يجوز له
+        // تعديل العضو نفسه، ما دام طلبه لم يُعتمد نهائياً — بعدها المرفقات سجلّ.
+        // والحذف ليّن (attachments paranoid): الصفّ والملف يبقيان لمن يحتاج الرجوع.
+        deleteMemberAttachment: async (obj, {id}, context, info) =>  {
+            try {
+                const attachment = id ? await Attachment.findByPk(id) : null;
+                if (!attachment?.id_assembly) {
+                    return new ApolloError("المرفق غير موجود", "ATTACHMENT_NOT_FOUND");
+                }
+                const refused = await refuseMember(await callerOf(context), attachment.id_assembly);
+                if (refused) return refused;
+
+                const flow = await flowFor("assembly", attachment.id_assembly, { withEvents: false });
+                if (flow && isDone(flow.stage)) {
+                    return new ApolloError("اعتُمد طلب هذا العضو نهائياً — مرفقاته لا تُحذف", "REQUEST_DONE");
+                }
+
+                const count = await Attachment.destroy({ where: { id: attachment.id } });
+                if (count === 1) {
+                    logger.info(`Assembly.deleteMemberAttachment: ${attachment.id} of ${attachment.id_assembly} by ${context?.user?.id || "?"}`);
+                }
+                return { status: count === 1 };
+            } catch (error) {
+                logger.error(`Assembly.deleteMemberAttachment: ${error?.message || error}`)
                 throw new ApolloError(error)
             }
         },

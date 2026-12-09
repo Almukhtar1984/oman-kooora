@@ -94,6 +94,8 @@ export const typeDefs = gql`
         file:  String
         # image | file
         kind:  String
+        # معرّف المرفق لما يُحذف من «المرفقات الأخرى» لعضوٍ (deleteMemberAttachment) — وإلا فارغ.
+        id:    ID
     }
 
     type RequestFlowAction {

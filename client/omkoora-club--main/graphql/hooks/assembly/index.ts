@@ -8,3 +8,4 @@ export * from "./useUploadAssemblySheet";
 export * from "./useAddClubPeopleToAssembly";
 export * from "./useClubMembers";
 export * from "./useMemberRequirements";
+export * from "./useDeleteMemberAttachment";

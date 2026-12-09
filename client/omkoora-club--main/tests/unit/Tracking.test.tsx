@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
     getFlow: vi.fn(),
     flowResult: { data: undefined as any, loading: false },
     advance: vi.fn(),
+    deleteAttachment: vi.fn(),
     notyfError: vi.fn(),
     notyfSuccess: vi.fn(),
 }));
@@ -37,6 +38,7 @@ vi.mock("../../graphql", () => ({
     useRequestFlow: () => [h.getFlow, h.flowResult],
     useRequestFlowStages: () => ({ data: { requestFlowStages: STAGES }, loading: false }),
     useAdvanceRequestFlow: () => [h.advance, { loading: false }],
+    useDeleteMemberAttachment: () => [h.deleteAttachment, { loading: false }],
     useAllTeams: () => [vi.fn(), { data: { allTeam: [] } }],
     useUpdateTransfer: () => [vi.fn(), { loading: false }],
 }));

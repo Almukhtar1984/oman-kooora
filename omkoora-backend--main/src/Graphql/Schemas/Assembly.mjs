@@ -26,6 +26,9 @@ export const typeDefs = gql`
 
         updateAssembly (id: ID!, content: contentAssembly!): statusUpdate @auth(requires: user)
 
+        # حذف مرفقٍ من «المرفقات الأخرى» لعضو — المكرّر أو الخاطئ — ما لم يُعتمد طلبه نهائياً.
+        deleteMemberAttachment(id: ID!): statusDelete @auth(requires: user)
+
         deleteAssembly ( id: ID! ): statusDelete @auth(requires: user)
 
         # Bulk-add the club's existing players, technical staff and board members

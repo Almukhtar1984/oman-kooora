@@ -9,3 +9,4 @@ export * from "./UploadAssemblySheet";
 export * from "./AddClubPeopleToAssembly";
 export * from "./ClubMembers";
 export * from "./MemberRequirements";
+export * from "./DeleteMemberAttachment";

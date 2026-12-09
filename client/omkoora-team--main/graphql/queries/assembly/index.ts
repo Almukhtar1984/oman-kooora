@@ -5,3 +5,4 @@ export * from "./AllAssembly";
 export * from "./Assembly";
 export * from "./RegisterMember";
 export * from "./MemberRequirements";
+export * from "./DeleteMemberAttachment";

@@ -1,5 +1,5 @@
-import { Alert, Anchor, Avatar, Box, Group, Image, Paper, SimpleGrid, Text } from "@mantine/core";
-import { AlertTriangle, FileText } from "tabler-icons-react";
+import { ActionIcon, Alert, Anchor, Avatar, Box, Group, Image, Paper, SimpleGrid, Text, Tooltip } from "@mantine/core";
+import { AlertTriangle, FileText, Trash } from "tabler-icons-react";
 import React from "react";
 
 import { getImageUrl } from "../../lib/helpers/image";
@@ -14,9 +14,12 @@ import { getImageUrl } from "../../lib/helpers/image";
 export type RequestFileData = {
     photo?: string | null;
     fields?: { label: string; value: string }[];
-    documents?: { label: string; file: string; kind: string }[];
+    documents?: RequestFileDocument[];
     missing?: string[];
 };
+
+// id: مرفقٌ من «المرفقات الأخرى» يجوز حذفه — المكرّر أو الخاطئ (العميل، 2026-12-09).
+export type RequestFileDocument = { label: string; file: string; kind: string; id?: string | null };
 
 // المصغّر يُطلب مصغّراً من الخادم (?w=) — صور البطاقات تُرفع بالميغابايت من الهاتف.
 const RESIZABLE = ["JPG", "JPEG", "PNG"];
@@ -28,7 +31,14 @@ const thumbOf = (file: string, width: number) => {
 
 const linkStyle = { "&:hover": { textDecoration: "none" } };
 
-export function RequestFile({ file }: { file?: RequestFileData | null }) {
+interface Props {
+    file?: RequestFileData | null;
+    /** يُمرَّر لمقدّم الطلب ما دام يعدّله: زرّ حذفٍ على كل مرفقٍ له معرّف. */
+    onRemove?: (doc: RequestFileDocument) => void;
+    removingId?: string | null;
+}
+
+export function RequestFile({ file, onRemove, removingId = null }: Props) {
     if (!file) return null;
     const fields = file.fields || [];
     const documents = file.documents || [];
@@ -64,8 +74,8 @@ export function RequestFile({ file }: { file?: RequestFileData | null }) {
                     <Text size="xs" color="gray.6" mt="md" mb={6}>المستندات المرفقة — اضغط لفتحها بحجمها</Text>
                     <SimpleGrid cols={3} spacing="xs" breakpoints={[{ maxWidth: "xs", cols: 2 }]}>
                         {documents.map((doc) => (
+                            <Box key={`${doc.label}-${doc.file}`} pos="relative">
                             <Anchor
-                                key={`${doc.label}-${doc.file}`}
                                 href={getImageUrl(doc.file)}
                                 target="_blank"
                                 rel="noopener noreferrer"
@@ -91,6 +101,23 @@ export function RequestFile({ file }: { file?: RequestFileData | null }) {
                                     </Text>
                                 </Paper>
                             </Anchor>
+                            {onRemove && doc.id && (
+                                <Tooltip label="حذف هذا المرفق" withArrow>
+                                    <ActionIcon
+                                        aria-label={`حذف ${doc.label}`}
+                                        color="red"
+                                        variant="filled"
+                                        radius="xl"
+                                        size="sm"
+                                        loading={removingId === doc.id}
+                                        onClick={() => onRemove(doc)}
+                                        sx={{ position: "absolute", top: 8, left: 8 }}
+                                    >
+                                        <Trash size={14} />
+                                    </ActionIcon>
+                                </Tooltip>
+                            )}
+                            </Box>
                         ))}
                     </SimpleGrid>
                 </>

@@ -5,10 +5,10 @@ import {
 import { AlertCircle, Check, Clock, X } from "tabler-icons-react";
 import React, { useEffect, useState } from "react";
 
-import { useAdvanceRequestFlow, useRequestFlow, useRequestFlowStages } from "../../graphql";
-import { remainingRoad, SIDE_PANEL_KINDS, turnText } from "../../lib/helpers/requestFlow";
+import { useAdvanceRequestFlow, useDeleteMemberAttachment, useRequestFlow, useRequestFlowStages } from "../../graphql";
+import { canEditRequest, remainingRoad, SIDE_PANEL_KINDS, turnText } from "../../lib/helpers/requestFlow";
 import { SidePanel } from "./SidePanel";
-import { RequestFile } from "./RequestFile";
+import { RequestFile, RequestFileDocument } from "./RequestFile";
 import { RequestEdit } from "./RequestEdit";
 
 // تتبّع الطلب — الخط الذي يُقرأ، لا الشارة التي تمحو ما قبلها.
@@ -59,6 +59,8 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
     const [getFlow, { data, loading }] = useRequestFlow();
     const { data: stagesData } = useRequestFlowStages();
     const [advance, { loading: advancing }] = useAdvanceRequestFlow();
+    const [deleteAttachment] = useDeleteMemberAttachment();
+    const [removingId, setRemovingId] = useState<string | null>(null);
 
     const flow = data?.requestFlow;
     const events = flow?.events || [];
@@ -88,6 +90,29 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
         load();
         onActed?.(message);
     };
+
+    // المرفق المكرّر أو الخاطئ يحذفه الفريق من الملف نفسه ما دام يعدّل طلب العضو.
+    const removeDocument = (doc: RequestFileDocument) => {
+        if (!doc.id || removingId) return;
+        if (!window.confirm(`حذف «${doc.label}» من مرفقات الطلب؟`)) return;
+        setRemovingId(doc.id);
+        deleteAttachment({
+            variables: { id: doc.id },
+            onCompleted: ({ deleteMemberAttachment: result }: any) => {
+                setRemovingId(null);
+                if (!result?.status) {
+                    onError?.("تعذّر حذف المرفق");
+                    return;
+                }
+                acted("حُذف المرفق");
+            },
+            onError: (error: any) => {
+                setRemovingId(null);
+                onError?.(error?.graphQLErrors?.[0]?.message || "تعذّر حذف المرفق");
+            },
+        });
+    };
+    const canRemove = canEditRequest(flow) && flow?.entity_type === "assembly";
 
     const act = (action: any, note: string) => {
         advance({
@@ -161,7 +186,11 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
                     {/* مقدّم الطلب يعدّله من هنا ما دام مفتوحاً — بجانب السبب والملف. */}
                     <RequestEdit flow={flow} onSaved={load} />
 
-                    <RequestFile file={flow.file} />
+                    <RequestFile
+                        file={flow.file}
+                        onRemove={canRemove ? removeDocument : undefined}
+                        removingId={removingId}
+                    />
 
                     <SidePanel flow={flow} onActed={acted} onError={(message) => onError?.(message)} />
 

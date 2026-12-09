@@ -68,7 +68,8 @@ const birthText = (birth, today) => {
 /**
  * يجمع الملف من أجزائه.
  * - fields:    [التسمية، القيمة، مطلوب؟]. الفارغ لا يُعرض.
- * - documents: [التسمية، اسم الملف، مطلوب؟]. المرفق يُعرض.
+ * - documents: [التسمية، اسم الملف، مطلوب؟، معرّف المرفق؟]. المرفق يُعرض، ومعرّفه
+ *              (صفّ attachments) لما يجوز حذفه من «المرفقات الأخرى» وحدها.
  * وما كان مطلوباً وجاء فارغاً يُذكر في missing بتسميته.
  */
 export const assemble = ({ photo = null, fields = [], documents = [] }) => {
@@ -79,15 +80,16 @@ export const assemble = ({ photo = null, fields = [], documents = [] }) => {
         else if (required) missing.push(label);
     });
     const shownDocuments = [];
-    documents.forEach(([label, file, required]) => {
-        if (present(file)) shownDocuments.push({ label, file: String(file), kind: fileKind(file) });
+    documents.forEach(([label, file, required, id = null]) => {
+        if (present(file)) shownDocuments.push({ label, file: String(file), kind: fileKind(file), id: id || null });
         else if (required) missing.push(label);
     });
     return { photo: present(photo) ? String(photo) : null, fields: shownFields, documents: shownDocuments, missing };
 };
 
-/** مرفقٌ آخر: اسم ملفه، أو { content, label } حين سمّاه الفريق. */
+/** مرفقٌ آخر: اسم ملفه، أو { id, content, label } حين سمّاه الفريق. */
 const extraFile = (extra) => (extra && typeof extra === "object" ? extra.content : extra);
+const extraId = (extra) => (extra && typeof extra === "object" ? extra.id || null : null);
 const extraLabel = (extra, index) =>
     (extra && typeof extra === "object" && String(extra.label || "").trim()) || `مرفق ${index + 1}`;
 
@@ -121,7 +123,7 @@ export const memberFile = (member, { extras = [], requirements = [], today = new
             ["الصورة الشخصية", member?.personal_picture, true],
             ["استمارة طلب العضوية", member?.membership_form, true],
             ["تعهد ولي الأمر", member?.guardian_form, age !== null && age < 18],
-            ...extras.map((extra, index) => [labels[index], extraFile(extra), false]),
+            ...extras.map((extra, index) => [labels[index], extraFile(extra), false, extraId(extra)]),
         ],
     });
     (requirements || []).forEach((item) => {

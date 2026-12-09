@@ -76,6 +76,14 @@ const named = memberFile({
 check("المرفق باسمه، وما لم يُسمَّ «مرفق n» بترتيبه",
     named.documents.map((doc) => doc.label).slice(-3), ["شهادة لياقة", "مرفق 2", "مرفق 3"]);
 check("وبند النادي الذي لم يُرفق يُذكر ناقصاً", named.missing, ["صورة جواز السفر (بطلب النادي)"]);
+
+// حذف المكرّر (العميل، 2026-12-09): المرفق الآخر يحمل معرّفه، والمستندات الأساسية لا.
+const withIds = memberFile({
+    first_name: "س", second_name: "ع", tribe: "ق", card_number: "1", date_birth: "2000-01-01", phone: "9",
+    personal_picture: "p.png", membership_form: "form.pdf",
+}, { extras: [{ id: "att-1", content: "a.pdf", label: "شهادة الميلاد" }, "legacy.pdf"], today });
+check("المرفق الآخر يحمل معرّف حذفه",
+    withIds.documents.map((doc) => doc.id), [null, null, "att-1", null]);
 check("وبطاقةٌ مدنية أُرفقت في طلبٍ قديم تُعرض", memberFile({
     first_name: "س", second_name: "ع", tribe: "ق", card_number: "1", date_birth: "2000-01-01", phone: "9",
     nationalID: "f.jpg", personal_picture: "p.png", membership_form: "form.pdf",

@@ -105,6 +105,7 @@ export const RequestFlowTrack = gql`
                     label
                     file
                     kind
+                    id
                 }
                 missing
             }

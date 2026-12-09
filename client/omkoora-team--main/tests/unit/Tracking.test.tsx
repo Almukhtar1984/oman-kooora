@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
     getFlow: vi.fn(),
     flowResult: { data: undefined as any, loading: false },
     advance: vi.fn(),
+    deleteAttachment: vi.fn(),
     submitReceipt: vi.fn(),
     push: vi.fn(),
     notyfError: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock("../../graphql", () => ({
     useRequestFlow: () => [h.getFlow, h.flowResult],
     useRequestFlowStages: () => ({ data: { requestFlowStages: STAGES }, loading: false }),
     useAdvanceRequestFlow: () => [h.advance, { loading: false }],
+    useDeleteMemberAttachment: () => [h.deleteAttachment, { loading: false }],
     useSubmitPaymentReceipt: () => [h.submitReceipt, { loading: false }],
     // نافذة تعديل العضو، تُركَّب حين يُضغط «تعديل» في الدرج.
     useAssembly: () => [h.getAssembly, h.assemblyResult],
@@ -329,6 +331,44 @@ describe("صفحة تتبّع الطلبات (الفريق)", () => {
 
             expect(await screen.findByText("تتابع هذا الطلب — والقرار فيه لغيرك")).toBeInTheDocument();
             expect(screen.queryByRole("button", { name: "تعديل البيانات والمرفقات" })).not.toBeInTheDocument();
+        });
+
+        // «واجدات مرفقات معه واريد امسح منهن بس ما يرضى يمتسح» (العميل، 2026-12-09).
+        const withFiles = (over: any = {}) => memberFlow({
+            file: {
+                photo: null, fields: [], missing: [],
+                documents: [
+                    { label: "استمارة طلب العضوية", file: "form.pdf", kind: "file", id: null },
+                    { label: "شهادة الميلاد", file: "birth-1.jpg", kind: "image", id: "att-1" },
+                    { label: "شهادة الميلاد", file: "birth-2.jpg", kind: "image", id: "att-2" },
+                ],
+            },
+            ...over,
+        });
+
+        it("المرفق المكرّر يُحذف من الملف نفسه بعد التأكيد", async () => {
+            h.flowResult = { data: { requestFlow: withFiles() }, loading: false };
+            const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+            await openDrawer();
+
+            const buttons = await screen.findAllByRole("button", { name: "حذف شهادة الميلاد" });
+            // الاستمارة نفسها لا تُحذف من هنا — المرفقات الأخرى وحدها.
+            expect(buttons).toHaveLength(2);
+            fireEvent.click(buttons[1]);
+
+            expect(confirm).toHaveBeenCalled();
+            expect(h.deleteAttachment).toHaveBeenCalledWith(expect.objectContaining({ variables: { id: "att-2" } }));
+            confirm.mockRestore();
+        });
+
+        it("ولا حذف بعد الاعتماد النهائي، ولا لغير مقدّم الطلب", async () => {
+            h.flowResult = {
+                data: { requestFlow: withFiles({ stage: "approved", label: "معتمد نهائياً", actor: null, done: true, reason: null, actions: [] }) },
+                loading: false,
+            };
+            await openDrawer();
+            expect(await screen.findAllByText("شهادة الميلاد")).toHaveLength(2);
+            expect(screen.queryByRole("button", { name: "حذف شهادة الميلاد" })).not.toBeInTheDocument();
         });
     });
 
