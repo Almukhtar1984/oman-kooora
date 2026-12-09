@@ -40,6 +40,8 @@ export const PlayersTransferModal = ({data, opened, ...props}: Props) => {
     const [getPlayer, { loading, error, data: dataPlayer }] = usePlayer();
     const [getAllTeams, { loading: loadingAllTeams, error: errorAllTeams, data: dataAllTeams }] = useAllTeams();
     const [getAllClubs, { loading: loadingAllClubs, error: errorAllClubs, data: dataAllClubs }] = useAllClub();
+    // فرق النادي المنتقَل إليه (العميل، 2026-12-09: «نادي السلام، بعدين تحت الفريق»).
+    const [getClubTeams, { data: dataClubTeams, loading: loadingClubTeams }] = useAllTeams();
 
     useEffect(() => {
         const id = typeof data === 'object' ? data?.id : data;
@@ -90,13 +92,20 @@ export const PlayersTransferModal = ({data, opened, ...props}: Props) => {
         }
     }, [type])
 
-    // Which team inside the receiving club the player joins is that club's call,
-    // made when it approves — the club letting the player go does not place him
-    // in someone else's squad.
+    // الانتقال إلى نادٍ آخر: يُختار النادي ثم فريقه، فيمضي الطلب من فريقٍ إلى فريق
+    // ويوافق النادي المستقبِل بضغطة (العميل، 2026-12-09). والفريق اختياري: إن تُرك
+    // سمّاه النادي المستقبِل عند موافقته كما كان.
     useEffect(() => {
-        if (type) form.setFieldValue("id_team_to", "");
+        form.setFieldValue("id_team_to", "");
+        if (type && clubSelected) {
+            getClubTeams({ variables: { idClub: clubSelected }, fetchPolicy: "cache-and-network" });
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [clubSelected, type])
+
+    const clubTeams = type && clubSelected
+        ? (dataClubTeams?.allTeam || []).map((item: any) => ({ label: item?.name, value: item?.id }))
+        : [];
 
     useEffect(() => {
         if (dataAllClubs && "allClub" in dataAllClubs) {
@@ -156,6 +165,8 @@ export const PlayersTransferModal = ({data, opened, ...props}: Props) => {
         props.onClose();
         form.reset();
         setFee(0);
+        setClubSelected("");
+        setType(false);
     };
 
     return (
@@ -228,6 +239,25 @@ export const PlayersTransferModal = ({data, opened, ...props}: Props) => {
                                 />
                             </Col>
                         }
+                        {type && (
+                            <Col span={12}>
+                                <Select
+                                    label="الفريق المنتقل إليه"
+                                    description="اختياري — إن تُرك يختاره النادي المستقبِل عند موافقته"
+                                    placeholder={clubSelected ? "حدد الفريق في النادي المنتقل إليه" : "حدد النادي أولاً"}
+                                    disabled={!clubSelected}
+                                    rightSectionWidth={30}
+                                    styles={{ rightSection: { pointerEvents: 'none' } }}
+                                    data={clubTeams}
+                                    {...form.getInputProps("id_team_to")}
+
+                                    searchable={true}
+                                    clearable={true}
+
+                                    nothingFound={loadingClubTeams ? "جارٍ التحميل…" : "لا يوجد فرق في هذا النادي"}
+                                />
+                            </Col>
+                        )}
                         {type && (
                             <Col span={12}>
                                 <SendingFeeInput feeType="transfer_external" active={opened && type} value={fee} onChange={setFee} />

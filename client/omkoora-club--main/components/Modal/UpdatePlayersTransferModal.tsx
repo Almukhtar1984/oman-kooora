@@ -45,8 +45,14 @@ export const UpdatePlayersTransferModal = ({data, opened, ...props}: Props) => {
             })
 
             setAllTeams([...allTeams])
+
+            // فريقٌ سمّاه النادي المُرسِل من فرق ناديك يظهر مختاراً، ولك تغييره.
+            const named = data?.team_to?.id;
+            if (opened && !sending && named && allTeams.some((team) => team.value === named) && !form.values.id_team_to) {
+                form.setFieldValue("id_team_to", named);
+            }
         }
-    }, [dataAllTeams])
+    }, [dataAllTeams, opened])
 
     const onSubmit = ({id_team_to, note, fee}: any) => {
         const notyf = new Notyf({ position: { x: "right", y: "bottom" } });

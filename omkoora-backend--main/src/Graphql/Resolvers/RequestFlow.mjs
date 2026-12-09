@@ -63,7 +63,8 @@ const chainActions = (transfer, idClub, sendingFee = null) => {
         {
             to: null, kind: "transfer_accept", label: "موافقة النادي",
             needsReason: false, needsAmount: false,
-            needsTeam: Boolean(receiving),
+            // الفريق سمّاه النادي المُرسِل (العميل، 2026-12-09) — فالموافقة بضغطة.
+            needsTeam: Boolean(receiving) && !transfer?.id_team_to,
             feeOptional: Boolean(sending),
             suggestedAmount: sending ? sendingFee : null,
         },
@@ -268,12 +269,12 @@ const fileOf = async ({ entity_type, entity_id }) => {
         if (!row) return null;
         const [extras, club] = await Promise.all([
             Attachment.findAll({
-                where: { id_assembly: row.id }, attributes: ["content", "label"], order: [["createdAt", "ASC"]],
+                where: { id_assembly: row.id }, attributes: ["id", "content", "label"], order: [["createdAt", "ASC"]],
             }),
             row.id_club ? Club.findByPk(row.id_club, { attributes: ["id", "member_attachments"] }) : null,
         ]);
         return memberFile(row.get({ plain: true }), {
-            extras: extras.map((item) => ({ content: item.content, label: item.label })),
+            extras: extras.map((item) => ({ id: item.id, content: item.content, label: item.label })),
             requirements: parseRequirements(club?.member_attachments),
         });
     }
