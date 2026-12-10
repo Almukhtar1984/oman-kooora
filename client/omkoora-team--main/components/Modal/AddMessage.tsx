@@ -16,7 +16,9 @@ import {
     Text,
     Select,
 } from "@mantine/core";
-import {ArrowBackUp, Check, DeviceFloppy, Eye, Paperclip, Trash, X, Robot} from "tabler-icons-react";
+import {ArrowBackUp, Check, DeviceFloppy, Eye, Paperclip, Trash, X, Robot, Signature} from "tabler-icons-react";
+import { SignOnSendModal } from "../Messages/SignOnSendModal";
+import { isSignError, SignIntent, signIntentLabel, signVariable } from "../../lib/helpers/signOnSend";
 import React, {useEffect, useMemo, useRef, useState} from "react";
 import { useForm } from "@mantine/form";
 import Modal, { Props as ModalProps } from "./Modal";
@@ -108,6 +110,9 @@ export const AddMessage = ({data, draftId = null, replyTo = null, ...props}: Pro
     const [loading, setLoading] = useState(false);
     const [busyLabel, setBusyLabel] = useState("جاري إرسال الرسالة يرجى الانتظار");
     const [previewing, setPreviewing] = useState(false);
+    // «الختم والتوقيع» (العميل، 2026-12-10): الرمز يبقى هنا حتى «تأكيد الإرسال» وحده.
+    const [signIntent, setSignIntent] = useState<SignIntent | null>(null);
+    const [signOpen, setSignOpen] = useState(false);
     const [content, setContent] = useState("");
 
     // AI assist
@@ -231,13 +236,15 @@ export const AddMessage = ({data, draftId = null, replyTo = null, ...props}: Pro
         };
         const failed = (error: any) => {
             setLoading(false);
+            // رمزٌ خاطئ أو توقيعٌ لا يجوز: لم تُرسل الرسالة، ويُمحى الرمز ليُعاد.
+            if (isSignError(error)) setSignIntent(null);
             notyf.error(errorOf(error, "حدث خطأ أثناء إرسال الرسالة"));
         };
 
         // المسودة: تُحفظ بما عُدّل ثم تُرسل.
         if (isDraftEdit) {
             updateMessage({variables: {id: draftId as string, content: draftContent(formValues)}})
-                .then(() => sendMessage({variables: {id: draftId as string}, refetchQueries: [AllMessagesSender]}))
+                .then(() => sendMessage({variables: {id: draftId as string, sign: signVariable(signIntent)}, refetchQueries: [AllMessagesSender]}))
                 .then(done)
                 .catch(failed);
             return;
@@ -248,7 +255,8 @@ export const AddMessage = ({data, draftId = null, replyTo = null, ...props}: Pro
                 content: {
                     ...payload(formValues),
                     ...(isReply ? {id_parent_message: replyTo.id} : {}),
-                }
+                },
+                sign: signVariable(signIntent),
             },
             refetchQueries: [AllMessagesSender],
             onCompleted: done,
@@ -264,7 +272,8 @@ export const AddMessage = ({data, draftId = null, replyTo = null, ...props}: Pro
         busy("جاري حفظ المسودة");
         const saved = () => {
             closeModal();
-            notyf.success("تم حفظ المسودة");
+            // المسودة لا تُوقَّع: الختم والتوقيع عند إرسالها.
+            notyf.success(signIntent ? "تم حفظ المسودة — الختم والتوقيع عند إرسالها" : "تم حفظ المسودة");
         };
         const failed = (error: any) => {
             setLoading(false);
@@ -333,6 +342,8 @@ export const AddMessage = ({data, draftId = null, replyTo = null, ...props}: Pro
     const closeModal = () => {
         setLoading(false)
         setPreviewing(false)
+        setSignIntent(null)
+        setSignOpen(false)
         setAttachments([])
         setSavedAttachments([])
         setRemovedAttachments([])
@@ -359,6 +370,15 @@ export const AddMessage = ({data, draftId = null, replyTo = null, ...props}: Pro
                             ? <Button variant="outline" rightIcon={<ArrowBackUp size={15} />} bg="white" onClick={() => setPreviewing(false)}>رجوع للتعديل</Button>
                             : <Button variant="outline" rightIcon={<X size={15} />} bg="white" onClick={closeModal}>إلغاء</Button>}
                         <Button variant="light" rightIcon={<DeviceFloppy size={15} />} onClick={onSaveDraft} disabled={loading}>حفظ كمسودة</Button>
+                        <Button
+                            variant={signIntent ? "filled" : "light"}
+                            color="grape"
+                            rightIcon={signIntent ? <Check size={15} /> : <Signature size={15} />}
+                            onClick={() => setSignOpen(true)}
+                            disabled={loading}
+                        >
+                            {signIntentLabel(signIntent)}
+                        </Button>
                         {!previewing && <Button variant="light" color="teal" rightIcon={<Eye size={15} />} onClick={onPreview} disabled={loading}>معاينة</Button>}
                         <Button rightIcon={<Check size={15} />} type="submit" form="submit_form" loading={loading} disabled={loading}>تأكيد الإرسال</Button>
                     </Group>
@@ -377,6 +397,11 @@ export const AddMessage = ({data, draftId = null, replyTo = null, ...props}: Pro
 
             {previewing ?
                 <Box p={20}>
+                    {signIntent && (
+                        <Badge color="grape" variant="light" size="lg" mb="sm" leftSection={<Signature size={14} />}>
+                            {signIntent.withStamp ? "تُرسل موقّعة ومختومة باسمك" : "تُرسل موقّعة باسمك"}
+                        </Badge>
+                    )}
                     <MessagePreview
                         subject={values.subject.trim()}
                         content={content}
@@ -580,6 +605,13 @@ export const AddMessage = ({data, draftId = null, replyTo = null, ...props}: Pro
                     </Grid>
                 </form>
             </Box>
+            <SignOnSendModal
+                opened={signOpen}
+                onClose={() => setSignOpen(false)}
+                intent={signIntent}
+                onConfirm={setSignIntent}
+                onRemove={() => setSignIntent(null)}
+            />
         </Modal>
     );
 };

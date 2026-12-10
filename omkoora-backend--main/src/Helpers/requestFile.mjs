@@ -68,8 +68,9 @@ const birthText = (birth, today) => {
 /**
  * يجمع الملف من أجزائه.
  * - fields:    [التسمية، القيمة، مطلوب؟]. الفارغ لا يُعرض.
- * - documents: [التسمية، اسم الملف، مطلوب؟، معرّف المرفق؟]. المرفق يُعرض، ومعرّفه
- *              (صفّ attachments) لما يجوز حذفه من «المرفقات الأخرى» وحدها.
+ * - documents: [التسمية، اسم الملف، مطلوب؟، معرّف المرفق؟، الحقل؟]. المرفق يُعرض،
+ *              ومعرّفه (صفّ attachments) لما يُحذف من «المرفقات الأخرى»، والحقل
+ *              لصورة البطاقة المدنية القديمة التي تُحذف من سجلّ العضو.
  * وما كان مطلوباً وجاء فارغاً يُذكر في missing بتسميته.
  */
 export const assemble = ({ photo = null, fields = [], documents = [] }) => {
@@ -80,8 +81,8 @@ export const assemble = ({ photo = null, fields = [], documents = [] }) => {
         else if (required) missing.push(label);
     });
     const shownDocuments = [];
-    documents.forEach(([label, file, required, id = null]) => {
-        if (present(file)) shownDocuments.push({ label, file: String(file), kind: fileKind(file), id: id || null });
+    documents.forEach(([label, file, required, id = null, field = null]) => {
+        if (present(file)) shownDocuments.push({ label, file: String(file), kind: fileKind(file), id: id || null, field: field || null });
         else if (required) missing.push(label);
     });
     return { photo: present(photo) ? String(photo) : null, fields: shownFields, documents: shownDocuments, missing };
@@ -118,8 +119,9 @@ export const memberFile = (member, { extras = [], requirements = [], today = new
             ["رقم العضوية", member?.membership_number, false],
         ],
         documents: [
-            ["البطاقة المدنية — الوجه الأمامي", member?.nationalID, false],
-            ["البطاقة المدنية — الوجه الخلفي", member?.nationalIDBack, false],
+            // تُحذف من الملف (العميل، 2026-12-10: «الواجهة الأمامية والخلفية… ما فيهن ايقونة»).
+            ["البطاقة المدنية — الوجه الأمامي", member?.nationalID, false, null, "nationalID"],
+            ["البطاقة المدنية — الوجه الخلفي", member?.nationalIDBack, false, null, "nationalIDBack"],
             ["الصورة الشخصية", member?.personal_picture, true],
             ["استمارة طلب العضوية", member?.membership_form, true],
             ["تعهد ولي الأمر", member?.guardian_form, age !== null && age < 18],

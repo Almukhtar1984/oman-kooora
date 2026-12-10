@@ -14,7 +14,9 @@ export const typeDefs = gql`
     }
 
     extend type Mutation {
-        createMessage (content: contentMessage!): Message! @auth(requires: user)
+        # sign: «الختم والتوقيع» من نافذة الإضافة نفسها (العميل، 2026-12-10) — الرمز
+        # يُتحقَّق منه قبل أن يُكتب شيء، ويُوقَّع كل صفٍّ يُرسل.
+        createMessage (content: contentMessage!, sign: SignOnSend): Message! @auth(requires: user)
 
         updateMessage (id: ID!, content: contentMessage!): statusUpdate @auth(requires: user)
 
@@ -22,7 +24,7 @@ export const typeDefs = gql`
 
         # نظام المراسلات (العميل، 2026-12-08):
         # المسودة تُرسل — فيُعطى رقم المعاملة وتُكتب صفوف المستقبِلين ويُخبَرون.
-        sendMessage ( id: ID! ): Message! @auth(requires: user)
+        sendMessage ( id: ID!, sign: SignOnSend ): Message! @auth(requires: user)
         # حالة المعاملة يغيّرها المستقبِل: pending | action_required | completed | archived.
         setMessageStatus ( id: ID!, status: String! ): Message! @auth(requires: user)
         # والمُرسِل يؤرشف نسخته من صادره، أو يعيدها.
@@ -73,6 +75,12 @@ export const typeDefs = gql`
         createdAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")
         updatedAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")
         deletedAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")
+    }
+
+    # رمز التوقيع والختم يُرسلان مع الرسالة — لا يُخزَّن الرمز ولا يُعاد.
+    input SignOnSend {
+        pin:        String!
+        withStamp:  Boolean
     }
 
     input contentMessage {

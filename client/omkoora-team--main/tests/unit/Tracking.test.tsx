@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
     flowResult: { data: undefined as any, loading: false },
     advance: vi.fn(),
     deleteAttachment: vi.fn(),
+    removeDocument: vi.fn(),
     submitReceipt: vi.fn(),
     push: vi.fn(),
     notyfError: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("../../graphql", () => ({
     useRequestFlowStages: () => ({ data: { requestFlowStages: STAGES }, loading: false }),
     useAdvanceRequestFlow: () => [h.advance, { loading: false }],
     useDeleteMemberAttachment: () => [h.deleteAttachment, { loading: false }],
+    useRemoveMemberDocument: () => [h.removeDocument, { loading: false }],
     useSubmitPaymentReceipt: () => [h.submitReceipt, { loading: false }],
     // نافذة تعديل العضو، تُركَّب حين يُضغط «تعديل» في الدرج.
     useAssembly: () => [h.getAssembly, h.assemblyResult],
@@ -358,6 +360,26 @@ describe("صفحة تتبّع الطلبات (الفريق)", () => {
 
             expect(confirm).toHaveBeenCalled();
             expect(h.deleteAttachment).toHaveBeenCalledWith(expect.objectContaining({ variables: { id: "att-2" } }));
+            confirm.mockRestore();
+        });
+
+        it("وصورة البطاقة المدنية القديمة تُحذف من سجلّ العضو (2026-12-10)", async () => {
+            h.flowResult = {
+                data: { requestFlow: withFiles({ file: { photo: null, fields: [], missing: [], documents: [
+                    { label: "البطاقة المدنية — الوجه الأمامي", file: "front.jpg", kind: "image", id: null, field: "nationalID" },
+                    { label: "الصورة الشخصية", file: "p.jpg", kind: "image", id: null, field: null },
+                ] } }) },
+                loading: false,
+            };
+            const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+            await openDrawer();
+
+            fireEvent.click(await screen.findByRole("button", { name: "حذف البطاقة المدنية — الوجه الأمامي" }));
+            expect(h.removeDocument).toHaveBeenCalledWith(expect.objectContaining({
+                variables: { idAssembly: "assembly-1", field: "nationalID" },
+            }));
+            // الصورة الشخصية من شروط الطلب: لا تُحذف من هنا.
+            expect(screen.queryByRole("button", { name: "حذف الصورة الشخصية" })).not.toBeInTheDocument();
             confirm.mockRestore();
         });
 

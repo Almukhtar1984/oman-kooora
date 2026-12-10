@@ -19,7 +19,9 @@ const base: OfficialLetterData = {
     teamName: "فريق الأمل",
     teamLogo: "team.png",
     senderParty: "فريق الأمل",
-    recipientLine: "السيد/ رئيس نادي التجربة المحترم",
+    recipientLine: "الفاضل/ رئيس نادي التجربة المحترم",
+    recipientTo: "الفاضل/ رئيس نادي التجربة",
+    recipientCourtesy: "المحترم",
     senderName: "سالم العامري",
     senderTitle: "رئيس الفريق",
 };
@@ -32,7 +34,8 @@ describe("officialLetterHtml", () => {
         expect(html).toContain('src="https://api.example/images/team.png"');
         expect(html).toContain("نادي التجربة");
         expect(html).toContain("فريق الأمل");
-        expect(html).toContain("السيد/ رئيس نادي التجربة المحترم");
+        // «الفاضل/» و«المحترم» بمسافةٍ بينهما (العميل، 2026-12-10).
+        expect(html).toContain('<p class="to"><span>الفاضل/ رئيس نادي التجربة</span><span class="courtesy">المحترم</span></p>');
         expect(html).toContain("الموضوع: طلب اعتماد قائمة اللاعبين");
         expect(html).toContain("سالم العامري");
         expect(html).toContain("رئيس الفريق");
@@ -64,6 +67,21 @@ describe("officialLetterHtml", () => {
         expect(html).toContain(`<img class="signature" src="${SIG}"`);
         expect(html).toContain(`<img class="stamp" src="${STAMP}"`);
         expect(html).not.toContain('class="line"');
+    });
+
+    it("stacks the stamp, then the signature, then the name (client, 2026-12-10)", () => {
+        const html = officialLetterHtml({ ...base, signed: true, signatureValid: true, withStamp: true, signatureImage: SIG, stampImage: STAMP });
+        const stamp = html.indexOf('<img class="stamp"');
+        const signature = html.indexOf('<img class="signature"');
+        const name = html.indexOf('<div class="name">');
+        expect(stamp).toBeGreaterThan(-1);
+        expect(stamp).toBeLessThan(signature);
+        expect(signature).toBeLessThan(name);
+    });
+
+    it("falls back to the whole recipient line from an older server", () => {
+        const html = officialLetterHtml({ ...base, recipientTo: null, recipientCourtesy: null });
+        expect(html).toContain('<p class="to">الفاضل/ رئيس نادي التجربة المحترم</p>');
     });
 
     it("leaves the stamp off a letter signed without it", () => {

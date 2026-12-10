@@ -147,12 +147,12 @@ export default function Messages() {
     return (
         <Box py="xl" sx={{ backgroundColor: '#F9FAFB', minHeight: 'calc(100vh - 64px)' }}>
             <Head>
-                <title>الرسائل | طموح</title>
+                <title>المراسلات | طموح</title>
             </Head>
             <Container size="xl">
                 <Box mb="xl">
-                    <Title order={2} color="#1E3A8A" weight={700}>الرسائل</Title>
-                    <Text color="gray.6">إدارة الرسائل الواردة والصادرة</Text>
+                    <Title order={2} color="#1E3A8A" weight={700}>المراسلات</Title>
+                    <Text color="gray.6">إدارة المراسلات الواردة والصادرة</Text>
                 </Box>
 
                 <Paper shadow="sm" radius="md" p="xl" withBorder>
@@ -187,7 +187,7 @@ export default function Messages() {
                                         value={searchValue}
                                         icon={<Search size={16} color="#ADB5BD" />}
                                         placeholder="بحث: رقم المعاملة، الموضوع، الجهة، التاريخ"
-                                        aria-label="بحث في الرسائل"
+                                        aria-label="بحث في المراسلات"
                                         onChange={(event) => setSearchValue(event.currentTarget.value)}
                                         sx={{ width: 320 }}
                                     />

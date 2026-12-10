@@ -16,6 +16,7 @@ import {__dirname} from "../../app.mjs";
 import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import { notifyNewMessage } from "../../Helpers/Notification/NotificationMessage.mjs";
+import { applySignOnSend, prepareSignOnSend } from "./Signature.mjs";
 import {
     attachmentProblem, commentNotice, commentProblem, commentRecipient, extensionOf,
 } from "../../Helpers/messageComments.mjs";
@@ -528,7 +529,7 @@ export const resolvers = {
 
     Mutation: {
         // الإرسال، و«حفظ كمسودة»، والرد — من حساب نادٍ أو فريق بصلاحية الإضافة.
-        createMessage: async (obj, {content}, context, info) =>  {
+        createMessage: async (obj, {content, sign}, context, info) =>  {
             try {
                 const caller = await messageCaller(context)
                 const refused = composeProblem(caller)
@@ -537,6 +538,9 @@ export const resolvers = {
                 const draft = Boolean(content.is_draft)
                 const invalid = sendableProblem(content, { draft })
                 if (invalid) throw refuse(invalid)
+                if (draft && sign) {
+                    throw new ApolloError("المسودة لا تُوقَّع — الختم والتوقيع عند إرسالها", "MESSAGE_DRAFT")
+                }
 
                 // الرد يذهب إلى مُرسِل الرسالة الأصلية، ويحمل رقم معاملتها.
                 let parent = null
@@ -562,8 +566,9 @@ export const resolvers = {
                     receivers = resolved.receivers
                 }
 
-                // يُفحص كل ملف قبل أن يُكتب شيء.
+                // يُفحص كل ملف قبل أن يُكتب شيء — ورمز التوقيع كذلك.
                 const [files, logo] = await Promise.all([readUploads(content.attachment), readLogo(content.logo)])
+                const signer = sign ? await prepareSignOnSend(context, sign) : null
 
                 const base = {
                     subject:            String(content.subject).trim(),
@@ -591,6 +596,7 @@ export const resolvers = {
                         for (const id_team_receiver of receivers) {
                             created.push(await Message.create({ ...base, reference, id_team_receiver }, { transaction }))
                         }
+                        if (signer) await applySignOnSend(context, signer, created, transaction)
                         return created
                     })
                 }
@@ -673,7 +679,7 @@ export const resolvers = {
         },
 
         // المسودة تُرسل: رقم المعاملة، وصفٌّ لكل مستقبِل بمرفقاتها، وإشعارهم.
-        sendMessage: async (obj, {id}, context) => {
+        sendMessage: async (obj, {id, sign}, context) => {
             try {
                 const draft = await Message.findByPk(id)
                 const caller = await messageCaller(context)
@@ -700,6 +706,8 @@ export const resolvers = {
                     if (resolved.problem) throw refuse(resolved.problem)
                     receivers = resolved.receivers
                 }
+
+                const signer = sign ? await prepareSignOnSend(context, sign) : null
 
                 // صفوفٌ جديدة بتاريخ الإرسال، والمسودة تُزال بعد أن تنتقل مرفقاتها إليها.
                 const rows = await DB.transaction(async (transaction) => {
@@ -729,6 +737,7 @@ export const resolvers = {
                         }
                     }
                     await Message.destroy({ where: { id: draft.id }, force: true, transaction })
+                    if (signer) await applySignOnSend(context, signer, created, transaction)
                     return created
                 })
 

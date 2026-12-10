@@ -8,3 +8,12 @@ export const DeleteMemberAttachment = gql`
         }
     }
 `;
+
+// صورة البطاقة المدنية القديمة تُحذف من سجلّ العضو (العميل، 2026-12-10).
+export const RemoveMemberDocument = gql`
+    mutation RemoveMemberDocument($idAssembly: ID!, $field: String!) {
+        removeMemberDocument(idAssembly: $idAssembly, field: $field) {
+            status
+        }
+    }
+`;

@@ -116,7 +116,7 @@ export const MODULE_MUTATIONS = {
         "advanceRequestFlow",
     ],
     members: [
-        "createAssembly", "registerMember", "updateAssembly", "deleteMemberAttachment", "deleteAssembly", "addClubPeopleToAssembly",
+        "createAssembly", "registerMember", "updateAssembly", "deleteMemberAttachment", "removeMemberDocument", "deleteAssembly", "addClubPeopleToAssembly",
         "uploadAssemblySheet", "createMemberPayment", "deleteMemberPayment", "attachMemberToTeam",
         "setMemberAttachmentRequirements",
     ],

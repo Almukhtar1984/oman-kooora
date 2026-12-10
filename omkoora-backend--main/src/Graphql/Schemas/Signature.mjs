@@ -90,6 +90,9 @@ export const typeDefs = gql`
         senderParty:     String
         recipientName:   String
         recipientLine:   String
+        # «الفاضل/ رئيس …» و«المحترم» — تُرسمان بمسافةٍ بينهما (العميل، 2026-12-10).
+        recipientTo:        String
+        recipientCourtesy:  String
         senderName:      String
         senderTitle:     String
         signed:          Boolean

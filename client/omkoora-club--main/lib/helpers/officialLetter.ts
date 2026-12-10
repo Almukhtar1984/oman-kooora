@@ -24,6 +24,9 @@ export type OfficialLetterData = {
     senderParty?: string | null;
     recipientName?: string | null;
     recipientLine?: string | null;
+    /** «الفاضل/ رئيس …» و«المحترم» — بمسافةٍ بينهما (العميل، 2026-12-10). */
+    recipientTo?: string | null;
+    recipientCourtesy?: string | null;
     senderName?: string | null;
     senderTitle?: string | null;
     signed?: boolean | null;
@@ -115,6 +118,8 @@ export const officialLetterHtml = (letter: OfficialLetterData, options: LetterOp
     .meta { display: flex; justify-content: space-between; gap: 16px; font-size: 13px; color: #374151; margin: 10px 0 22px; min-height: 8px; }
     .meta b { color: #111827; font-weight: 700; }
     .to { font-weight: 700; margin: 0 0 4px; }
+    /* «المحترم» بعد مسافةٍ من الاسم، كما في الخطابات العُمانية. */
+    .to .courtesy { margin-inline-start: 3.5em; }
     .greet { margin: 0 0 12px; }
     .subject { text-align: center; font-size: 17px; margin: 16px 0; }
     .subject span { border-bottom: 1.5px solid #111827; padding-bottom: 2px; }
@@ -124,14 +129,15 @@ export const officialLetterHtml = (letter: OfficialLetterData, options: LetterOp
     .closing { margin-top: 18px; }
     /* أسفل اليسار: في الصفحة العربية نهاية السطر يسارها. */
     .sign-row { display: flex; justify-content: flex-end; margin-top: 26px; page-break-inside: avoid; }
-    .sign { position: relative; width: 270px; min-height: 150px; text-align: center; }
+    /* من الأعلى: الختم، ثم التوقيع، ثم الاسم والصفة (العميل، 2026-12-10: «أول ختم،
+       بعد التوقيع، بعد الاسم»). */
+    .sign { width: 270px; text-align: center; }
+    .sign .stamp { display: block; width: 120px; height: 120px; margin: 0 auto 2px; object-fit: contain; }
+    .sign .signature { display: block; max-width: 210px; max-height: 84px; margin: 0 auto 4px; object-fit: contain; }
     .sign .name { font-weight: 700; }
     .sign .title { font-size: 12.5px; color: #4b5563; }
-    .sign .signature { display: block; position: relative; z-index: 2; max-width: 210px; max-height: 84px; margin: 6px auto 0; object-fit: contain; }
-    /* الختم يتداخل مع التوقيع داخل خانته — لا يخرج إلى هامش الصفحة فيُقصّ عند الطباعة. */
-    .sign .stamp { position: absolute; z-index: 1; left: 0; top: 26px; width: 128px; height: 128px; object-fit: contain; opacity: .9; transform: rotate(-8deg); }
     .sign .line { border-bottom: 1px dotted #6b7280; height: 58px; margin: 4px 28px 0; }
-    .sign .hint { font-size: 11px; color: #9ca3af; margin-top: 4px; }
+    .sign .hint { font-size: 11px; color: #9ca3af; margin: 4px 0 6px; }
     .attachment { page-break-before: always; text-align: center; }
     .attachment img { max-width: 100%; max-height: 250mm; object-fit: contain; }
     .attachment .caption { font-size: 11px; color: #868e96; margin-bottom: 6px; }
@@ -147,19 +153,21 @@ export const officialLetterHtml = (letter: OfficialLetterData, options: LetterOp
     ${logo(letter.teamLogo, letter.teamName || "")}
 </div>
 <div class="meta">${meta}</div>
-${letter.recipientLine ? `<p class="to">${escapeHtml(letter.recipientLine)}</p>` : ""}
+${letter.recipientTo
+    ? `<p class="to"><span>${escapeHtml(letter.recipientTo)}</span>${letter.recipientCourtesy ? `<span class="courtesy">${escapeHtml(letter.recipientCourtesy)}</span>` : ""}</p>`
+    : letter.recipientLine ? `<p class="to">${escapeHtml(letter.recipientLine)}</p>` : ""}
 <p class="greet">السلام عليكم ورحمة الله وبركاته، وبعد،،</p>
 <h2 class="subject"><span>الموضوع: ${escapeHtml(letter.subject || "")}</span></h2>
 <div class="body">${sanitizeLetterHtml(letter.bodyHtml)}</div>
 <p class="closing">وتفضّلوا بقبول فائق الاحترام والتقدير،،</p>
 <div class="sign-row">
     <div class="sign">
-        ${name ? `<div class="name">${escapeHtml(name)}</div>` : ""}
-        ${title ? `<div class="title">${escapeHtml(title)}</div>` : ""}
+        ${stamp ? `<img class="stamp" src="${letter.stampImage}" alt="الختم الرسمي">` : ""}
         ${signature
             ? `<img class="signature" src="${letter.signatureImage}" alt="التوقيع">`
             : `<div class="line"></div><div class="hint">التوقيع</div>`}
-        ${stamp ? `<img class="stamp" src="${letter.stampImage}" alt="الختم الرسمي">` : ""}
+        ${name ? `<div class="name">${escapeHtml(name)}</div>` : ""}
+        ${title ? `<div class="title">${escapeHtml(title)}</div>` : ""}
     </div>
 </div>
 ${attachments.map((src, i) => `

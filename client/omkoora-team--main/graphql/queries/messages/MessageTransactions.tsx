@@ -4,8 +4,8 @@ import {gql} from "@apollo/client";
 // نسختك، والقراءة.
 
 export const SendMessage = gql`
-    mutation SendMessage($id: ID!) {
-        sendMessage(id: $id) {
+    mutation SendMessage($id: ID!, $sign: SignOnSend) {
+        sendMessage(id: $id, sign: $sign) {
             id
             reference
             is_draft

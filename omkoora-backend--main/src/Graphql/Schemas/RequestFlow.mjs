@@ -96,6 +96,8 @@ export const typeDefs = gql`
         kind:  String
         # معرّف المرفق لما يُحذف من «المرفقات الأخرى» لعضوٍ (deleteMemberAttachment) — وإلا فارغ.
         id:    ID
+        # nationalID | nationalIDBack: صورة البطاقة المدنية القديمة تُحذف (removeMemberDocument).
+        field: String
     }
 
     type RequestFlowAction {

@@ -35,7 +35,7 @@ const letter = (extra: Record<string, unknown> = {}) => ({
     teamLogo: "team.png",
     senderParty: "فريق الأمل",
     recipientName: "نادي التجربة",
-    recipientLine: "السيد/ رئيس نادي التجربة المحترم",
+    recipientLine: "الفاضل/ رئيس نادي التجربة المحترم",
     senderName: null,
     senderTitle: null,
     signed: false,

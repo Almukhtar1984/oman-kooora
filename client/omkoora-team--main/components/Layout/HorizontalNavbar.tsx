@@ -201,7 +201,7 @@ const HorizontalNavbar = () => {
                 { path: '/requests', label: 'طلبات اللاعبين' },
             ],
         },
-        { path: '/messages', label: 'الرسائل', icon: <Inbox size={20} />, show: hasPermission("inbox", "1") || hasPermission("outbox", "1"), also: ['/inbox', '/outbox'], badge: messagesPending },
+        { path: '/messages', label: 'المراسلات', icon: <Inbox size={20} />, show: hasPermission("inbox", "1") || hasPermission("outbox", "1"), also: ['/inbox', '/outbox'], badge: messagesPending },
         { path: '/expenses', label: 'المصروفات', icon: <Moneybag size={18} />, show: true },
         { path: '/meetings', label: 'الاجتماعات', icon: <CalendarEvent size={20} />, show: hasPermission("meeting", "1") },
         { path: '/blog', label: 'الأخبار', icon: <Article size={20} />, show: hasPermission("blogs", "1") },

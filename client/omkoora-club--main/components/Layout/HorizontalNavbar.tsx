@@ -217,7 +217,7 @@ const HorizontalNavbar = () => {
                 { path: '/member_requirements', label: 'مرفقات تسجيل العضو' },
             ],
         },
-        { path: '/messages', label: ' الرسائل', icon: <Inbox size={20} />, show: hasPermission("inbox", "1") || hasPermission("outbox", "1"), badge: messagesPending },
+        { path: '/messages', label: 'المراسلات', icon: <Inbox size={20} />, show: hasPermission("inbox", "1") || hasPermission("outbox", "1"), badge: messagesPending },
         { path: '/meetings', label: 'الاجتماعات', icon: <CalendarEvent size={20} />, show: hasPermission("meetings", "1") },
         { path: LEAGUE_URL, label: 'المسابقات', icon: <Trophy size={20} />, external: true, show: true, module: "competitions" },
         { path: '/blog', label: 'الأخبار', icon: <Article size={20} />, show: hasPermission("blogs", "1") },

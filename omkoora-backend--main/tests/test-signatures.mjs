@@ -179,9 +179,14 @@ check("ولا تخمين بأسماء أخرى", transactionRefOf({ reference_nu
 
 const ROSTAQ = { name: "نادي التجربة", logo: "club.png" };
 const YOUTH = { name: "فريق الأمل", logo: "team.png" };
-check("مستلم رسالة الفريق: رئيس ناديه", recipientOf({ teamSender: YOUTH, senderTeamClub: ROSTAQ }).line, "السيد/ رئيس نادي التجربة المحترم");
+check("مستلم رسالة الفريق: رئيس ناديه", recipientOf({ teamSender: YOUTH, senderTeamClub: ROSTAQ }).line, "الفاضل/ رئيس نادي التجربة المحترم");
 check("ومستلم رسالة النادي العامة: فرقه", recipientOf({ clubSender: ROSTAQ }).name, "جميع فرق نادي التجربة");
 check("ومستلم الفريق المحدّد", recipientOf({ clubSender: ROSTAQ, teamReceiver: YOUTH }).name, "فريق الأمل");
+// «في عُمان نسمّيه الفاضل… والمحترم بمسافة» (العميل، 2026-12-10).
+check("المفرد «الفاضل/» و«المحترم» منفصلة", (({ to, courtesy }) => [to, courtesy])(recipientOf({ teamSender: YOUTH, senderTeamClub: ROSTAQ })),
+    ["الفاضل/ رئيس نادي التجربة", "المحترم"]);
+check("والجمع «الأفاضل/» و«المحترمين»", (({ to, courtesy }) => [to, courtesy])(recipientOf({ clubSender: ROSTAQ, teamReceiver: YOUTH })),
+    ["الأفاضل/ فريق الأمل", "المحترمين"]);
 
 const base = { id: "M1", subject: "طلب انضمام", content: "<p>نص</p>", createdAt: "2026-12-08T08:00:00Z", reference: "MSG-2026-000015" };
 const unsigned = buildOfficialLetter({ message: base, teamSender: YOUTH, senderTeamClub: ROSTAQ });

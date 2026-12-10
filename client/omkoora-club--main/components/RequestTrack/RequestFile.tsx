@@ -19,7 +19,11 @@ export type RequestFileData = {
 };
 
 // id: مرفقٌ من «المرفقات الأخرى» يجوز حذفه — المكرّر أو الخاطئ (العميل، 2026-12-09).
-export type RequestFileDocument = { label: string; file: string; kind: string; id?: string | null };
+// field: صورة البطاقة المدنية القديمة في سجلّ العضو — تُحذف كذلك (2026-12-10).
+export type RequestFileDocument = { label: string; file: string; kind: string; id?: string | null; field?: string | null };
+
+/** مفتاح الحذف: معرّف المرفق أو حقله — وإلا لا يُحذف من هنا. */
+export const removableKey = (doc: RequestFileDocument) => doc.id || doc.field || null;
 
 // المصغّر يُطلب مصغّراً من الخادم (?w=) — صور البطاقات تُرفع بالميغابايت من الهاتف.
 const RESIZABLE = ["JPG", "JPEG", "PNG"];
@@ -101,7 +105,7 @@ export function RequestFile({ file, onRemove, removingId = null }: Props) {
                                     </Text>
                                 </Paper>
                             </Anchor>
-                            {onRemove && doc.id && (
+                            {onRemove && removableKey(doc) && (
                                 <Tooltip label="حذف هذا المرفق" withArrow>
                                     <ActionIcon
                                         aria-label={`حذف ${doc.label}`}
@@ -109,7 +113,7 @@ export function RequestFile({ file, onRemove, removingId = null }: Props) {
                                         variant="filled"
                                         radius="xl"
                                         size="sm"
-                                        loading={removingId === doc.id}
+                                        loading={removingId === removableKey(doc)}
                                         onClick={() => onRemove(doc)}
                                         sx={{ position: "absolute", top: 8, left: 8 }}
                                     >

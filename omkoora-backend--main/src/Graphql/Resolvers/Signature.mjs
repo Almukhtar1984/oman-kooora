@@ -351,6 +351,82 @@ const recordFailure = async (context, caller, row, { action, idMessage = null, w
     return fail(wrong(next.remaining), "WRONG_PIN", { remaining: next.remaining });
 };
 
+// ---- التوقيع عند الإرسال ----------------------------------------------------
+//
+// العميل (2026-12-10): «الختم والتوقيع» زرٌّ في نافذة إضافة الرسالة نفسها، بين
+// «حفظ كمسودة» و«المعاينة». فالرسالة تُرسل موقّعة: يُتحقَّق من الرمز وشروط
+// التوقيع قبل أن يُكتب شيء (prepareSignOnSend)، ثم يُوقَّع كل صفٍّ يُرسل داخل
+// معاملة الإرسال نفسها (applySignOnSend) — فإمّا رسالةٌ موقّعة، وإمّا لا رسالة.
+
+/**
+ * يتحقق من الرمز والتخويل والصور قبل الإرسال.
+ * @returns {Promise<object>} الموقِّع — يُمرَّر إلى applySignOnSend.
+ * @throws ApolloError برسالةٍ تُعرض: الرمز خاطئ، أو مقفل، أو غير مخوّل…
+ */
+export const prepareSignOnSend = async (context, { pin, withStamp = false } = {}) => {
+    try {
+        const caller = await loadCaller(context);
+        const scope = requireScope(caller);
+        const stamping = Boolean(withStamp);
+        const [grant, sigAsset, stampAsset, pinRow] = await Promise.all([
+            SignatureGrant.findOne({ where: { id_user: caller.user.id } }),
+            signatureFor(scope, caller.user.id),
+            stamping ? entityAsset(scope, "stamp") : null,
+            SignaturePin.scope("withHash").findOne({ where: { id_user: caller.user.id } }),
+        ]);
+        const lock = lockState(pinRow);
+        // الرسالة تُكتب الآن من جهة المستدعي: هو مُرسِلها، وليست مسودة.
+        const blocker = signBlocker({
+            party: "sender", draft: false, signed: false,
+            grant: grantInScope(grant, scope) ? grant : null, withStamp: stamping,
+            hasPin: Boolean(pinRow?.pin_hash), locked: lock.locked,
+            hasSignatureImage: Boolean(sigAsset), hasStampImage: Boolean(stampAsset),
+        });
+        if (blocker) {
+            if (blocker.code === "PIN_LOCKED") throw fail(lockMessage(lock.until), "PIN_LOCKED", { lockedUntil: lock.until });
+            throw fail(blocker.message, blocker.code);
+        }
+        if (!await verifyPin(pin, pinRow.pin_hash)) {
+            throw await recordFailure(context, caller, pinRow, { action: "sign_failed", wrong: wrongPinMessage });
+        }
+        return { caller, scope, sigAsset, stampAsset, pinRow, withStamp: stamping };
+    } catch (error) {
+        return rethrow("prepareSignOnSend")(error);
+    }
+};
+
+/**
+ * يوقّع الصفوف المكتوبة للتوّ — داخل معاملة الإرسال: إن تعذّر التوقيع لم تُرسل.
+ * كل صفٍّ يجب أن يكون من جهة الموقِّع نفسها.
+ */
+export const applySignOnSend = async (context, signer, rows, transaction) => {
+    const { caller, scope, sigAsset, stampAsset, pinRow, withStamp } = signer;
+    for (const row of rows) {
+        if (messageParty(row, { clubId: scope.id_club, teamId: scope.id_team }) !== "sender") {
+            throw fail("التوقيع والختم لجهة إرسال الرسالة وحدها", "NOT_SENDER");
+        }
+    }
+    await pinRow.update(afterSuccess(), { transaction });
+    for (const row of rows) {
+        await MessageSignature.create({
+            id_message: row.id,
+            id_user: caller.user.id,
+            signer_name: caller.name,
+            signer_title: caller.title,
+            id_signature_asset: sigAsset.id,
+            id_stamp_asset: withStamp ? stampAsset.id : null,
+            with_stamp: withStamp,
+            content_hash: contentHash(row),
+            id_club: scope.id_club,
+            id_team: scope.id_team,
+        }, { transaction });
+        await audit(context, caller, {
+            action: "sign", idMessage: row.id, withStamp,
+            detail: `${withStamp ? "توقيع وختم" : "توقيع"} عند الإرسال`,
+        }, { transaction });
+    }
+};
+
 // رموز أخطاء الخزنة (signatureVault.mjs): رسائلها عربية مكتوبة للمستخدم.
 const VAULT_CODES = ["INVALID_UPLOAD", "INVALID_SIGNATURE_IMAGE", "ASSET_TOO_LARGE"];
 

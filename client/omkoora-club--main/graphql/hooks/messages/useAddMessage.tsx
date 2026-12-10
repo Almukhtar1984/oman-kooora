@@ -17,6 +17,8 @@ interface VariableProps {
         is_draft?:             boolean;
         id_parent_message?:    string | null;
     };
+    // «الختم والتوقيع» عند الإرسال (العميل، 2026-12-10).
+    sign?: { pin: string; withStamp: boolean } | null;
 }
 
 export const useAddMessage = (): MutationTuple<any, VariableProps> => {

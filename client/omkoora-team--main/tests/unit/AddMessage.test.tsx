@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
     getMessage: vi.fn(),
     draftMessage: vi.fn(),
     getAllTeam: vi.fn(),
+    getSignatureSettings: vi.fn(),
+    signatureSettings: undefined as any,
     teamsResult: { data: undefined as any, loading: false },
     notyfSuccess: vi.fn(),
     notyfError: vi.fn(),
@@ -30,6 +32,7 @@ const CLUB_OPTION = "النادي — نادي السيب";
 vi.mock("../../graphql", () => ({
     AllMessagesSender: { kind: "Document", definitions: [] },
     useAddMessage: () => [h.createMessage],
+    useSignatureSettings: () => [h.getSignatureSettings, { data: h.signatureSettings, loading: false }],
     useUpdateMessage: () => [h.updateMessage],
     useSendMessage: () => [h.sendMessage],
     useMessage: () => [h.getMessage, { data: undefined }],
@@ -233,6 +236,60 @@ describe("AddMessage (team) — validation & submit", () => {
             id_team_sender: "team-own",
             id_club_sender: "",
         });
+    });
+
+    // «الختم والتوقيع» بين «حفظ كمسودة» و«المعاينة» (العميل، 2026-12-10).
+    const SIGNER = {
+        me: { canSign: true, canStamp: true, personalSignature: null },
+        signature: { id: "sig-1" }, stamp: { id: "stamp-1" },
+        pin: { hasPin: true, locked: false },
+    };
+    const pinInputs = (dialog: HTMLElement) => Array.from(dialog.querySelectorAll("input")).filter((input) => input.type === "password");
+
+    it("sits between «حفظ كمسودة» and «معاينة», and sends the message signed and stamped", async () => {
+        h.signatureSettings = { signatureSettings: SIGNER };
+        h.createMessage.mockImplementation((opts: any) => opts.onCompleted());
+        await renderModal();
+
+        const footer = ["حفظ كمسودة", "الختم والتوقيع", "معاينة", "تأكيد الإرسال"]
+            .map((name) => screen.getByRole("button", { name: new RegExp(name) }));
+        footer.reduce((previous, button) => {
+            expect(previous.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+            return button;
+        });
+
+        fireEvent.click(screen.getByRole("button", { name: /الختم والتوقيع/ }));
+        const dialog = (await screen.findByText("تُرسل الرسالة موقّعة", { exact: false })).closest("[role='dialog']") as HTMLElement;
+        fireEvent.change(pinInputs(dialog)[0], { target: { value: "382917" } });
+        // النافذة الثانية فوق نافذة الإضافة: الأولى تُخفي ما حولها عن قارئ الشاشة.
+        fireEvent.click(within(dialog).getByRole("button", { name: /اعتماد الختم والتوقيع/, hidden: true }));
+        expect(await screen.findByRole("button", { name: /موقّعة ومختومة/ })).toBeInTheDocument();
+
+        userEvent.type(subjectInput(), "خطاب موقّع");
+        await openAndPick(priorityInput(), "عادي");
+        fireEvent.click(submitButton());
+
+        await waitFor(() => expect(h.createMessage).toHaveBeenCalledTimes(1));
+        expect(h.createMessage.mock.calls[0][0].variables.sign).toEqual({ pin: "382917", withStamp: true });
+        h.signatureSettings = undefined;
+    });
+
+    it("says why the account cannot sign instead of asking for the PIN", async () => {
+        h.signatureSettings = { signatureSettings: { ...SIGNER, me: { canSign: false } } };
+        await renderModal();
+        fireEvent.click(screen.getByRole("button", { name: /الختم والتوقيع/ }));
+        expect(await screen.findByText(/حسابك غير مخوّل بالتوقيع/)).toBeInTheDocument();
+        h.signatureSettings = undefined;
+    });
+
+    it("sends without a signature unless one was chosen", async () => {
+        h.createMessage.mockImplementation((opts: any) => opts.onCompleted());
+        await renderModal();
+        userEvent.type(subjectInput(), "بلا توقيع");
+        await openAndPick(priorityInput(), "عادي");
+        fireEvent.click(submitButton());
+        await waitFor(() => expect(h.createMessage).toHaveBeenCalledTimes(1));
+        expect(h.createMessage.mock.calls[0][0].variables.sign).toBeUndefined();
     });
 
     it("rejects a whitespace-only subject", async () => {

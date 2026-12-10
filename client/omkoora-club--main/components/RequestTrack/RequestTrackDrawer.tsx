@@ -5,10 +5,12 @@ import {
 import { AlertCircle, Check, Clock, X } from "tabler-icons-react";
 import React, { useEffect, useState } from "react";
 
-import { useAdvanceRequestFlow, useDeleteMemberAttachment, useRequestFlow, useRequestFlowStages } from "../../graphql";
+import {
+    useAdvanceRequestFlow, useDeleteMemberAttachment, useRemoveMemberDocument, useRequestFlow, useRequestFlowStages,
+} from "../../graphql";
 import { canEditRequest, remainingRoad, SIDE_PANEL_KINDS, turnText } from "../../lib/helpers/requestFlow";
 import { SidePanel } from "./SidePanel";
-import { RequestFile, RequestFileDocument } from "./RequestFile";
+import { RequestFile, RequestFileDocument, removableKey } from "./RequestFile";
 import { RequestEdit } from "./RequestEdit";
 
 // تتبّع الطلب — الخط الذي يُقرأ، لا الشارة التي تمحو ما قبلها.
@@ -60,6 +62,7 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
     const { data: stagesData } = useRequestFlowStages();
     const [advance, { loading: advancing }] = useAdvanceRequestFlow();
     const [deleteAttachment] = useDeleteMemberAttachment();
+    const [removeDocument_] = useRemoveMemberDocument();
     const [removingId, setRemovingId] = useState<string | null>(null);
 
     const flow = data?.requestFlow;
@@ -91,25 +94,37 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
         onActed?.(message);
     };
 
-    // المرفق المكرّر أو الخاطئ يحذفه الفريق من الملف نفسه ما دام يعدّل طلب العضو.
+    // المرفق المكرّر أو الخاطئ يحذفه الفريق من الملف نفسه ما دام يعدّل طلب العضو —
+    // وصورة البطاقة المدنية القديمة كذلك (العميل، 2026-12-10).
     const removeDocument = (doc: RequestFileDocument) => {
-        if (!doc.id || removingId) return;
+        const key = removableKey(doc);
+        if (!key || removingId) return;
         if (!window.confirm(`حذف «${doc.label}» من مرفقات الطلب؟`)) return;
-        setRemovingId(doc.id);
-        deleteAttachment({
-            variables: { id: doc.id },
-            onCompleted: ({ deleteMemberAttachment: result }: any) => {
-                setRemovingId(null);
-                if (!result?.status) {
-                    onError?.("تعذّر حذف المرفق");
-                    return;
-                }
-                acted("حُذف المرفق");
-            },
-            onError: (error: any) => {
-                setRemovingId(null);
-                onError?.(error?.graphQLErrors?.[0]?.message || "تعذّر حذف المرفق");
-            },
+        setRemovingId(key);
+        const finish = (ok: boolean) => {
+            setRemovingId(null);
+            if (!ok) {
+                onError?.("تعذّر حذف المرفق");
+                return;
+            }
+            acted("حُذف المرفق");
+        };
+        const failed = (error: any) => {
+            setRemovingId(null);
+            onError?.(error?.graphQLErrors?.[0]?.message || "تعذّر حذف المرفق");
+        };
+        if (doc.id) {
+            deleteAttachment({
+                variables: { id: doc.id },
+                onCompleted: ({ deleteMemberAttachment: result }: any) => finish(Boolean(result?.status)),
+                onError: failed,
+            });
+            return;
+        }
+        removeDocument_({
+            variables: { idAssembly: flow.entity_id, field: doc.field as string },
+            onCompleted: ({ removeMemberDocument: result }: any) => finish(Boolean(result?.status)),
+            onError: failed,
         });
     };
     const canRemove = canEditRequest(flow) && flow?.entity_type === "assembly";

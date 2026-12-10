@@ -28,6 +28,9 @@ export const typeDefs = gql`
 
         # حذف مرفقٍ من «المرفقات الأخرى» لعضو — المكرّر أو الخاطئ — ما لم يُعتمد طلبه نهائياً.
         deleteMemberAttachment(id: ID!): statusDelete @auth(requires: user)
+        # صورة البطاقة المدنية القديمة (nationalID | nationalIDBack) تُحذف من سجلّ العضو —
+        # لم تعد تُطلب (العميل، 2026-12-06)، وبقيت في طلباتٍ قديمة بلا زرّ حذف (2026-12-10).
+        removeMemberDocument(idAssembly: ID!, field: String!): statusDelete @auth(requires: user)
 
         deleteAssembly ( id: ID! ): statusDelete @auth(requires: user)
 

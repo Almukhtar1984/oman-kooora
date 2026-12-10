@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
     getMessage: vi.fn(),
     draftMessage: vi.fn(),
     getAllTeam: vi.fn(),
+    getSignatureSettings: vi.fn(),
+    signatureSettings: undefined as any,
     teamsResult: { data: undefined as any, loading: false },
     notyfSuccess: vi.fn(),
     notyfError: vi.fn(),
@@ -29,6 +31,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../../graphql", () => ({
     AllMessagesSender: { kind: "Document", definitions: [] },
     useAddMessage: () => [h.createMessage],
+    useSignatureSettings: () => [h.getSignatureSettings, { data: h.signatureSettings, loading: false }],
     useUpdateMessage: () => [h.updateMessage],
     useSendMessage: () => [h.sendMessage],
     useMessage: () => [h.getMessage, { data: undefined }],

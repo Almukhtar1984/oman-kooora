@@ -19,6 +19,8 @@ export const OfficialLetterQuery = gql`
             senderParty
             recipientName
             recipientLine
+            recipientTo
+            recipientCourtesy
             senderName
             senderTitle
             signed
@@ -50,6 +52,8 @@ export const SignMessageMutation = gql`
             senderParty
             recipientName
             recipientLine
+            recipientTo
+            recipientCourtesy
             senderName
             senderTitle
             signed

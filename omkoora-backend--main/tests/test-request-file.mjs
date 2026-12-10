@@ -84,6 +84,13 @@ const withIds = memberFile({
 }, { extras: [{ id: "att-1", content: "a.pdf", label: "شهادة الميلاد" }, "legacy.pdf"], today });
 check("المرفق الآخر يحمل معرّف حذفه",
     withIds.documents.map((doc) => doc.id), [null, null, "att-1", null]);
+// «الواجهة الأمامية والخلفية… ما فيهن ايقونة» (العميل، 2026-12-10): البطاقة القديمة تحمل حقلها.
+const oldCard = memberFile({
+    first_name: "س", second_name: "ع", tribe: "ق", card_number: "1", date_birth: "2000-01-01", phone: "9",
+    nationalID: "f.jpg", nationalIDBack: "b.jpg", personal_picture: "p.png", membership_form: "form.pdf",
+}, { today });
+check("وجها البطاقة المدنية يحملان حقلَي حذفهما، والباقي لا",
+    oldCard.documents.map((doc) => doc.field), ["nationalID", "nationalIDBack", null, null]);
 check("وبطاقةٌ مدنية أُرفقت في طلبٍ قديم تُعرض", memberFile({
     first_name: "س", second_name: "ع", tribe: "ق", card_number: "1", date_birth: "2000-01-01", phone: "9",
     nationalID: "f.jpg", personal_picture: "p.png", membership_form: "form.pdf",

@@ -1,8 +1,8 @@
 import {gql} from "@apollo/client";
 
 export const AddMessage = gql`
-    mutation CreateMessage($content: contentMessage!) {
-        createMessage(content: $content) {
+    mutation CreateMessage($content: contentMessage!, $sign: SignOnSend) {
+        createMessage(content: $content, sign: $sign) {
             id
             subject
             content

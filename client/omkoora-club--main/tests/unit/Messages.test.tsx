@@ -188,7 +188,7 @@ describe("pages/messages (club)", () => {
 
     it("finds a message by its transaction number, its sender, or its date", () => {
         page();
-        const search = screen.getByLabelText("بحث في الرسائل");
+        const search = screen.getByLabelText("بحث في المراسلات");
 
         userEvent.type(search, "MSG-2026-000088");
         expect(subjects()).toHaveLength(1);

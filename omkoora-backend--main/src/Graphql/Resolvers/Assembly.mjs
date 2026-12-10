@@ -85,6 +85,9 @@ const saveExtras = async (uploads, idAssembly, labels = []) => {
     return names;
 };
 
+/** ما يُحذف من سجلّ العضو نفسه: صورتا البطاقة المدنية، ولم تعودا تُطلبان (2026-12-06). */
+const REMOVABLE_MEMBER_FIELDS = ["nationalID", "nationalIDBack"];
+
 /** المرفقات التي يطلبها نادي المستدعي — أو نادٍ يسمّيه السوبر أدمن. */
 const requirementsClubId = async (context, idClub) =>
     String(context?.user?.role) === "1" ? idClub || null : callerClubId(context);
@@ -573,6 +576,34 @@ export const resolvers = {
                 return { status: count === 1 };
             } catch (error) {
                 logger.error(`Assembly.deleteMemberAttachment: ${error?.message || error}`)
+                throw new ApolloError(error)
+            }
+        },
+
+        // صورتا البطاقة المدنية القديمتان تُحذفان من سجلّ العضو — بالشروط نفسها.
+        // الملف يبقى في مكانه، واسمه في السجل لمن يحتاج الرجوع.
+        removeMemberDocument: async (obj, {idAssembly, field}, context, info) =>  {
+            try {
+                if (!REMOVABLE_MEMBER_FIELDS.includes(field)) {
+                    return new ApolloError("هذا المستند لا يُحذف من هنا", "FIELD_NOT_REMOVABLE");
+                }
+                const refused = await refuseMember(await callerOf(context), idAssembly);
+                if (refused) return refused;
+
+                const flow = await flowFor("assembly", idAssembly, { withEvents: false });
+                if (flow && isDone(flow.stage)) {
+                    return new ApolloError("اعتُمد طلب هذا العضو نهائياً — مستنداته لا تُحذف", "REQUEST_DONE");
+                }
+
+                const row = await Assembly.findByPk(idAssembly, { attributes: ["id", field] });
+                if (!row?.[field]) return { status: false };
+                const [count] = await Assembly.update({ [field]: null }, { where: { id: idAssembly } });
+                if (count === 1) {
+                    logger.info(`Assembly.removeMemberDocument: ${field}=${row[field]} of ${idAssembly} by ${context?.user?.id || "?"}`);
+                }
+                return { status: count === 1 };
+            } catch (error) {
+                logger.error(`Assembly.removeMemberDocument: ${error?.message || error}`)
                 throw new ApolloError(error)
             }
         },

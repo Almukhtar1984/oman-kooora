@@ -128,11 +128,11 @@ describe("pages/messages (team)", () => {
 
     it("searches by date and filters by status", async () => {
         page();
-        userEvent.type(screen.getByLabelText("بحث في الرسائل"), "2026-12-07");
+        userEvent.type(screen.getByLabelText("بحث في المراسلات"), "2026-12-07");
         expect(rows()).toHaveLength(1);
         expect(rows()[0]).toContain("رد: طلب ملعب");
 
-        userEvent.clear(screen.getByLabelText("بحث في الرسائل"));
+        userEvent.clear(screen.getByLabelText("بحث في المراسلات"));
         const filter = screen.getByLabelText("حالة المعاملة") as HTMLInputElement;
         userEvent.click(filter);
         fireEvent.mouseDown(await screen.findByRole("option", { name: "قيد الانتظار", hidden: true }));

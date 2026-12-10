@@ -29,17 +29,25 @@ export const muscatDay = (value) => {
 /** تاريخ الخطاب: تاريخ الصف — إرسال المسودة يكتب صفّاً جديداً، فهو تاريخ الإرسال. */
 export const letterDateOf = (message) => muscatDay(message?.createdAt);
 
-/** المستلم كما يُكتب في رأس الخطاب. */
+/**
+ * المستلم كما يُكتب في رأس الخطاب.
+ *
+ * العميل (2026-12-10): «نحن هنا في عُمان نسمّيه الفاضل… والمحترم، خلِّ بس مسافة
+ * شوية». فالمفرد «الفاضل/» والجمع «الأفاضل/»، و«المحترم» منفصلةٌ بمسافةٍ
+ * تُرسم في الصفحة (to + courtesy)، و line نصّها كاملاً لمن يحتاجه سطراً.
+ */
+const addressed = (name, to, courtesy) => ({ name, to, courtesy, line: `${to} ${courtesy}` });
+
 export const recipientOf = ({ clubSender, teamSender, teamReceiver, clubReceiver, senderTeamClub } = {}) => {
-    if (teamReceiver?.name) return { name: teamReceiver.name, line: `السادة/ ${teamReceiver.name} المحترمين` };
-    if (clubReceiver?.name) return { name: clubReceiver.name, line: `السيد/ رئيس ${clubReceiver.name} المحترم` };
+    if (teamReceiver?.name) return addressed(teamReceiver.name, `الأفاضل/ ${teamReceiver.name}`, "المحترمين");
+    if (clubReceiver?.name) return addressed(clubReceiver.name, `الفاضل/ رئيس ${clubReceiver.name}`, "المحترم");
     if (clubSender?.name && !teamSender) {
-        return { name: `جميع فرق ${clubSender.name}`, line: `السادة/ جميع فرق ${clubSender.name} المحترمين` };
+        return addressed(`جميع فرق ${clubSender.name}`, `الأفاضل/ جميع فرق ${clubSender.name}`, "المحترمين");
     }
     if (teamSender && senderTeamClub?.name) {
-        return { name: senderTeamClub.name, line: `السيد/ رئيس ${senderTeamClub.name} المحترم` };
+        return addressed(senderTeamClub.name, `الفاضل/ رئيس ${senderTeamClub.name}`, "المحترم");
     }
-    return { name: null, line: null };
+    return { name: null, line: null, to: null, courtesy: null };
 };
 
 /**
@@ -81,6 +89,8 @@ export const buildOfficialLetter = ({
         senderParty: teamSender?.name || clubSender?.name || null,
         recipientName: recipient.name,
         recipientLine: recipient.line,
+        recipientTo: recipient.to,
+        recipientCourtesy: recipient.courtesy,
         // أسفل اليسار: من وقّع، وإلا الحساب المرسل.
         senderName: (signed ? signature.signer_name : null) || senderName || null,
         senderTitle: (signed ? signature.signer_title : null) || null,

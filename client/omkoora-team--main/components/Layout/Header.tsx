@@ -129,7 +129,7 @@ const Header = (props: Props) => {
                 { path: '/requests', label: 'طلبات اللاعبين' },
             ],
         },
-        { path: '/messages', label: 'الرسائل', icon: <Inbox size={18} /> },
+        { path: '/messages', label: 'المراسلات', icon: <Inbox size={18} /> },
         { path: '/expenses', label: 'المصروفات', icon: <Moneybag size={18} />},
         { path: '/meetings', label: 'الاجتماعات', icon: <CalendarEvent size={18} /> },
         { path: '/blog', label: 'الأخبار', icon: <Article size={18} /> },

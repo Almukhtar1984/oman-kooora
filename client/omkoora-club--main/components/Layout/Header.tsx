@@ -165,7 +165,7 @@ const Header = (props: Props) => {
                 { path: '/member_requirements', label: 'مرفقات تسجيل العضو' },
             ],
         },
-        { path: '/messages', label: 'الرسائل', icon: <Inbox size={18} /> },
+        { path: '/messages', label: 'المراسلات', icon: <Inbox size={18} /> },
         { path: '/meetings', label: 'الاجتماعات', icon: <CalendarEvent size={18} /> },
         { path: '/blog', label: 'الأخبار', icon: <Article size={18} /> },
         { path: '/forms', label: 'الاستمارات', icon: <FileText size={18} /> },

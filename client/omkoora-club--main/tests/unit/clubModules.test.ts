@@ -43,7 +43,7 @@ describe("أقسام النادي", () => {
                 path: "/requests", label: "الطلبات",
                 children: [{ path: "/requests", label: "بانتظار قرارك" }, { path: "/tracking", label: "مسار الطلبات" }],
             },
-            { path: "/messages", label: "الرسائل" },
+            { path: "/messages", label: "المراسلات" },
             { path: "https://league.example", label: "المسابقات", external: true, module: "competitions" as const },
             { path: "/blog", label: "الأخبار" },
             { path: "/powers", label: "الصلاحيات" },
