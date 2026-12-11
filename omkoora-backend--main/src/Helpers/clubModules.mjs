@@ -129,7 +129,15 @@ export const MODULE_MUTATIONS = {
         // التوقيع والختم الرسمي (العميل، 2026-12-08): قسم المراسلات المُطفأ لا يوقّع.
         "uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin", "signMessage",
     ],
-    meetings: ["createMeeting", "updateMeeting", "deleteMeeting"],
+    meetings: [
+        "createMeeting", "updateMeeting", "deleteMeeting",
+        // نظام الاجتماعات (وثيقة العميل 2026-12-10): الاجتماع، والدعوات والحضور، وجدول
+        // الأعمال ومرفقاته، وأنواع الاجتماعات.
+        "scheduleMeeting", "editMeeting", "setMeetingStatus", "sendMeetingInvitations",
+        "respondMeetingInvitation", "recordMeetingAttendance",
+        "saveMeetingAgendaItem", "deleteMeetingAgendaItem", "reorderMeetingAgenda",
+        "addMeetingFiles", "deleteMeetingFile", "saveMeetingType", "deleteMeetingType",
+    ],
     news: ["createBlog", "updateBlog", "deleteBlog", "draftNews", "generateMatchNews", "draftMatchNews"],
     forms: ["createForm", "updateForm", "deleteForm"],
     finance: ["createExpense", "updateExpense", "deleteExpense"],

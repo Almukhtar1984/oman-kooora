@@ -69,6 +69,11 @@ import signatureGrantModel from './SignatureGrant.mjs';
 import signaturePinModel from './SignaturePin.mjs';
 import messageSignatureModel from './MessageSignature.mjs';
 import signatureAuditLogModel from './SignatureAuditLog.mjs';
+import meetingTypeModel from './MeetingType.mjs';
+import meetingParticipantModel from './MeetingParticipant.mjs';
+import meetingAgendaItemModel from './MeetingAgendaItem.mjs';
+import meetingFileModel from './MeetingFile.mjs';
+import meetingAuditLogModel from './MeetingAuditLog.mjs';
 
 
 
@@ -143,6 +148,11 @@ const SignatureGrant = signatureGrantModel(DB, Sequelize);
 const SignaturePin = signaturePinModel(DB, Sequelize);
 const MessageSignature = messageSignatureModel(DB, Sequelize);
 const SignatureAuditLog = signatureAuditLogModel(DB, Sequelize);
+const MeetingType = meetingTypeModel(DB, Sequelize);
+const MeetingParticipant = meetingParticipantModel(DB, Sequelize);
+const MeetingAgendaItem = meetingAgendaItemModel(DB, Sequelize);
+const MeetingFile = meetingFileModel(DB, Sequelize);
+const MeetingAuditLog = meetingAuditLogModel(DB, Sequelize);
 
 
 
@@ -524,6 +534,17 @@ MemberPayment.belongsTo(Players, { foreignKey: { name: 'id_player' }, onDelete: 
 Team.hasMany(MemberPayment, { foreignKey: { name: 'id_team' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
 MemberPayment.belongsTo(Team, { foreignKey: { name: 'id_team' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' });
 
+// نظام الاجتماعات (2026-12-11): المشاركون والبنود والمرفقات المحمية تخصّ اجتماعاً.
+// بلا قيود مفاتيح في القاعدة (constraints: false) كجداول المراسلات: الترحيل وحده
+// يُنشئ الجداول، ولا يُحذف اجتماعٌ حذفاً نهائياً (paranoid).
+Meeting.hasMany(MeetingParticipant, { as: 'participants', foreignKey: 'id_meeting', constraints: false })
+MeetingParticipant.belongsTo(Meeting, { foreignKey: 'id_meeting', constraints: false })
+Meeting.hasMany(MeetingAgendaItem, { as: 'agendaItems', foreignKey: 'id_meeting', constraints: false })
+MeetingAgendaItem.belongsTo(Meeting, { foreignKey: 'id_meeting', constraints: false })
+Meeting.hasMany(MeetingFile, { as: 'files', foreignKey: 'id_meeting', constraints: false })
+MeetingFile.belongsTo(Meeting, { foreignKey: 'id_meeting', constraints: false })
+Meeting.belongsTo(MeetingType, { as: 'meetingType', foreignKey: 'id_meeting_type', constraints: false })
+
 // Club 1 * Committee, Committee 1 * CommitteeMember
 Club.hasMany(Committee, { foreignKey: { name: 'id_club' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
 Committee.belongsTo(Club, { foreignKey: { name: 'id_club' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' });
@@ -605,5 +626,6 @@ export {
     Store, Product, Order, OrderItem,
     PlayerRelease, ClubFee, RequestPayment, RequestFlow, RequestFlowEvent,
     MessageReceipt, MessageCounter,
-    SignatureAsset, SignatureGrant, SignaturePin, MessageSignature, SignatureAuditLog
+    SignatureAsset, SignatureGrant, SignaturePin, MessageSignature, SignatureAuditLog,
+    MeetingType, MeetingParticipant, MeetingAgendaItem, MeetingFile, MeetingAuditLog
 }

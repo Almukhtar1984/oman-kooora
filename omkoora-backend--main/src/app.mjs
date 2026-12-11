@@ -26,6 +26,8 @@ import {initializeSocketServer} from "./Socket/index.mjs"
 import './Schedule/index.mjs'; // Add this line to include the cron job
 import LoggingPlugin from './ApolloPlugin/LoggingPlugin.mjs'
 import { buildLoaders } from './Helpers/loaders.mjs'
+import { FILE_ROUTE as MEETING_FILE_ROUTE, meetingFileHandler } from './Helpers/meetingFiles.mjs'
+import { MeetingFile } from './Models/index.mjs'
 import {
     corsOptionsDelegate,
     isAllowedOrigin,
@@ -151,6 +153,11 @@ let socket = null;
                 res.status(404).end();
             },
         );
+        // مرفقات الاجتماعات المحمية: الرابط الموقّع قصير العمر هو الإذن (meetingFileLink يصدره
+        // لمن يملك الاطلاع على الاجتماع). الملفات في private_uploads/meetings، لا في /images.
+        app.get(`${MEETING_FILE_ROUTE}/:id/:expires/:sig`, meetingFileHandler({
+            findFile: (id) => MeetingFile.findByPk(id, { attributes: ["id", "file_name", "label"], raw: true }),
+        }));
         app.get('/health', (req, res) => {
             res.status(200).json({ status: 'ok' });
         });
