@@ -26,16 +26,17 @@ const KpiCard = ({ kpi, active, onClick }: { kpi: Kpi; active: boolean; onClick:
         <Paper
             withBorder
             radius="md"
-            p="md"
+            p="sm"
             sx={(theme) => ({
+                height: "100%",
                 borderColor: active ? theme.colors[kpi.color][4] : undefined,
                 background: active ? theme.colors[kpi.color][0] : "white",
                 transition: "all 120ms ease",
                 "&:hover": { boxShadow: theme.shadows.sm },
             })}
         >
-            <Text size={28} weight={800} color={`${kpi.color}.7`} sx={{ lineHeight: 1.1 }}>{kpi.value}</Text>
-            <Text size="sm" color="dimmed">{kpi.label}</Text>
+            <Text size={26} weight={800} color={`${kpi.color}.7`} sx={{ lineHeight: 1.1 }}>{kpi.value}</Text>
+            <Text size="sm" color="dimmed" sx={{ lineHeight: 1.3 }}>{kpi.label}</Text>
         </Paper>
     </UnstyledButton>
 );
@@ -118,7 +119,7 @@ export const MeetingsHome = () => {
                     </Group>
                 </Group>
 
-                <SimpleGrid cols={kpis.length > 1 ? 5 : 1} mb="lg" breakpoints={[{ maxWidth: "md", cols: Math.min(3, kpis.length) }, { maxWidth: "xs", cols: Math.min(2, kpis.length) }]}>
+                <SimpleGrid cols={kpis.length > 1 ? 5 : 1} mb="lg" spacing="sm" breakpoints={[{ maxWidth: "md", cols: Math.min(3, kpis.length), spacing: "xs" }]}>
                     {kpis.map((kpi) => <KpiCard key={kpi.key} kpi={kpi} active={tab === kpi.tab} onClick={() => setTab(kpi.tab)} />)}
                 </SimpleGrid>
 
@@ -141,7 +142,7 @@ export const MeetingsHome = () => {
 
                 <Paper shadow="sm" radius="md" p="md" withBorder>
                     <Tabs value={tab} onTabChange={setTab}>
-                        <Tabs.List mb="md" sx={{ flexWrap: "nowrap", overflowX: "auto" }}>
+                        <Tabs.List mb="md" sx={{ flexWrap: "nowrap", overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" }}>
                             {TABS.filter((t) => canView || t.value === "invitations").map((t) => (
                                 <Tabs.Tab
                                     key={t.value}

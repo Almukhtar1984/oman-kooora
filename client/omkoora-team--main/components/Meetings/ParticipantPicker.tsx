@@ -46,7 +46,7 @@ export const ParticipantPicker = ({ people, value, onChange, chairError = null, 
                     searchable
                     clearable
                     nothingFound="لا نتائج"
-                    placeholder={loading ? "جارٍ التحميل…" : "اختر من سجلات النادي"}
+                    placeholder={loading ? "جارٍ التحميل…" : "اختر من السجلات"}
                     data={peopleOptions(known, secretary ? [secretary.key] : [])}
                     filter={(search, item) => filterPerson(search, item)}
                     value={chair?.key || null}
@@ -72,7 +72,7 @@ export const ParticipantPicker = ({ people, value, onChange, chairError = null, 
 
             <MultiSelect
                 label="الأعضاء المدعوّون"
-                description="ابحث بالاسم — القائمة من إدارة النادي والفرق والجهاز الفني واللجان والجمعية العمومية"
+                description="ابحث بالاسم — من سجلات الإدارة والجهاز الفني واللجان والجمعية العمومية"
                 searchable
                 clearable
                 nothingFound="لا نتائج"
@@ -86,7 +86,7 @@ export const ParticipantPicker = ({ people, value, onChange, chairError = null, 
             />
 
             <Paper withBorder radius="md" p="sm" sx={{ background: "#F9FAFB" }}>
-                <Text size="sm" weight={600} mb={6}>ضيف من خارج النادي</Text>
+                <Text size="sm" weight={600} mb={6}>ضيف من الخارج</Text>
                 <Group spacing="xs" align="flex-end" noWrap sx={{ flexWrap: "wrap" }}>
                     <TextInput
                         sx={{ flex: 2, minWidth: 160 }}

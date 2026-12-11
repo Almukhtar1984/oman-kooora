@@ -210,6 +210,8 @@ check("بدء الاجتماع بتوقيت مسقط", M.meetingStartsAt(clubMee
 check("من لا حساب له ولا شخص لا يُبلَّغ", M.notifiable(parts[3]), false);
 check("والمعتذر لا يُذكَّر", M.notifiable({ id_user: "u", response: "declined" }, { onlyAccepted: true }), false);
 
+check("الصفة الإنجليزية تُحفظ بالعربية", [M.roleTitle("member"), M.roleTitle(" Manager "), M.roleTitle("firstDegree"), M.roleTitle("أمين السر")], ["عضو", "مدير الفريق", "الفريق الأول", "أمين السر"]);
+
 // ── قسم الاجتماعات المُطفأ يرفض كل العمليات ──
 
 for (const name of ["scheduleMeeting", "editMeeting", "setMeetingStatus", "sendMeetingInvitations", "respondMeetingInvitation",

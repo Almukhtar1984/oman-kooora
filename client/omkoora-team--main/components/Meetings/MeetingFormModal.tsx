@@ -172,7 +172,7 @@ export const MeetingFormModal = ({ opened, onClose, meeting = null, onSaved }: P
                                     label="مكان الاجتماع"
                                     withAsterisk
                                     icon={<MapPin size={16} />}
-                                    placeholder="مثلاً: قاعة الاجتماعات بمقر النادي"
+                                    placeholder="مثلاً: قاعة الاجتماعات بالمقر"
                                     value={form.location}
                                     maxLength={255}
                                     onChange={(event) => update({ location: event.currentTarget.value })}

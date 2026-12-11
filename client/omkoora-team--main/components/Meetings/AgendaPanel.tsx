@@ -106,10 +106,10 @@ export const AgendaPanel = ({ meeting, canEdit }: Props) => {
                         onCancel={() => setEditingId(null)} onSave={(draft) => persist(item.id, draft)} />
                 ) : (
                     <Paper key={item.id} withBorder radius="md" p="md">
-                        <Group align="flex-start" noWrap spacing="sm">
-                            <ThemeIcon radius="xl" size="lg" color="indigo" variant="light"><Text weight={700}>{index + 1}</Text></ThemeIcon>
+                        <Box sx={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+                            <ThemeIcon radius="xl" size="lg" color="indigo" variant="light" sx={{ flexShrink: 0 }}><Text weight={700}>{index + 1}</Text></ThemeIcon>
                             <Box sx={{ flex: 1, minWidth: 0 }}>
-                                <Group position="apart" noWrap align="flex-start">
+                                <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
                                     <Text weight={700} color="#1E3A8A">{item.title}</Text>
                                     {canEdit ? (
                                         <Group spacing={2} noWrap>
@@ -119,7 +119,7 @@ export const AgendaPanel = ({ meeting, canEdit }: Props) => {
                                             <Tooltip label="حذف"><ActionIcon size="sm" color="red" aria-label={`حذف البند ${index + 1}`} onClick={() => drop(item)}><Trash size={16} /></ActionIcon></Tooltip>
                                         </Group>
                                     ) : null}
-                                </Group>
+                                </Box>
                                 {item.description ? <Text size="sm" mt={4} sx={{ whiteSpace: "pre-wrap" }}>{item.description}</Text> : null}
                                 {item.discussion ? (
                                     <Box mt="xs" p="xs" sx={{ background: "#F9FAFB", borderRadius: 8, borderInlineStart: "3px solid #93C5FD" }}>
@@ -133,7 +133,7 @@ export const AgendaPanel = ({ meeting, canEdit }: Props) => {
                                     </Box>
                                 ) : null}
                             </Box>
-                        </Group>
+                        </Box>
                     </Paper>
                 )
             ))}

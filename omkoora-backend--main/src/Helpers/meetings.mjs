@@ -558,7 +558,8 @@ export const filterMeetings = (rows, { tab = "all", search = "", idType = null, 
         if (to && (!date || date > to)) return false;
         return meetingMatches(meeting, search, { typeName, participants });
     });
-    const key = ({ meeting }) => `${effectiveDate(meeting) || ""} ${normalizeTime(meeting.start_time) || ""}`;
+    // الموعد ثم الرقم: اجتماعان في الساعة نفسها يظهران بترتيبٍ ثابت.
+    const key = ({ meeting }) => `${effectiveDate(meeting) || ""} ${normalizeTime(meeting.start_time) || ""} ${meeting.reference || ""}`;
     // القادمة الأقرب أولاً، وغيرها الأحدث أولاً.
     out.sort((a, b) => (tab === "upcoming" ? key(a).localeCompare(key(b)) : key(b).localeCompare(key(a))));
     return out;
@@ -593,6 +594,18 @@ export const meetingTypeProblem = (name, existingNames = []) => {
 };
 
 // ───────────────────────── الأشخاص ─────────────────────────
+
+// صفاتٌ كتبها التصنيف القديم أو حساب مدير الفريق بالإنجليزية — تُحفظ وتُعرض بالعربية،
+// كما في lib/helpers/classificationDetails.ts في اللوحتين.
+// ودرجات اللاعبين تبقى في سجلّ من حُوِّل من لاعبٍ إلى الجهاز الفني (classificationDetails.ts).
+const ROLE_TITLES = {
+    member: "عضو", technical: "جهاز فني", manager: "مدير الفريق",
+    firstdegree: "الفريق الأول", seconddegree: "تحت 23 سنة", young: "تحت 18 سنة", rookies: "تحت 16 سنة",
+};
+export const roleTitle = (value) => {
+    const raw = text(value);
+    return ROLE_TITLES[raw.toLowerCase()] || raw;
+};
 
 export const personName = (person) =>
     [person?.first_name, person?.second_name, person?.third_name, person?.tribe]

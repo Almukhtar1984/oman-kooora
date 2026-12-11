@@ -285,7 +285,7 @@ const candidates = async (scope, wanted = null) => {
                 });
                 for (const row of rows) out.push({
                     source: "member", source_id: String(row.id), id_person: row.id_person ? String(row.id_person) : null,
-                    name: M.personName(row.person), title: [row.classification, teamName.get(String(row.id_team))].filter(Boolean).join(" — "),
+                    name: M.personName(row.person), title: [M.roleTitle(row.classification), teamName.get(String(row.id_team))].filter(Boolean).join(" — "),
                 });
             }
         }
@@ -311,7 +311,7 @@ const candidates = async (scope, wanted = null) => {
             });
             for (const row of rows) out.push({
                 source: "member", source_id: String(row.id), id_person: row.id_person ? String(row.id_person) : null,
-                name: M.personName(row.person), title: text(row.classification) || "إدارة الفريق",
+                name: M.personName(row.person), title: M.roleTitle(row.classification) || "إدارة الفريق",
             });
         }
         if (!skip("technical")) {
@@ -321,7 +321,7 @@ const candidates = async (scope, wanted = null) => {
             });
             for (const row of rows) out.push({
                 source: "technical", source_id: String(row.id), id_person: row.id_person ? String(row.id_person) : null,
-                name: M.personName(row.person), title: text(row.classification) || "الجهاز الفني",
+                name: M.personName(row.person), title: M.roleTitle(row.classification) || "الجهاز الفني",
             });
         }
     }
@@ -504,7 +504,7 @@ const isPendingInvitation = (meeting, caller, now = new Date()) => {
 };
 
 const sortUpcomingFirst = (meetings, now = new Date()) => {
-    const key = (meeting) => `${M.effectiveDate(meeting) || ""} ${M.normalizeTime(meeting.start_time) || ""}`;
+    const key = (meeting) => `${M.effectiveDate(meeting) || ""} ${M.normalizeTime(meeting.start_time) || ""} ${meeting.reference || ""}`;
     const upcoming = meetings.filter((m) => M.isUpcoming(m, now)).sort((a, b) => key(a).localeCompare(key(b)));
     const rest = meetings.filter((m) => !M.isUpcoming(m, now)).sort((a, b) => key(b).localeCompare(key(a)));
     return [...upcoming, ...rest];

@@ -92,8 +92,8 @@ export const MeetingView = ({ id }: { id: string }) => {
                 </Anchor>
 
                 <Paper withBorder shadow="sm" radius="md" p="lg" mb="md">
-                    <Group position="apart" align="flex-start" spacing="sm">
-                        <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                        <Box sx={{ minWidth: 0, flex: "1 1 320px" }}>
                             <Group spacing={8} mb={6}>
                                 <ReferenceBadge reference={meeting.reference} legacy={legacy} />
                                 {meeting.meetingType?.name ? <Badge color="gray" variant="light" radius="sm">{meeting.meetingType.name}</Badge> : null}
@@ -125,7 +125,7 @@ export const MeetingView = ({ id }: { id: string }) => {
                         ) : legacy && perms.canDelete ? (
                             <Button color="red" variant="light" leftIcon={<Trash size={16} />} onClick={() => setConfirmDelete(true)}>حذف</Button>
                         ) : null}
-                    </Group>
+                    </Box>
 
                     {meeting.status_reason && ["cancelled", "postponed"].includes(meeting.status) ? (
                         <Alert mt="md" color={meeting.status === "cancelled" ? "red" : "orange"} icon={<AlertCircle size={16} />}>
@@ -159,7 +159,8 @@ export const MeetingView = ({ id }: { id: string }) => {
                     ) : null}
                 </Paper>
 
-                {mine?.invited_at && !legacy ? (
+                {/* بعد انعقاد الاجتماع يُقرأ الحضور لا الرد: الدعوة التي لم يُردّ عليها لا تُعرض. */}
+                {mine?.invited_at && !legacy && (perms.canRespond || mine.response !== "pending") ? (
                     <Paper withBorder radius="md" p="md" mb="md" sx={{ borderColor: "#93C5FD", background: "#EFF6FF" }}>
                         <Group position="apart" spacing="sm">
                             <Group spacing="xs">

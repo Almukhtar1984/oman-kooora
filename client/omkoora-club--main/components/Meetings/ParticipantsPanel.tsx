@@ -97,8 +97,9 @@ export const ParticipantsPanel = ({ meeting, canEdit, canAttend }: Props) => {
                     const row = draft[p.id] || { attendance: null, check_in: "", check_out: "", note: "" };
                     return (
                         <Paper key={p.id} withBorder radius="md" p="sm" sx={p.isMe ? { borderColor: "#93C5FD", background: "#EFF6FF" } : undefined}>
-                            <Group position="apart" align="flex-start" spacing="xs">
-                                <Box sx={{ minWidth: 0, flex: 1 }}>
+                            {/* Group يُلغي تمدّد أبنائه (flex-grow: 0)، فيُعصر الاسم: صفٌّ مرنٌ صريح. */}
+                            <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
+                                <Box sx={{ minWidth: 180, flex: "1 1 220px" }}>
                                     <Group spacing={6}>
                                         <Badge size="sm" radius="sm" color={ROLE_COLORS[p.role] || "gray"} variant={p.role === "member" ? "outline" : "filled"}>{p.roleLabel}</Badge>
                                         <Text weight={600} size="sm">{p.name}</Text>
@@ -116,7 +117,10 @@ export const ParticipantsPanel = ({ meeting, canEdit, canAttend }: Props) => {
                                     {!recording && p.attendance_note ? <Text size="xs" color="dimmed" mt={2}>ملاحظة: {p.attendance_note}</Text> : null}
                                 </Box>
                                 <Group spacing={6} noWrap>
-                                    {p.invited_at ? <ResponseBadge response={p.response} label={p.responseLabel} /> : <Badge size="sm" color="gray" variant="outline">لم تُرسل الدعوة</Badge>}
+                                    {/* بعد تسجيل الحضور يكفي الحضور: «بانتظار الرد» بجانب «حاضر» لا معنى له. */}
+                                    {!p.invited_at
+                                        ? <Badge size="sm" color="gray" variant="outline">لم تُرسل الدعوة</Badge>
+                                        : p.attendance && p.response === "pending" ? null : <ResponseBadge response={p.response} label={p.responseLabel} />}
                                     {!recording ? <AttendanceBadge attendance={p.attendance} label={p.attendanceLabel} /> : null}
                                     {canEdit && p.invited_at && !recording && meeting?.permissions?.canInvite ? (
                                         <Menu withinPortal position="bottom-end">
@@ -131,7 +135,7 @@ export const ParticipantsPanel = ({ meeting, canEdit, canAttend }: Props) => {
                                         </Menu>
                                     ) : null}
                                 </Group>
-                            </Group>
+                            </Box>
 
                             {recording ? (
                                 <Stack spacing={6} mt="xs">
