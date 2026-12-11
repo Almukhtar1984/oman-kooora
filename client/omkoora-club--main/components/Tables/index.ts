@@ -8,7 +8,6 @@ export * from "./PlayersTableLoan";
 export * from "./OutboxTable";
 export * from "./InboxTable";
 export * from "./ExpenseTable";
-export * from "./MeetingTable";
 export * from "./AssemblyTableTeam";
 export * from "./ClubManagement";
 export * from "./ActionLogsTable"

@@ -1,0 +1,162 @@
+import {
+    Alert, Badge, Box, Button, Group, Menu, Paper, SegmentedControl, SimpleGrid, Stack, Text, TextInput, ActionIcon,
+} from "@mantine/core";
+import { TimeInput } from "@mantine/dates";
+import React, { useEffect, useMemo, useState } from "react";
+import { AlertCircle, Check, Checks, Clock, DotsVertical, X } from "tabler-icons-react";
+import { useRecordMeetingAttendance, useRespondMeetingInvitation } from "../../graphql";
+import {
+    ATTENDANCE_OPTIONS, attendanceDraft, attendanceEntries, attendanceProblemOf, AttendanceRow, formatTime, markAllPresent,
+} from "../../lib/helpers/meetings";
+import { AttendanceBadge, ResponseBadge } from "./MeetingBadges";
+import { errorText, toast } from "./feedback";
+
+// المدعوّون والحضور (وثيقة العميل، القسم 5): من دُعي، ومن أكّد ومن اعتذر، ثم يوم
+// الاجتماع: الحضور الفعلي والغياب والاعتذار ووقت الحضور والانصراف والملاحظات — وهي
+// القائمة التي يقرؤها المحضر لاحقاً. الملف نفسه في اللوحتين.
+
+const ROLE_COLORS: Record<string, string> = { chair: "indigo", secretary: "cyan", member: "gray", guest: "grape" };
+
+const Stat = ({ label, value, color }: { label: string; value: number; color: string }) => (
+    <Paper withBorder radius="md" p="xs" sx={{ textAlign: "center" }}>
+        <Text size="xl" weight={700} color={color}>{value}</Text>
+        <Text size="xs" color="dimmed">{label}</Text>
+    </Paper>
+);
+
+type Props = { meeting: any; canEdit: boolean; canAttend: boolean };
+
+export const ParticipantsPanel = ({ meeting, canEdit, canAttend }: Props) => {
+    const participants: any[] = useMemo(() => meeting?.participants || [], [meeting?.participants]);
+    const summary = meeting?.attendance || {};
+    const [recording, setRecording] = useState(false);
+    const [draft, setDraft] = useState<Record<string, AttendanceRow>>({});
+    const [record, { loading: saving }] = useRecordMeetingAttendance();
+    const [respond] = useRespondMeetingInvitation();
+
+    useEffect(() => { if (!recording) setDraft(attendanceDraft(participants)); }, [participants, recording]);
+
+    const changed = useMemo(() => attendanceEntries(draft, participants), [draft, participants]);
+    const rowProblem = Object.values(draft).map(attendanceProblemOf).find(Boolean) || null;
+    const marked = participants.some((p) => p.attendance);
+
+    const setRow = (id: string, patch: Partial<AttendanceRow>) =>
+        setDraft((current) => ({ ...current, [id]: { ...current[id], ...patch } }));
+
+    const save = async () => {
+        if (rowProblem || !changed.length) return;
+        try {
+            await record({ variables: { id: meeting.id, entries: changed } });
+            toast().success("تم حفظ الحضور");
+            setRecording(false);
+        } catch (error) {
+            toast().error(errorText(error));
+        }
+    };
+
+    const onBehalf = async (p: any, response: "accepted" | "declined") => {
+        try {
+            await respond({ variables: { idParticipant: p.id, response, note: null } });
+            toast().success(`سُجّل ردّ ${p.name}`);
+        } catch (error) {
+            toast().error(errorText(error));
+        }
+    };
+
+    return (
+        <Stack>
+            <SimpleGrid cols={marked ? 6 : 4} breakpoints={[{ maxWidth: "md", cols: 3 }, { maxWidth: "xs", cols: 2 }]}>
+                <Stat label="مدعوّ" value={summary.invited || 0} color="#1E3A8A" />
+                <Stat label="أكّد الحضور" value={summary.accepted || 0} color="teal" />
+                <Stat label="اعتذر" value={summary.declined || 0} color="orange" />
+                <Stat label="بانتظار الرد" value={summary.pending || 0} color="gray" />
+                {marked ? <Stat label="حضر" value={summary.present || 0} color="teal" /> : null}
+                {marked ? <Stat label="غاب" value={summary.absent || 0} color="red" /> : null}
+            </SimpleGrid>
+
+            {canAttend ? (
+                <Group position="apart">
+                    <Text size="sm" color="dimmed">
+                        {recording ? "حدّد لكل مشارك: حاضر أو غائب أو معتذر، ووقت حضوره وانصرافه عند الحاجة." : "يوم الاجتماع: سجّل الحضور الفعلي."}
+                    </Text>
+                    {recording ? (
+                        <Group spacing="xs">
+                            <Button size="xs" variant="light" leftIcon={<Checks size={14} />} onClick={() => setDraft((d) => markAllPresent(d))}>الكل حاضر</Button>
+                            <Button size="xs" variant="default" onClick={() => { setRecording(false); setDraft(attendanceDraft(participants)); }}>إلغاء</Button>
+                            <Button size="xs" loading={saving} disabled={!changed.length || Boolean(rowProblem)} onClick={save}>حفظ الحضور ({changed.length})</Button>
+                        </Group>
+                    ) : (
+                        <Button size="xs" leftIcon={<Clock size={14} />} onClick={() => setRecording(true)}>تسجيل الحضور</Button>
+                    )}
+                </Group>
+            ) : null}
+            {recording && rowProblem ? <Alert color="red" icon={<AlertCircle size={16} />}>{rowProblem}</Alert> : null}
+
+            <Stack spacing="xs">
+                {participants.map((p) => {
+                    const row = draft[p.id] || { attendance: null, check_in: "", check_out: "", note: "" };
+                    return (
+                        <Paper key={p.id} withBorder radius="md" p="sm" sx={p.isMe ? { borderColor: "#93C5FD", background: "#EFF6FF" } : undefined}>
+                            <Group position="apart" align="flex-start" spacing="xs">
+                                <Box sx={{ minWidth: 0, flex: 1 }}>
+                                    <Group spacing={6}>
+                                        <Badge size="sm" radius="sm" color={ROLE_COLORS[p.role] || "gray"} variant={p.role === "member" ? "outline" : "filled"}>{p.roleLabel}</Badge>
+                                        <Text weight={600} size="sm">{p.name}</Text>
+                                        {p.isMe ? <Badge size="xs" color="blue" variant="light">أنت</Badge> : null}
+                                    </Group>
+                                    <Text size="xs" color="dimmed" mt={2}>
+                                        {[p.title, p.sourceLabel, p.hasAccount ? null : "بلا حساب في المنصة"].filter(Boolean).join(" · ")}
+                                    </Text>
+                                    {p.response_note ? <Text size="xs" color="orange" mt={2}>عذره: {p.response_note}</Text> : null}
+                                    {!recording && (p.check_in || p.check_out) ? (
+                                        <Text size="xs" color="dimmed" mt={2}>
+                                            {p.check_in ? `حضر ${formatTime(p.check_in)}` : ""}{p.check_in && p.check_out ? " · " : ""}{p.check_out ? `انصرف ${formatTime(p.check_out)}` : ""}
+                                        </Text>
+                                    ) : null}
+                                    {!recording && p.attendance_note ? <Text size="xs" color="dimmed" mt={2}>ملاحظة: {p.attendance_note}</Text> : null}
+                                </Box>
+                                <Group spacing={6} noWrap>
+                                    {p.invited_at ? <ResponseBadge response={p.response} label={p.responseLabel} /> : <Badge size="sm" color="gray" variant="outline">لم تُرسل الدعوة</Badge>}
+                                    {!recording ? <AttendanceBadge attendance={p.attendance} label={p.attendanceLabel} /> : null}
+                                    {canEdit && p.invited_at && !recording && meeting?.permissions?.canInvite ? (
+                                        <Menu withinPortal position="bottom-end">
+                                            <Menu.Target>
+                                                <ActionIcon size="sm" aria-label={`خيارات ${p.name}`}><DotsVertical size={16} /></ActionIcon>
+                                            </Menu.Target>
+                                            <Menu.Dropdown>
+                                                <Menu.Label>تسجيل ردّه نيابةً عنه</Menu.Label>
+                                                <Menu.Item icon={<Check size={14} />} onClick={() => onBehalf(p, "accepted")}>أكّد الحضور</Menu.Item>
+                                                <Menu.Item icon={<X size={14} />} onClick={() => onBehalf(p, "declined")}>اعتذر</Menu.Item>
+                                            </Menu.Dropdown>
+                                        </Menu>
+                                    ) : null}
+                                </Group>
+                            </Group>
+
+                            {recording ? (
+                                <Stack spacing={6} mt="xs">
+                                    <SegmentedControl
+                                        size="xs"
+                                        fullWidth
+                                        data={ATTENDANCE_OPTIONS}
+                                        value={row.attendance || ""}
+                                        onChange={(value) => setRow(p.id, { attendance: value })}
+                                        aria-label={`حضور ${p.name}`}
+                                    />
+                                    <SimpleGrid cols={3} breakpoints={[{ maxWidth: "xs", cols: 1 }]}>
+                                        <TimeInput size="xs" label="وقت الحضور" disabled={row.attendance !== "present"} value={row.check_in} onChange={(event) => setRow(p.id, { check_in: event.currentTarget.value })} />
+                                        <TimeInput size="xs" label="وقت الانصراف" disabled={row.attendance !== "present"} value={row.check_out} onChange={(event) => setRow(p.id, { check_out: event.currentTarget.value })} />
+                                        <TextInput size="xs" label="ملاحظة" maxLength={255} value={row.note} onChange={(event) => setRow(p.id, { note: event.currentTarget.value })} />
+                                    </SimpleGrid>
+                                </Stack>
+                            ) : null}
+                        </Paper>
+                    );
+                })}
+                {!participants.length ? <Text size="sm" color="dimmed">لا مدعوّين بعد.</Text> : null}
+            </Stack>
+        </Stack>
+    );
+};
+
+export default ParticipantsPanel;

@@ -7,7 +7,6 @@ export * from "./RequestsTable";
 export * from "./InboxTable";
 export * from "./OutboxTable";
 export * from "./ExpenseTable";
-export * from "./MeetingTable";
 export * from "./TeamManagement";
 export * from "./Leagues"
 export * from "./PlayersTableMobile"

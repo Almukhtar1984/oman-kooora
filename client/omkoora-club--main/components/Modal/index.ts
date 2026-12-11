@@ -40,9 +40,6 @@ export * from "./AddExpenseModal"
 export * from "./UpdateExpenseModal"
 export * from "./DeleteExpenseModal"
 
-export * from "./AddMeetingModal"
-export * from "./UpdateMeetingModal"
-export * from "./DeleteMeetingModal"
 
 export * from "./AddBlog"
 export * from "./ShowBlog"

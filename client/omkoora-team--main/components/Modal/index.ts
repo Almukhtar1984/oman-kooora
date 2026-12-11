@@ -33,9 +33,6 @@ export * from "./MemberAccountsModal"
 export * from "./UpdateExpenseModal"
 export * from "./DeleteExpenseModal"
 
-export * from "./AddMeetingModal"
-export * from "./UpdateMeetingModal"
-export * from "./DeleteMeetingModal"
 
 
 export * from "./ChangeStatusPlayersModal"

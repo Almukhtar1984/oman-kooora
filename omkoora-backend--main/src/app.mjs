@@ -154,7 +154,7 @@ let socket = null;
             },
         );
         // مرفقات الاجتماعات المحمية: الرابط الموقّع قصير العمر هو الإذن (meetingFileLink يصدره
-        // لمن يملك الاطلاع على الاجتماع). الملفات في private_uploads/meetings، لا في /images.
+        // لمن يملك الاطلاع على الاجتماع). الملفات في المجلد الخاص (Helpers/meetingFiles.mjs)، لا في /images.
         app.get(`${MEETING_FILE_ROUTE}/:id/:expires/:sig`, meetingFileHandler({
             findFile: (id) => MeetingFile.findByPk(id, { attributes: ["id", "file_name", "label"], raw: true }),
         }));

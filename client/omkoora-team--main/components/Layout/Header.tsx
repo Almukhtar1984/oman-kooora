@@ -10,7 +10,8 @@ import { useRouter } from "next/router";
 import { useLogout } from "../../graphql";
 import { SearchPerson } from "../Modal";
 import useSocket from "../../sockets/useSocket";
-import { useAllNotification, useMarkNotificationsAsRead } from "../../graphql"; 
+import { useAllNotification, useMarkMyNotificationsAsRead, useMarkNotificationsAsRead, useMyNotifications } from "../../graphql";
+import { mergeFeeds } from "../../lib/helpers/notificationFeed";
 import { getTimeAgo } from "../../lib/helpers/Time"
 import { notifications } from '@mantine/notifications';
 import { format } from 'date-fns';
@@ -43,6 +44,9 @@ const Header = (props: Props) => {
 
     const [getNotifications, { loading, error, data: notificationsData }] = useAllNotification();
     const [markAsRead] = useMarkNotificationsAsRead();
+    // إشعارات الحساب نفسه (دعوات الاجتماعات): تصل صاحبها وحده، مع إشعارات الفريق.
+    const { data: myNotifications } = useMyNotifications(!userData?.person?.member?.team?.id);
+    const [markMineAsRead] = useMarkMyNotificationsAsRead();
 
     const unreadCount = notificationsList.filter(n => !n.isRead).length;
     const teamId = team?.id;
@@ -111,10 +115,10 @@ const Header = (props: Props) => {
     }, [userData]);
 
     useEffect(() => {
-        if (notificationsData) {
-            setNotifications(notificationsData.allNotificationTeam);
+        if (notificationsData || myNotifications) {
+            setNotifications(mergeFeeds(notificationsData?.allNotificationTeam, myNotifications?.allNotificationUser));
         }
-    }, [notificationsData]);
+    }, [notificationsData, myNotifications]);
 
     const mobileNavLinks = [
         { path: '/', label: 'الرئيسية', icon: <Home size={18} /> },
@@ -203,7 +207,10 @@ const Header = (props: Props) => {
                         {/* Notifications */}
                         <Menu shadow="md" closeOnClickOutside width={250} onOpen={() => {
                             if (unreadCount > 0 && teamId) {
-                                markAsRead({ variables: { idTeam: teamId } }).then(() => {
+                                Promise.all([
+                                    markAsRead({ variables: { idTeam: teamId } }),
+                                    markMineAsRead(),
+                                ]).then(() => {
                                     setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
                                 }).catch(console.error);
                             }
