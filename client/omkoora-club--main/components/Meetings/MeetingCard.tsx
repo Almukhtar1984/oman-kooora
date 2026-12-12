@@ -2,6 +2,7 @@ import { Badge, Box, Group, Paper, Stack, Text, UnstyledButton } from "@mantine/
 import React from "react";
 import { CalendarEvent, Clock, MapPin, User, Users, Video } from "tabler-icons-react";
 import { formatArabicDate, formatMeetingDay, placeOf, STATUS_COLORS, timeRange } from "../../lib/helpers/meetings";
+import { MINUTES_COLORS } from "../../lib/helpers/minutes";
 import { ReferenceBadge, ResponseBadge, StatusBadge } from "./MeetingBadges";
 import { InvitationActions } from "./InvitationActions";
 
@@ -46,6 +47,7 @@ export const MeetingCard = ({ meeting, onOpen, invitation = false }: Props) => {
                         <ReferenceBadge reference={meeting?.reference} legacy={legacy} />
                         {meeting?.meetingType?.name ? <Badge color="gray" variant="light" radius="sm">{meeting.meetingType.name}</Badge> : null}
                         {!legacy ? <StatusBadge status={meeting?.status} label={meeting?.statusLabel} /> : null}
+                        {meeting?.minutes ? <Badge color={MINUTES_COLORS[meeting.minutes.status] || "gray"} variant="outline" radius="sm">المحضر: {meeting.minutes.statusLabel}</Badge> : null}
                         {mine?.response === "pending" && meeting?.isUpcoming ? <Badge color="grape" variant="filled" radius="sm">بانتظار ردّك</Badge> : null}
                     </Group>
                     <Text weight={700} size="lg" color="#1E3A8A" lineClamp={2}>{meeting?.subject}</Text>

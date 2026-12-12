@@ -53,6 +53,25 @@ vi.mock("../../graphql", () => {
     useDeleteMeeting: mutation(vi.fn()),
     useSaveMeetingType: mutation(vi.fn()),
     useDeleteMeetingType: mutation(vi.fn()),
+    // المحضر تبويبٌ في صفحة الاجتماع (اختباراته في Minutes.test.tsx).
+    useMeetingMinutes: () => ({ data: { meetingMinutes: null }, loading: false }),
+    useMeetingMinutesVersion: () => [vi.fn()],
+    useCreateMeetingMinutes: mutation(vi.fn()),
+    useSaveMeetingMinutes: mutation(vi.fn()),
+    useSubmitMeetingMinutes: mutation(vi.fn()),
+    useForwardMeetingMinutes: mutation(vi.fn()),
+    useApproveMeetingMinutes: mutation(vi.fn()),
+    useReturnMeetingMinutes: mutation(vi.fn()),
+    useReopenMeetingMinutes: mutation(vi.fn()),
+    useDeleteMeetingMinutes: mutation(vi.fn()),
+    useAddMeetingMinutesNote: mutation(vi.fn()),
+    useSignMeetingMinutes: mutation(vi.fn()),
+    useSaveMinutesSigners: mutation(vi.fn()),
+    useSignatureSettings: () => [vi.fn(), { data: undefined, loading: false }],
+    useUploadSignatureAsset: mutation(vi.fn()),
+    useRemoveSignatureAsset: mutation(vi.fn()),
+    useSetSignatureGrant: mutation(vi.fn()),
+    useSetSignaturePin: mutation(vi.fn()),
     };
 });
 

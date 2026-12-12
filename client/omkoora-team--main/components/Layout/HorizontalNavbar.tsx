@@ -203,7 +203,7 @@ const HorizontalNavbar = () => {
         },
         { path: '/messages', label: 'المراسلات', icon: <Inbox size={20} />, show: hasPermission("inbox", "1") || hasPermission("outbox", "1"), also: ['/inbox', '/outbox'], badge: messagesPending },
         { path: '/expenses', label: 'المصروفات', icon: <Moneybag size={18} />, show: true },
-        { path: '/meetings', label: 'الاجتماعات', icon: <CalendarEvent size={20} />, show: hasPermission("meeting", "1") },
+        { path: '/meetings', also: ['/meetings/minutes', '/meetings/[id]'], label: 'الاجتماعات', icon: <CalendarEvent size={20} />, show: hasPermission("meeting", "1") },
         { path: '/blog', label: 'الأخبار', icon: <Article size={20} />, show: hasPermission("blogs", "1") },
         { path: '/forms', label: 'الاستمارات', icon: <FileText size={20} />, show: hasPermission("forms", "1") },
         // الملاعب انتقلت إلى لوحة مستقلّة (stadium.omkooora.com) — أُزيلت من قائمة الفريق

@@ -1,45 +1,28 @@
 import {
-    Badge, Box, Button, Center, Container, Group, Loader, Paper, Select, SimpleGrid, Stack, Tabs, Text, TextInput,
-    Title, UnstyledButton,
+    Alert, Badge, Box, Button, Center, Container, Group, Loader, Paper, Select, SimpleGrid, Stack, Tabs, Text, TextInput,
+    Title,
 } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { useDebouncedValue } from "@mantine/hooks";
 import { useRouter } from "next/router";
 import React, { useMemo, useState } from "react";
-import { Calendar, CalendarEvent, CalendarPlus, Clock, Lock, MapPin, Plus, Search, Settings, Video } from "tabler-icons-react";
+import { Calendar, CalendarEvent, CalendarPlus, Clock, FileText, Lock, MapPin, Plus, Search, Settings, Video } from "tabler-icons-react";
 import { useMeetingDashboard, useMeetingsList, useMeetingTypes, useMyMeetingInvitations } from "../../graphql";
 import {
     formatMeetingDay, fromDateString, isMeetingTab, MeetingTab, placeOf, TABS, timeRange, toDateString,
 } from "../../lib/helpers/meetings";
+import { waitingMinutesText } from "../../lib/helpers/minutes";
+import { KpiCard } from "./KpiCard";
 import { MeetingCard } from "./MeetingCard";
 import { MeetingFormModal } from "./MeetingFormModal";
 import { MeetingTypesModal } from "./MeetingTypesModal";
+import { SectionNav } from "./SectionNav";
 
 // الاجتماعات (وثيقة العميل 2026-12-10، الأقسام 2–5 و12): لوحة المؤشرات، والاجتماع القادم،
-// والقائمة بالبحث والتصفية، ودعواتي. ما لم يُبنَ بعد (المحاضر، القرارات، التقارير) لا
+// والقائمة بالبحث والتصفية، ودعواتي. والمحاضر في قسمها. ما لم يُبنَ بعد (القرارات، التقارير) لا
 // يظهر هنا. الملف نفسه في لوحتي النادي والفريق: الخادم يقول ما يحقّ لكلٍّ منهما.
 
 type Kpi = { key: string; label: string; value: number; color: string; tab: MeetingTab };
-
-const KpiCard = ({ kpi, active, onClick }: { kpi: Kpi; active: boolean; onClick: () => void }) => (
-    <UnstyledButton onClick={onClick} aria-label={`${kpi.label}: ${kpi.value}`}>
-        <Paper
-            withBorder
-            radius="md"
-            p="sm"
-            sx={(theme) => ({
-                height: "100%",
-                borderColor: active ? theme.colors[kpi.color][4] : undefined,
-                background: active ? theme.colors[kpi.color][0] : "white",
-                transition: "all 120ms ease",
-                "&:hover": { boxShadow: theme.shadows.sm },
-            })}
-        >
-            <Text size={26} weight={800} color={`${kpi.color}.7`} sx={{ lineHeight: 1.1 }}>{kpi.value}</Text>
-            <Text size="sm" color="dimmed" sx={{ lineHeight: 1.3 }}>{kpi.label}</Text>
-        </Paper>
-    </UnstyledButton>
-);
 
 export const MeetingsHome = () => {
     const router = useRouter();
@@ -74,7 +57,7 @@ export const MeetingsHome = () => {
 
     if (dashLoading && !dash) return <Center h={300}><Loader /></Center>;
 
-    if (dash && !canView && !dash.pendingInvitations && !(invData?.myMeetingInvitations || []).length && !dash.canCreate && !invLoading) {
+    if (dash && !canView && !dash.pendingInvitations && !(invData?.myMeetingInvitations || []).length && !dash.canCreate && !dash.minutesMine && !invLoading) {
         return (
             <Container size="xl">
                 <Stack justify="center" align="center" h="calc(100vh - 200px)">
@@ -119,8 +102,19 @@ export const MeetingsHome = () => {
                     </Group>
                 </Group>
 
+                <SectionNav active="meetings" waiting={dash?.minutesMine} />
+
+                {dash?.minutesMine ? (
+                    <Alert mb="lg" color="blue" icon={<FileText size={18} />}>
+                        <Group position="apart" spacing="sm">
+                            <Text size="sm">{waitingMinutesText(dash.minutesMine)}: كتابة أو مراجعة أو اعتماد أو توقيع.</Text>
+                            <Button size="xs" variant="light" onClick={() => router.push("/meetings/minutes?tab=mine")}>عرضها</Button>
+                        </Group>
+                    </Alert>
+                ) : null}
+
                 <SimpleGrid cols={kpis.length > 1 ? 5 : 1} mb="lg" spacing="sm" breakpoints={[{ maxWidth: "md", cols: Math.min(3, kpis.length), spacing: "xs" }]}>
-                    {kpis.map((kpi) => <KpiCard key={kpi.key} kpi={kpi} active={tab === kpi.tab} onClick={() => setTab(kpi.tab)} />)}
+                    {kpis.map((kpi) => <KpiCard key={kpi.key} label={kpi.label} value={kpi.value} color={kpi.color} active={tab === kpi.tab} onClick={() => setTab(kpi.tab)} />)}
                 </SimpleGrid>
 
                 {canView && next ? (
@@ -142,7 +136,7 @@ export const MeetingsHome = () => {
 
                 <Paper shadow="sm" radius="md" p="md" withBorder>
                     <Tabs value={tab} onTabChange={setTab}>
-                        <Tabs.List mb="md" sx={{ flexWrap: "nowrap", overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" }}>
+                        <Tabs.List mb="md" sx={{ flexWrap: "nowrap", overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none", "& > button[data-active]": { boxShadow: "inset 0 -3px 0 #2563EB", color: "#1E40AF", fontWeight: 700 } }}>
                             {TABS.filter((t) => canView || t.value === "invitations").map((t) => (
                                 <Tabs.Tab
                                     key={t.value}

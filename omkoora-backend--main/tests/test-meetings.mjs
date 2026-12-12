@@ -39,6 +39,7 @@ check("تسلسل صفر يُرفض", throws(() => M.formatMeetingNumber(2026, 0
 check("القراءة بأرقام عربية ومسافات", M.parseMeetingNumber(" mtg-٢٠٢٦-٠٠٠٧ "), { year: 2026, serial: 7 });
 check("وما ليس رقم اجتماع null", M.parseMeetingNumber("MSG-2026-000001"), null);
 check("سنة الرقم سنة تاريخ الاجتماع لا يوم إنشائه", M.meetingYear("2027-01-04", new Date("2026-12-20T10:00:00Z")), 2027);
+check("ووقت الإجراء بتوقيت مسقط أياً كان توقيت الخادم", [M.muscatStamp("2026-12-12T23:38:00Z"), M.muscatStamp(null)], ["2026-12-13 03:38", null]);
 check("اليوم بتوقيت مسقط: 20:30 UTC ليلة رأس السنة سنةٌ جديدة", M.muscatDate(new Date("2026-12-31T20:30:00Z")), "2027-01-01");
 
 // ── صاحب الاجتماع ──

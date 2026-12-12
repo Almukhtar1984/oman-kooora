@@ -84,7 +84,7 @@ export const typeDefs = gql`
         statusLabel:        String
         status_reason:      String
         isUpcoming:         Boolean
-        invitations_sent_at: Date  @date(format: "yyyy-MM-dd HH:mm")
+        invitations_sent_at: String
 
         chairName:          String
         secretaryName:      String
@@ -123,11 +123,11 @@ export const typeDefs = gql`
         "له حسابٌ في المنصة: يصله الإشعار ويردّ بنفسه."
         hasAccount:     Boolean!
         isMe:           Boolean!
-        invited_at:     Date  @date(format: "yyyy-MM-dd HH:mm")
+        invited_at:     String
         response:       String!
         responseLabel:  String
         response_note:  String
-        responded_at:   Date  @date(format: "yyyy-MM-dd HH:mm")
+        responded_at:   String
         attendance:     String
         attendanceLabel: String
         check_in:       String
@@ -153,7 +153,7 @@ export const typeDefs = gql`
         description: String
         discussion:  String
         files:       [MeetingFile!]!
-        updatedAt:   Date  @date(format: "yyyy-MM-dd HH:mm")
+        updatedAt:   String
     }
 
     type MeetingFile {
@@ -162,7 +162,7 @@ export const typeDefs = gql`
         mime:        String
         size_bytes:  Int
         isImage:     Boolean!
-        createdAt:   Date  @date(format: "yyyy-MM-dd HH:mm")
+        createdAt:   String
     }
 
     type MeetingFileLink {
@@ -184,7 +184,7 @@ export const typeDefs = gql`
         action:     String!
         summary:    String
         user_name:  String
-        createdAt:  Date  @date(format: "yyyy-MM-dd HH:mm")
+        createdAt:  String
     }
 
     type MeetingPerson {

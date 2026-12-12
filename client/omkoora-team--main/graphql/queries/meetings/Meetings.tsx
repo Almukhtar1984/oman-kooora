@@ -7,6 +7,7 @@ export const MeetingDashboard = gql`
     query MeetingDashboard {
         meetingDashboard {
             total upcoming held postponed cancelled thisMonth pendingInvitations
+            minutesDraft minutesPending minutesApproved minutesMine
             canView canCreate canManageTypes
             nextMeeting { id reference subject meeting_date weekday start_time end_time location mode modeLabel }
         }
@@ -24,6 +25,7 @@ export const MeetingsList = gql`
                 meetingType { id name }
                 attendance { invited accepted declined pending present absent excused unmarked }
                 myParticipation { id response }
+                minutes { id reference status statusLabel version }
             }
         }
     }
@@ -68,7 +70,8 @@ export const MeetingDetails = gql`
             }
             files { id label mime size_bytes isImage createdAt }
             attachment { id content }
-            permissions { canEdit canDelete canInvite canAttend canRespond }
+            permissions { canEdit canDelete canInvite canAttend canRespond lockReason canCreateMinutes minutesBlocker }
+            minutes { id reference status statusLabel version }
             log { id action summary user_name createdAt }
         }
     }
@@ -76,7 +79,7 @@ export const MeetingDetails = gql`
 
 export const MeetingTypes = gql`
     query MeetingTypes {
-        meetingTypes { id name code isDefault }
+        meetingTypes { id name code isDefault minutesSigners }
     }
 `;
 

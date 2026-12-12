@@ -288,6 +288,13 @@ export const snapshotChanges = (previous, next) => {
     return CHANGE_PARTS.filter(([, pick]) => JSON.stringify(pick(previous)) !== JSON.stringify(pick(next))).map(([label]) => label);
 };
 
+/** «18:30» → «6:30 م»، كما تعرضه اللوحتان. */
+const arabicTime = (value) => {
+    const [hours, rest] = String(value).split(":");
+    const h = Number(hours);
+    return `${h % 12 || 12}:${rest} ${h < 12 ? "ص" : "م"}`;
+};
+
 const escapeHtml = (value) => text(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** افتتاحية المحضر من بيانات الاجتماع — يعدّلها المقرر كما يشاء. */
@@ -296,7 +303,7 @@ export const openingHtml = ({ meeting, participants = [], owner = {} }) => {
     const chair = participants.find((p) => p.role === "chair");
     const host = owner.teamName || owner.clubName;
     const place = meeting.mode === "remote" ? "عن بُعد" : text(meeting.location) ? `في ${escapeHtml(meeting.location)}` : "";
-    const when = [`إنه في يوم ${M.weekdayOf(date)} الموافق ${date?.replace(/-/g, "/")}`, time(meeting.start_time) ? `الساعة ${time(meeting.start_time)}` : ""].filter(Boolean).join("، ");
+    const when = [`إنه في يوم ${M.weekdayOf(date)} الموافق ${date?.replace(/-/g, "/")}`, time(meeting.start_time) ? `الساعة ${arabicTime(time(meeting.start_time))}` : ""].filter(Boolean).join("، ");
     const what = `عُقد «${escapeHtml(meeting.subject)}»${host ? ` في ${escapeHtml(host)}` : ""}`;
     const chaired = chair ? `برئاسة ${escapeHtml(chair.name)}${chair.title ? ` (${escapeHtml(chair.title)})` : ""}` : "";
     return `<p>${[when, [what, place].filter(Boolean).join("، "), chaired].filter(Boolean).join("، ")}، وبحضور الأعضاء المذكورين في هذا المحضر.</p>`

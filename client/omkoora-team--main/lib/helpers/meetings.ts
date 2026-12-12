@@ -337,4 +337,7 @@ export const LOG_LABELS: Record<string, string> = {
     reinvite: "تذكير", respond: "رد على الدعوة", attendance: "تسجيل الحضور",
     agenda_add: "إضافة بند", agenda_update: "تعديل بند", agenda_delete: "حذف بند", agenda_reorder: "ترتيب البنود",
     file_add: "إرفاق", file_delete: "حذف مرفق",
+    minutes_create: "إعداد المحضر", minutes_save: "حفظ المحضر", minutes_submit: "إرسال للمراجعة", minutes_return: "إعادة للمقرر",
+    minutes_forward: "إرسال للاعتماد", minutes_approve: "اعتماد المحضر", minutes_reopen: "إعادة فتح المحضر",
+    minutes_delete: "حذف مسودة المحضر", minutes_note: "ملاحظة على المحضر", minutes_sign: "توقيع المحضر",
 };

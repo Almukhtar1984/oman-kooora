@@ -3,9 +3,10 @@ import {
     Timeline, Title,
 } from "@mantine/core";
 import { useRouter } from "next/router";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
-    AlertCircle, ArrowRight, Ban, CalendarEvent, CalendarTime, Clock, DotsVertical, History, ListNumbers, MapPin, Paperclip,
+    AlertCircle, ArrowRight, Ban, CalendarEvent, CalendarTime, Clock, DotsVertical, FileText, History, ListNumbers, Lock, MapPin,
+    Paperclip,
     Pencil, PlayerPause, Refresh, Send, Trash, User, Users, Video,
 } from "tabler-icons-react";
 import { useDeleteMeeting, useMeetingDetails, useSendMeetingInvitations } from "../../graphql";
@@ -17,10 +18,11 @@ import { MeetingFormModal } from "./MeetingFormModal";
 import { MeetingFiles } from "./MeetingFiles";
 import { ParticipantsPanel } from "./ParticipantsPanel";
 import { AgendaPanel } from "./AgendaPanel";
+import { MinutesPanel } from "./MinutesPanel";
 import { StatusModal } from "./StatusModal";
 import { errorText, toast } from "./feedback";
 
-// صفحة الاجتماع: بياناته، ودعوتك، والمدعوّون والحضور، وجدول الأعمال، والمرفقات، والسجل.
+// صفحة الاجتماع: بياناته، ودعوتك، والمدعوّون والحضور، وجدول الأعمال، والمحضر، والمرفقات، والسجل.
 // الملف نفسه في اللوحتين.
 
 const Fact = ({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) => (
@@ -41,8 +43,17 @@ export const MeetingView = ({ id }: { id: string }) => {
     const [editing, setEditing] = useState(false);
     const [statusTarget, setStatusTarget] = useState<string | null>(null);
     const [confirmDelete, setConfirmDelete] = useState(false);
-    const [tab, setTab] = useState<string | null>("participants");
+    const [picked, setPicked] = useState<string | null>(null);
+    const [unsaved, setUnsaved] = useState(false);
+    // ?tab=minutes من قائمة المحاضر ومن التنبيه يفتح المحضر مباشرةً.
+    const tab = picked || (router.query.tab === "minutes" ? "minutes" : "participants");
     const meeting = data?.meeting;
+    const tabList = useRef<HTMLDivElement>(null);
+
+    // على الهاتف تُمرَّر التبويبات أفقياً: المفتوح منها يظهر، لا يبقى خارج الشاشة.
+    useEffect(() => {
+        tabList.current?.querySelector<HTMLElement>('[role="tab"][data-active]')?.scrollIntoView?.({ block: "nearest", inline: "center" });
+    }, [tab, Boolean(meeting)]); // eslint-disable-line react-hooks/exhaustive-deps
 
     if (loading && !meeting) return <Center h={300}><Loader /></Center>;
     if (!meeting) {
@@ -61,6 +72,11 @@ export const MeetingView = ({ id }: { id: string }) => {
     const mine = meeting.myParticipation;
     const notInvited = (meeting.participants || []).filter((p: any) => !p.invited_at).length;
     const owner = meeting.club?.name || meeting.team?.name;
+
+    const leave = () => {
+        if (unsaved && typeof window !== "undefined" && !window.confirm("في المحضر تعديلات لم تُحفظ. الخروج بلا حفظ؟")) return;
+        router.push("/meetings");
+    };
 
     const invite = async () => {
         try {
@@ -87,7 +103,7 @@ export const MeetingView = ({ id }: { id: string }) => {
     return (
         <Box py="xl" sx={{ backgroundColor: "#F9FAFB", minHeight: "calc(100vh - 64px)" }}>
             <Container size="lg">
-                <Anchor component="button" type="button" size="sm" mb="sm" onClick={() => router.push("/meetings")} sx={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <Anchor component="button" type="button" size="sm" mb="sm" onClick={leave} sx={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                     <ArrowRight size={16} /> الاجتماعات
                 </Anchor>
 
@@ -131,6 +147,10 @@ export const MeetingView = ({ id }: { id: string }) => {
                         <Alert mt="md" color={meeting.status === "cancelled" ? "red" : "orange"} icon={<AlertCircle size={16} />}>
                             {meeting.status === "cancelled" ? "سبب الإلغاء" : "سبب التأجيل"}: {meeting.status_reason}
                         </Alert>
+                    ) : null}
+
+                    {perms.lockReason && !legacy ? (
+                        <Alert mt="md" color="gray" icon={<Lock size={16} />}>{perms.lockReason}</Alert>
                     ) : null}
 
                     <SimpleGrid mt="lg" cols={3} breakpoints={[{ maxWidth: "md", cols: 2 }, { maxWidth: "xs", cols: 1 }]} spacing="md">
@@ -188,10 +208,11 @@ export const MeetingView = ({ id }: { id: string }) => {
                             </Box>
                         </Stack>
                     ) : (
-                        <Tabs value={tab} onTabChange={setTab}>
-                            <Tabs.List mb="md" grow>
+                        <Tabs value={tab} onTabChange={setPicked}>
+                            <Tabs.List ref={tabList} mb="md" sx={{ flexWrap: "nowrap", overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none", "& > button[data-active]": { boxShadow: "inset 0 -3px 0 #2563EB", color: "#1E40AF", fontWeight: 700 }, "& > button": { flex: "1 0 auto" } }}>
                                 <Tabs.Tab value="participants" icon={<Users size={16} />}>المدعوّون والحضور</Tabs.Tab>
                                 <Tabs.Tab value="agenda" icon={<ListNumbers size={16} />} rightSection={meeting.agendaItems?.length ? <Badge size="xs" variant="filled">{meeting.agendaItems.length}</Badge> : null}>جدول الأعمال</Tabs.Tab>
+                                <Tabs.Tab value="minutes" icon={<FileText size={16} />} rightSection={unsaved ? <Badge size="xs" color="orange" variant="filled">لم يُحفظ</Badge> : null}>المحضر</Tabs.Tab>
                                 <Tabs.Tab value="files" icon={<Paperclip size={16} />}>المرفقات</Tabs.Tab>
                                 {meeting.log?.length ? <Tabs.Tab value="log" icon={<History size={16} />}>السجل</Tabs.Tab> : null}
                             </Tabs.List>
@@ -200,6 +221,9 @@ export const MeetingView = ({ id }: { id: string }) => {
                             </Tabs.Panel>
                             <Tabs.Panel value="agenda">
                                 <AgendaPanel meeting={meeting} canEdit={Boolean(perms.canEdit) && meeting.status !== "cancelled"} />
+                            </Tabs.Panel>
+                            <Tabs.Panel value="minutes">
+                                <MinutesPanel meeting={meeting} onDirtyChange={setUnsaved} />
                             </Tabs.Panel>
                             <Tabs.Panel value="files">
                                 <MeetingFiles files={meeting.files || []} idMeeting={meeting.id} canEdit={Boolean(perms.canEdit)} />

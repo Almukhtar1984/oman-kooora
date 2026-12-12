@@ -409,6 +409,7 @@ export const AddPowerModal = ({ id, ...props }: Props) => {
                                                 <Checkbox value="2" label="اضافة" />
                                                 <Checkbox value="3" label="تعديل" />
                                                 <Checkbox value="4" label="حذف" />
+                                                <Checkbox value="5" label="اعتماد المحاضر" />
                                             </Group>
                                         </Checkbox.Group>
                                     </Col>

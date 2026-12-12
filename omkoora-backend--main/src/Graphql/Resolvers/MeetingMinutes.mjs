@@ -215,6 +215,20 @@ const listMeetings = async (caller, scope) => {
     return [...own, ...others.filter((meeting) => !ids.has(String(meeting.id)))];
 };
 
+/** مؤشرات المحاضر — تعدّ ما تعرضه القائمة نفسها، فلا يقول المؤشر صفراً وتحته محضر. */
+const dashboardMinutes = (dash, context) => {
+    if (!dash.__minutesCounts) {
+        dash.__minutesCounts = (async () => {
+            const caller = await meetingCaller(context);
+            const ids = new Set(dash.__meetings.map((meeting) => String(meeting.id)));
+            const others = caller.kind === "admin" ? [] : await myInvitations(caller, { invitedOnly: false });
+            const rows = await minutesRows(context, [...dash.__meetings, ...others.filter((meeting) => !ids.has(String(meeting.id)))], caller);
+            return { ...MM.minutesCounts(rows.map((row) => row.minutes)), minutesMine: rows.filter((row) => row.pendingAction).length };
+        })();
+    }
+    return dash.__minutesCounts;
+};
+
 // ───────────────────────── المحلِّلات ─────────────────────────
 
 export const resolvers = {
@@ -276,16 +290,10 @@ export const resolvers = {
     },
 
     MeetingDashboard: {
-        minutesDraft: (dash) => MM.minutesCounts(dash.__meetings.map((m) => m.__minutes).filter(Boolean)).minutesDraft,
-        minutesPending: (dash) => MM.minutesCounts(dash.__meetings.map((m) => m.__minutes).filter(Boolean)).minutesPending,
-        minutesApproved: (dash) => MM.minutesCounts(dash.__meetings.map((m) => m.__minutes).filter(Boolean)).minutesApproved,
-        minutesMine: async (dash, args, context) => {
-            const caller = await meetingCaller(context);
-            const ids = new Set(dash.__meetings.map((m) => String(m.id)));
-            const others = (await myInvitations(caller, { invitedOnly: false })).filter((m) => !ids.has(String(m.id)));
-            const rows = await minutesRows(context, [...dash.__meetings, ...others], caller);
-            return rows.filter((row) => row.pendingAction).length;
-        },
+        minutesDraft: async (dash, args, context) => (await dashboardMinutes(dash, context)).minutesDraft,
+        minutesPending: async (dash, args, context) => (await dashboardMinutes(dash, context)).minutesPending,
+        minutesApproved: async (dash, args, context) => (await dashboardMinutes(dash, context)).minutesApproved,
+        minutesMine: async (dash, args, context) => (await dashboardMinutes(dash, context)).minutesMine,
     },
 
     MeetingType: {
@@ -302,9 +310,9 @@ export const resolvers = {
         status: ({ minutes }) => minutes.status,
         statusLabel: ({ minutes }) => MM.minutesStatusLabel(minutes.status),
         version: ({ minutes }) => minutes.version,
-        approvedAt: ({ minutes }) => minutes.approved_at,
+        approvedAt: ({ minutes }) => M.muscatStamp(minutes.approved_at),
         approverName: ({ minutes }) => minutes.approver_name,
-        updatedAt: ({ minutes }) => minutes.updatedAt,
+        updatedAt: ({ minutes }) => M.muscatStamp(minutes.updatedAt),
     },
 
     MeetingMinutes: {
@@ -318,13 +326,14 @@ export const resolvers = {
             (MM.canSeeWorkingCopy(minutes, minutes.__meeting, await meetingCaller(context), minutes.__participants) ? minutes.closing_notes : null),
         endedAt: (minutes) => M.normalizeTime(minutes.ended_at),
         authorName: (minutes) => minutes.author_name,
-        submittedAt: (minutes) => minutes.submitted_at,
+        submittedAt: (minutes) => M.muscatStamp(minutes.submitted_at),
         submitterName: (minutes) => minutes.submitter_name,
-        reviewedAt: (minutes) => minutes.reviewed_at,
+        reviewedAt: (minutes) => M.muscatStamp(minutes.reviewed_at),
         reviewerName: (minutes) => minutes.reviewer_name,
-        approvedAt: (minutes) => minutes.approved_at,
+        approvedAt: (minutes) => M.muscatStamp(minutes.approved_at),
         approverName: (minutes) => minutes.approver_name,
         reopenReason: (minutes) => minutes.reopen_reason,
+        updatedAt: (minutes) => M.muscatStamp(minutes.updatedAt),
 
         document: async (minutes, args, context) => {
             const caller = await meetingCaller(context);
@@ -370,7 +379,7 @@ export const resolvers = {
     },
 
     MinutesVersion: {
-        approvedAt: (version) => version.approved_at,
+        approvedAt: (version) => M.muscatStamp(version.approved_at),
         approverName: (version) => version.approver_name,
         changeReason: (version) => version.change_reason,
         changes: (version) => { try { return JSON.parse(version.changes || "[]"); } catch { return []; } },
@@ -378,15 +387,17 @@ export const resolvers = {
 
     MinutesNote: {
         userName: (note) => note.user_name,
+        createdAt: (note) => M.muscatStamp(note.createdAt),
     },
 
     MinutesDocument: {
         statusLabel: (doc) => MM.minutesStatusLabel(doc.status),
+        approvedAt: (doc) => M.muscatStamp(doc.approvedAt),
     },
 
     MinutesSigner: {
         signed: (signer) => Boolean(signer.__signature),
-        signedAt: (signer) => signer.__signature?.signed_at || null,
+        signedAt: (signer) => M.muscatStamp(signer.__signature?.signed_at),
         signatureImage: async (signer) => {
             const idAsset = signer.__signature?.id_signature_asset;
             if (!idAsset) return null;

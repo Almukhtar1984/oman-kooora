@@ -84,14 +84,14 @@ export const typeDefs = gql`
         closingNotes:  String
         endedAt:       String
         authorName:    String
-        submittedAt:   Date  @date(format: "yyyy-MM-dd HH:mm")
+        submittedAt:   String
         submitterName: String
-        reviewedAt:    Date  @date(format: "yyyy-MM-dd HH:mm")
+        reviewedAt:    String
         reviewerName:  String
-        approvedAt:    Date  @date(format: "yyyy-MM-dd HH:mm")
+        approvedAt:    String
         approverName:  String
         reopenReason:  String
-        updatedAt:     Date  @date(format: "yyyy-MM-dd HH:mm")
+        updatedAt:     String
         "ما يُعرض ويُطبع: نسخة العمل لمن يراها، وإلا آخر نسخةٍ معتمدة."
         document:      MinutesDocument!
         versions:      [MinutesVersion!]!
@@ -115,7 +115,7 @@ export const typeDefs = gql`
     type MinutesVersion {
         id:           ID!
         version:      Int!
-        approvedAt:   Date  @date(format: "yyyy-MM-dd HH:mm")
+        approvedAt:   String
         approverName: String
         changeReason: String
         "ما اختلف عن النسخة السابقة."
@@ -129,7 +129,7 @@ export const typeDefs = gql`
         version:   Int!
         body:      String!
         userName:  String
-        createdAt: Date  @date(format: "yyyy-MM-dd HH:mm")
+        createdAt: String
     }
 
     type MinutesPerson {
@@ -173,7 +173,7 @@ export const typeDefs = gql`
         title:          String
         hasAccount:     Boolean!
         signed:         Boolean!
-        signedAt:       Date  @date(format: "yyyy-MM-dd HH:mm")
+        signedAt:       String
         "data URL لتوقيعه على هذه النسخة — لمن يرى المحضر وحده."
         signatureImage: String @pii
     }
@@ -210,7 +210,7 @@ export const typeDefs = gql`
         files:            [MinutesFileRef!]!
         signers:          [MinutesSigner!]!
         approverName:     String
-        approvedAt:       Date  @date(format: "yyyy-MM-dd HH:mm")
+        approvedAt:       String
     }
 
     type MinutesList {
@@ -225,9 +225,9 @@ export const typeDefs = gql`
         statusLabel:   String!
         version:       Int!
         pendingAction: String
-        approvedAt:    Date  @date(format: "yyyy-MM-dd HH:mm")
+        approvedAt:    String
         approverName:  String
-        updatedAt:     Date  @date(format: "yyyy-MM-dd HH:mm")
+        updatedAt:     String
         meeting:       Meeting!
     }
 

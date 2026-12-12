@@ -697,6 +697,7 @@ export const resolvers = {
         status: (meeting) => M.effectiveStatus(meeting),
         statusLabel: (meeting) => M.meetingStatusLabel(M.effectiveStatus(meeting)),
         isUpcoming: (meeting) => M.isUpcoming(meeting),
+        invitations_sent_at: (meeting) => M.muscatStamp(meeting.invitations_sent_at),
 
         participants: (meeting) => participantsFor(meeting),
         chairName: async (meeting) => (await participantsFor(meeting)).find((p) => p.role === "chair")?.name || null,
@@ -715,7 +716,8 @@ export const resolvers = {
             const caller = await meetingCaller(context);
             const participants = await participantsFor(meeting);
             const lockReason = MM.meetingLockReason(await minutesOf(meeting));
-            const canEdit = M.canEditMeeting(meeting, caller, participants) && !M.isLegacyMeeting(meeting) && !lockReason;
+            const mayEdit = M.canEditMeeting(meeting, caller, participants) && !M.isLegacyMeeting(meeting);
+            const canEdit = mayEdit && !lockReason;
             const mine = M.participantOf(participants, caller);
             return {
                 canEdit: canEdit || (M.isLegacyMeeting(meeting) && M.ownsMeeting(meeting, caller) && M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit)),
@@ -723,7 +725,8 @@ export const resolvers = {
                 canInvite: canEdit && !M.invitationProblem(meeting),
                 canAttend: canEdit && !M.attendanceProblem(meeting, []),
                 canRespond: Boolean(mine?.invited_at) && !M.responseProblem(meeting, mine, "accepted"),
-                lockReason,
+                // لمن كان سيعدّل لولا القفل؛ والقارئ لا يعنيه.
+                lockReason: mayEdit ? lockReason : null,
                 // canCreateMinutes وminutesBlocker من هذا الاجتماع (Resolvers/MeetingMinutes.mjs).
                 __meeting: meeting,
             };
@@ -752,13 +755,21 @@ export const resolvers = {
         attendanceLabel: (p) => M.attendanceLabel(p.attendance),
         check_in: (p) => M.normalizeTime(p.check_in),
         check_out: (p) => M.normalizeTime(p.check_out),
+        invited_at: (p) => M.muscatStamp(p.invited_at),
+        responded_at: (p) => M.muscatStamp(p.responded_at),
+    },
+
+    MeetingLogEntry: {
+        createdAt: (entry) => M.muscatStamp(entry.createdAt),
     },
 
     MeetingAgendaItem: {
+        updatedAt: (item) => M.muscatStamp(item.updatedAt),
         files: async (item) => MeetingFile.findAll({ where: { id_agenda_item: item.id }, order: [["createdAt", "ASC"]] }),
     },
 
     MeetingFile: {
+        createdAt: (file) => M.muscatStamp(file.createdAt),
         isImage: (file) => isInlineType(file.file_name) && !/\.PDF$/i.test(file.file_name),
     },
 

@@ -1,11 +1,12 @@
-import { ActionIcon, Badge, Button, Group, Loader, Modal, Stack, Text, TextInput, Tooltip } from "@mantine/core";
+import { ActionIcon, Badge, Box, Button, Chip, Group, Loader, Modal, Stack, Text, TextInput, Tooltip } from "@mantine/core";
 import React, { useState } from "react";
 import { Check, Pencil, Plus, Trash, X } from "tabler-icons-react";
-import { useDeleteMeetingType, useMeetingTypes, useSaveMeetingType } from "../../graphql";
+import { useDeleteMeetingType, useMeetingTypes, useSaveMeetingType, useSaveMinutesSigners } from "../../graphql";
+import { SIGNER_OPTIONS } from "../../lib/helpers/minutes";
 import { errorText, toast } from "./feedback";
 
 // أنواع الاجتماعات (وثيقة العميل، القسم 4): الخمسة الافتراضية ثابتة، وللنادي أن يضيف
-// أنواعه ويعدّلها ويوقفها. الملف نفسه في اللوحتين (يفتحه النادي وحده).
+// أنواعه ويعدّلها ويوقفها. ومن يوقّع محضر كل نوع (القسم 11). الملف نفسه في اللوحتين (يفتحه النادي وحده).
 
 type Props = { opened: boolean; onClose: () => void };
 
@@ -13,6 +14,7 @@ export const MeetingTypesModal = ({ opened, onClose }: Props) => {
     const { data, loading } = useMeetingTypes(!opened);
     const [save, { loading: saving }] = useSaveMeetingType();
     const [remove] = useDeleteMeetingType();
+    const [saveSigners, { loading: savingSigners }] = useSaveMinutesSigners();
     const [name, setName] = useState("");
     const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
     const types: any[] = data?.meetingTypes || [];
@@ -38,11 +40,21 @@ export const MeetingTypesModal = ({ opened, onClose }: Props) => {
         }
     };
 
+    const setSigners = async (type: any, signers: string[]) => {
+        if (!signers.length) { toast().error("اختر من يوقّع المحضر"); return; }
+        try {
+            await saveSigners({ variables: { idMeetingType: type.id, signers } });
+        } catch (error) {
+            toast().error(errorText(error));
+        }
+    };
+
     return (
         <Modal opened={opened} onClose={onClose} title="أنواع الاجتماعات" centered size="md">
             <Stack>
                 {loading && !types.length ? <Loader size="sm" /> : types.map((type) => (
-                    <Group key={type.id} position="apart" noWrap>
+                    <Box key={type.id} pb="sm" sx={{ borderBottom: "1px solid #F1F3F5" }}>
+                    <Group position="apart" noWrap>
                         {editing?.id === type.id ? (
                             <TextInput
                                 sx={{ flex: 1 }}
@@ -72,6 +84,15 @@ export const MeetingTypesModal = ({ opened, onClose }: Props) => {
                             )
                         ) : null}
                     </Group>
+                    <Group spacing={6} mt={6}>
+                        <Text size="xs" color="dimmed">يوقّع المحضر:</Text>
+                        <Chip.Group multiple value={type.minutesSigners || []} onChange={(value) => setSigners(type, value as string[])}>
+                            {SIGNER_OPTIONS.map((option) => (
+                                <Chip key={option.value} value={option.value} size="xs" disabled={savingSigners}>{option.label}</Chip>
+                            ))}
+                        </Chip.Group>
+                    </Group>
+                    </Box>
                 ))}
                 <Group spacing="xs" align="flex-end" noWrap>
                     <TextInput

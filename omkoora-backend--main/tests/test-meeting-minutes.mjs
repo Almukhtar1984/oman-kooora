@@ -104,6 +104,7 @@ check("الرأس من الاجتماع", [doc.clubName, doc.reference, doc.titl
 check("الحضور والغياب تلقائياً", doc.attendance.map((p) => p.attendanceLabel), ["حاضر", "حاضر", "حاضر", "غائب", "حاضر"]);
 check("المرفق مع بنده، والعام وحده", [doc.agenda[0].files.map((f) => f.id), doc.files.map((f) => f.id)], [["f1"], ["f2"]]);
 check("وكل ملفات النسخة تُعرف", MM.documentFileIds(doc).sort(), ["f1", "f2"]);
+check("الافتتاحية باليوم والوقت بالعربية", /يوم الخميس الموافق 2026\/12\/10، الساعة 6:00 م/.test(MM.openingHtml({ meeting, participants })), true);
 check("الافتتاحية تُهرَّب", MM.openingHtml({ meeting: { ...meeting, subject: "<img src=x>" }, participants }).includes("<img"), false);
 
 check("لا تغيير بين نسختين متطابقتين", MM.snapshotChanges(doc, JSON.parse(JSON.stringify(doc))), []);

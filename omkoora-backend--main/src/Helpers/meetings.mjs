@@ -37,6 +37,15 @@ export const muscatDate = (date = new Date()) => muscat(date).toISOString().slic
 /** «HH:MM» بتوقيت مسقط. */
 export const muscatTime = (date = new Date()) => muscat(date).toISOString().slice(11, 16);
 
+/**
+ * «YYYY-MM-DD HH:MM» بتوقيت مسقط، أو null. أوقات الدعوات والاعتماد والتوقيع والسجل
+ * تُكتب بهذا لا بـ@date: تلك بتوقيت عملية الخادم، وهو غير توقيت عُمان.
+ */
+export const muscatStamp = (date) => {
+    if (!date || Number.isNaN(new Date(date).getTime())) return null;
+    return `${muscatDate(date)} ${muscatTime(date)}`;
+};
+
 /** سنة الرقم: سنة تاريخ الاجتماع نفسه، لا سنة يوم إنشائه — اجتماع يناير يُنشأ في ديسمبر. */
 export const meetingYear = (meetingDate, now = new Date()) => {
     const match = /^(\d{4})-\d{2}-\d{2}$/.exec(String(meetingDate || ""));
