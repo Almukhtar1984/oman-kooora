@@ -156,7 +156,8 @@ let socket = null;
         // مرفقات الاجتماعات المحمية: الرابط الموقّع قصير العمر هو الإذن (meetingFileLink يصدره
         // لمن يملك الاطلاع على الاجتماع). الملفات في المجلد الخاص (Helpers/meetingFiles.mjs)، لا في /images.
         app.get(`${MEETING_FILE_ROUTE}/:id/:expires/:sig`, meetingFileHandler({
-            findFile: (id) => MeetingFile.findByPk(id, { attributes: ["id", "file_name", "label"], raw: true }),
+            // الرابط لا يصدر لملفٍ محذوف إلا من نسخةٍ معتمدة حملته (meetingFileLink).
+            findFile: (id) => MeetingFile.findByPk(id, { attributes: ["id", "file_name", "label"], raw: true, paranoid: false }),
         }));
         app.get('/health', (req, res) => {
             res.status(200).json({ status: 'ok' });

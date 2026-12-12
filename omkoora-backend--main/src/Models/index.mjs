@@ -74,6 +74,11 @@ import meetingParticipantModel from './MeetingParticipant.mjs';
 import meetingAgendaItemModel from './MeetingAgendaItem.mjs';
 import meetingFileModel from './MeetingFile.mjs';
 import meetingAuditLogModel from './MeetingAuditLog.mjs';
+import meetingMinutesModel from './MeetingMinutes.mjs';
+import meetingMinutesVersionModel from './MeetingMinutesVersion.mjs';
+import meetingMinutesSignatureModel from './MeetingMinutesSignature.mjs';
+import meetingMinutesNoteModel from './MeetingMinutesNote.mjs';
+import meetingTypeSettingModel from './MeetingTypeSetting.mjs';
 
 
 
@@ -153,6 +158,11 @@ const MeetingParticipant = meetingParticipantModel(DB, Sequelize);
 const MeetingAgendaItem = meetingAgendaItemModel(DB, Sequelize);
 const MeetingFile = meetingFileModel(DB, Sequelize);
 const MeetingAuditLog = meetingAuditLogModel(DB, Sequelize);
+const MeetingMinutes = meetingMinutesModel(DB, Sequelize);
+const MeetingMinutesVersion = meetingMinutesVersionModel(DB, Sequelize);
+const MeetingMinutesSignature = meetingMinutesSignatureModel(DB, Sequelize);
+const MeetingMinutesNote = meetingMinutesNoteModel(DB, Sequelize);
+const MeetingTypeSetting = meetingTypeSettingModel(DB, Sequelize);
 
 
 
@@ -627,5 +637,6 @@ export {
     PlayerRelease, ClubFee, RequestPayment, RequestFlow, RequestFlowEvent,
     MessageReceipt, MessageCounter,
     SignatureAsset, SignatureGrant, SignaturePin, MessageSignature, SignatureAuditLog,
-    MeetingType, MeetingParticipant, MeetingAgendaItem, MeetingFile, MeetingAuditLog
+    MeetingType, MeetingParticipant, MeetingAgendaItem, MeetingFile, MeetingAuditLog,
+    MeetingMinutes, MeetingMinutesVersion, MeetingMinutesSignature, MeetingMinutesNote, MeetingTypeSetting
 }

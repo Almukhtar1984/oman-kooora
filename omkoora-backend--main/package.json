@@ -37,7 +37,7 @@
     "test:assembly-team-modal": "node tests/test-assembly-team-modal.mjs",
     "test:club-modules": "node tests/test-club-modules.mjs",
     "test:signatures": "node tests/test-signatures.mjs",
-    "test:meetings": "node tests/test-meetings.mjs"
+    "test:meetings": "node tests/test-meetings.mjs && node tests/test-meeting-minutes.mjs"
   },
   "keywords": [],
   "author": "",

@@ -151,8 +151,9 @@ export const isUpcoming = (meeting, now = new Date()) => {
 
 // ───────────────────────── الصلاحيات ─────────────────────────
 
-// رموز «صلاحيات محضر الاجتماعات» كما في نافذة الصلاحيات في اللوحتين.
-export const MEETING_PERMISSIONS = { view: "1", add: "2", edit: "3", delete: "4" };
+// رموز «صلاحيات محضر الاجتماعات» كما في نافذة الصلاحيات في اللوحتين. «اعتماد المحاضر»
+// (5) للمرحلة الثانية: يراجع المحضر ويعتمده غيرُ رئيس الاجتماع ورئيس النادي أو الفريق.
+export const MEETING_PERMISSIONS = { view: "1", add: "2", edit: "3", delete: "4", approve: "5" };
 
 export const permissionCodes = (stored) =>
     String(stored ?? "").split(",").map((code) => code.trim()).filter(Boolean);

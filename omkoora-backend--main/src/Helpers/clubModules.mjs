@@ -137,6 +137,10 @@ export const MODULE_MUTATIONS = {
         "respondMeetingInvitation", "recordMeetingAttendance",
         "saveMeetingAgendaItem", "deleteMeetingAgendaItem", "reorderMeetingAgenda",
         "addMeetingFiles", "deleteMeetingFile", "saveMeetingType", "deleteMeetingType",
+        // المرحلة الثانية: المحضر ودورة اعتماده وتوقيعه.
+        "createMeetingMinutes", "saveMeetingMinutes", "submitMeetingMinutes", "returnMeetingMinutes",
+        "forwardMeetingMinutes", "approveMeetingMinutes", "reopenMeetingMinutes", "deleteMeetingMinutes",
+        "addMeetingMinutesNote", "signMeetingMinutes", "saveMinutesSigners",
     ],
     news: ["createBlog", "updateBlog", "deleteBlog", "draftNews", "generateMatchNews", "draftMatchNews"],
     forms: ["createForm", "updateForm", "deleteForm"],

@@ -8,9 +8,11 @@ import {
     Club, Team, Meeting, Attachment, Permission, ClubManagement, Members, Person, User, TechnicalApparatus,
     Committee, CommitteeMember, Assembly, Notification,
     MeetingType, MeetingParticipant, MeetingAgendaItem, MeetingFile, MeetingAuditLog,
+    MeetingMinutes, MeetingMinutesVersion,
 } from '../../Models/index.mjs';
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import * as M from "../../Helpers/meetings.mjs";
+import * as MM from "../../Helpers/meetingMinutes.mjs";
 import { allocateSerial } from "../../Helpers/meetingCounter.mjs";
 import {
     LINK_TTL_SECONDS, MEETING_FILES_PER_UPLOAD, isInlineType, meetingFileProblem, removeStoredFile,
@@ -24,12 +26,12 @@ const { Op } = sequelize;
 // القرارات في Helpers/meetings.mjs؛ وهنا الجلب والكتابة. كل عملية تبدأ بالمستدعي من
 // حسابه (لا مما ترسله الواجهة)، وبالاجتماع ومشاركيه، ثم تسأل القرار.
 
-const refuse = (message, code = "FORBIDDEN") => new ApolloError(message, code);
+export const refuse = (message, code = "FORBIDDEN") => new ApolloError(message, code);
 const NOT_VISIBLE = "الاجتماع غير موجود أو ليس لديك الاطلاع عليه";
 
 // رموز أخطاء الملفات التي كتبنا رسائلها بأنفسنا؛ وما سواها (أخطاء النظام بمساراتها) لا يُعرض.
 const OWN_CODES = ["INVALID_UPLOAD", "INVALID_ATTACHMENT", "FILE_TOO_LARGE"];
-const rethrow = (where, error) => {
+export const rethrow = (where, error) => {
     if (error instanceof ApolloError) throw error;
     if (OWN_CODES.includes(error?.code)) throw new ApolloError(error.message, error.code);
     logger.error(`Meeting.${where}: ${error?.message || error}`);
@@ -79,7 +81,7 @@ export const meetingCaller = (context) => {
 };
 
 /** اسم المستدعي كما يُكتب في السجل. */
-const callerName = async (context) => {
+export const callerName = async (context) => {
     if (context.__meetingCallerName === undefined) {
         const caller = await meetingCaller(context);
         const person = caller.idPerson ? await Person.findByPk(caller.idPerson, { attributes: ["first_name", "second_name", "third_name", "tribe"], raw: true }) : null;
@@ -89,7 +91,7 @@ const callerName = async (context) => {
 };
 
 /** نطاق المستدعي حين يُنشئ أو يدير: النادي أو الفريق، وناديه. */
-const scopeOf = (caller) => caller.kind === "club"
+export const scopeOf = (caller) => caller.kind === "club"
     ? { type: "club", id: String(caller.idClub), idClub: String(caller.idClub) }
     : { type: "team", id: String(caller.idTeam), idClub: caller.idClub ? String(caller.idClub) : null };
 
@@ -98,14 +100,14 @@ const scopeWhere = ({ type, id }) => type === "club"
     ? { [Op.or]: [{ scope_key: `club:${id}` }, { scope_key: null, id_club: id, id_team: null }] }
     : { [Op.or]: [{ scope_key: `team:${id}` }, { scope_key: null, id_team: id }] };
 
-const participantsOf = (idMeeting, transaction) => MeetingParticipant.findAll({
+export const participantsOf = (idMeeting, transaction) => MeetingParticipant.findAll({
     where: { id_meeting: idMeeting },
     order: [["sort_order", "ASC"], ["createdAt", "ASC"]],
     transaction,
 });
 
 /** المشاركون لعدة اجتماعات باستعلامٍ واحد، مُلحَقين بكل اجتماع. */
-const attachParticipants = async (meetings) => {
+export const attachParticipants = async (meetings) => {
     const ids = meetings.map((meeting) => meeting.id);
     const rows = ids.length
         ? await MeetingParticipant.findAll({ where: { id_meeting: { [Op.in]: ids } }, order: [["sort_order", "ASC"], ["createdAt", "ASC"]] })
@@ -116,13 +118,13 @@ const attachParticipants = async (meetings) => {
     return meetings;
 };
 
-const participantsFor = async (meeting) => {
+export const participantsFor = async (meeting) => {
     if (!meeting.__participants) meeting.__participants = await participantsOf(meeting.id);
     return meeting.__participants;
 };
 
 /** كل الأنواع (المحذوفة كذلك) مرةً في الطلب: الاجتماع القديم يبقى يحمل اسم نوعه. */
-const typesById = (context) => {
+export const typesById = (context) => {
     if (!context.__meetingTypes) {
         context.__meetingTypes = MeetingType.findAll({ paranoid: false, raw: true })
             .then((rows) => new Map(rows.map((row) => [String(row.id), row])));
@@ -131,7 +133,7 @@ const typesById = (context) => {
 };
 
 /** الاجتماع لمن يملك الاطلاع، أو رفض — بالرسالة نفسها لما لا يوجد وما لا يُرى. */
-const viewable = async (context, id) => {
+export const viewable = async (context, id) => {
     const meeting = id ? await Meeting.findByPk(id) : null;
     const caller = await meetingCaller(context);
     if (!meeting) throw refuse(NOT_VISIBLE, "NOT_FOUND");
@@ -140,16 +142,36 @@ const viewable = async (context, id) => {
     return { meeting, caller, participants };
 };
 
-/** الاجتماع لمن يملك تعديله. */
+/** محضر الاجتماع (المرحلة الثانية) أو null — مرةً لكل اجتماع في الطلب. */
+export const minutesOf = async (meeting) => {
+    if (meeting.__minutes === undefined) meeting.__minutes = await MeetingMinutes.findOne({ where: { id_meeting: meeting.id } });
+    return meeting.__minutes;
+};
+
+/** محاضر عدة اجتماعات باستعلامٍ واحد. */
+export const attachMinutes = async (meetings) => {
+    const ids = meetings.map((meeting) => meeting.id);
+    const rows = ids.length ? await MeetingMinutes.findAll({ where: { id_meeting: { [Op.in]: ids } } }) : [];
+    const byMeeting = new Map(rows.map((row) => [String(row.id_meeting), row]));
+    for (const meeting of meetings) meeting.__minutes = byMeeting.get(String(meeting.id)) || null;
+    return meetings;
+};
+
+/**
+ * الاجتماع لمن يملك تعديله، وهو غير مقفل: محضرٌ قيد المراجعة أو معتمد يُبنى من
+ * بيانات الاجتماع، فلا تتغيّر من تحته.
+ */
 const editable = async (context, id) => {
     const found = await viewable(context, id);
     if (!M.canEditMeeting(found.meeting, found.caller, found.participants)) {
         throw refuse("ليست لديك صلاحية تعديل هذا الاجتماع");
     }
+    const locked = MM.meetingLockReason(await minutesOf(found.meeting));
+    if (locked) throw refuse(locked, "MINUTES_LOCKED");
     return found;
 };
 
-const audit = async (context, { meeting, entityType = "meeting", entityId = null, action, summary = null, details = null }, transaction) => {
+export const audit = async (context, { meeting, entityType = "meeting", entityId = null, action, summary = null, details = null }, transaction) => {
     try {
         const caller = await meetingCaller(context);
         await MeetingAuditLog.create({
@@ -172,7 +194,7 @@ const audit = async (context, { meeting, entityType = "meeting", entityId = null
 // ───────────────────────── الإشعارات ─────────────────────────
 
 /** إشعارٌ لكل مشاركٍ يمكن إبلاغه: لحسابه (id_user) ولشخصه (بوابة الأعضاء)، وإلى هاتفه إن كان. */
-const notifyParticipants = async (participants, body, { onlyAccepted = false } = {}) => {
+export const notifyParticipants = async (participants, body, { onlyAccepted = false } = {}) => {
     const targets = (participants || []).filter((p) => M.notifiable(p, { onlyAccepted }));
     for (const p of targets) {
         try {
@@ -189,7 +211,7 @@ const notifyParticipants = async (participants, body, { onlyAccepted = false } =
 };
 
 /** إشعارٌ لصاحب الاجتماع (النادي أو الفريق) في مركز إشعاراته. */
-const notifyOwner = async (meeting, body) => {
+export const notifyOwner = async (meeting, body) => {
     const scope = M.parseScopeKey(M.meetingScopeKey(meeting));
     if (!scope) return;
     await CreateDirectNotification({ body, id_club: scope.type === "club" ? scope.id : null, id_team: scope.type === "team" ? scope.id : null });
@@ -470,7 +492,7 @@ const syncParticipants = async (meeting, resolved, transaction) => {
 // ───────────────────────── الاستعلامات ─────────────────────────
 
 /** اجتماعات نطاق المستدعي (أو نطاقٍ يحدّده مدير المنصة)، أو null لمن لا يملك الاطلاع. */
-const scopeForList = async (context, { idClub = null, idTeam = null } = {}) => {
+export const scopeForList = async (context, { idClub = null, idTeam = null } = {}) => {
     const caller = await meetingCaller(context);
     if (caller.kind === "admin") {
         if (idTeam) return { type: "team", id: String(idTeam) };
@@ -482,20 +504,23 @@ const scopeForList = async (context, { idClub = null, idTeam = null } = {}) => {
     return scopeOf(caller);
 };
 
-const scopeMeetings = async (scope) => {
+export const scopeMeetings = async (scope) => {
     const meetings = await Meeting.findAll({ where: scopeWhere(scope), order: [["createdAt", "DESC"]] });
-    return attachParticipants(meetings);
+    return attachMinutes(await attachParticipants(meetings));
 };
 
-const myInvitations = async (caller) => {
+/** الاجتماعات التي دُعي إليها المستدعي بشخصه؛ invitedOnly: false تضمّ ما لم تُرسل دعوته بعد. */
+export const myInvitations = async (caller, { invitedOnly = true } = {}) => {
     if (!caller.idPerson && !caller.idUser) return [];
     const or = [];
     if (caller.idPerson) or.push({ id_person: caller.idPerson });
     if (caller.idUser) or.push({ id_user: caller.idUser });
-    const rows = await MeetingParticipant.findAll({ where: { [Op.or]: or, invited_at: { [Op.ne]: null } }, attributes: ["id_meeting"], raw: true });
+    const rows = await MeetingParticipant.findAll({
+        where: { [Op.or]: or, ...(invitedOnly ? { invited_at: { [Op.ne]: null } } : {}) }, attributes: ["id_meeting"], raw: true,
+    });
     const ids = [...new Set(rows.map((row) => String(row.id_meeting)))];
     if (!ids.length) return [];
-    return attachParticipants(await Meeting.findAll({ where: { id: { [Op.in]: ids } } }));
+    return attachMinutes(await attachParticipants(await Meeting.findAll({ where: { id: { [Op.in]: ids } } })));
 };
 
 const isPendingInvitation = (meeting, caller, now = new Date()) => {
@@ -508,6 +533,12 @@ const sortUpcomingFirst = (meetings, now = new Date()) => {
     const upcoming = meetings.filter((m) => M.isUpcoming(m, now)).sort((a, b) => key(a).localeCompare(key(b)));
     const rest = meetings.filter((m) => !M.isUpcoming(m, now)).sort((a, b) => key(b).localeCompare(key(a)));
     return [...upcoming, ...rest];
+};
+
+/** هل الملف مرفقٌ في نسخةٍ معتمدة من محضر اجتماعه؟ */
+const inApprovedMinutes = async (file) => {
+    const versions = await MeetingMinutesVersion.findAll({ where: { id_meeting: file.id_meeting }, attributes: ["snapshot"], raw: true });
+    return versions.some((version) => MM.documentFileIds(MM.readSnapshot(version)).includes(String(file.id)));
 };
 
 /** هل المستدعي رئيسٌ أو مقررٌ لاجتماعٍ ما في نطاقه؟ (يحتاج قائمة الأشخاص ليعدّل مدعوّيه.) */
@@ -578,6 +609,8 @@ export const resolvers = {
                 const next = sortUpcomingFirst(meetings.filter((m) => M.isUpcoming(m, now)), now)[0] || null;
                 return {
                     ...counts,
+                    // مؤشرات المحاضر تُحسب من هذه (Resolvers/MeetingMinutes.mjs).
+                    __meetings: meetings,
                     pendingInvitations: invitations.filter((m) => isPendingInvitation(m, caller, now)).length,
                     canView: Boolean(scope),
                     canCreate: M.canCreateMeeting(caller),
@@ -633,9 +666,11 @@ export const resolvers = {
 
         meetingFileLink: async (obj, { id }, context) => {
             try {
-                const file = await MeetingFile.findByPk(id);
+                // ملفٌّ حُذف من الاجتماع يبقى مفتوحاً من النسخة المعتمدة التي حملته: الأرشيف لا ينقص.
+                const file = await MeetingFile.findByPk(id, { paranoid: false });
                 if (!file) throw refuse("الملف غير موجود", "NOT_FOUND");
                 await viewable(context, file.id_meeting);
+                if (file.deletedAt && !(await inApprovedMinutes(file))) throw refuse("الملف غير موجود", "NOT_FOUND");
                 const link = signedFilePath(String(file.id));
                 return { url: link.path, expiresIn: LINK_TTL_SECONDS };
             } catch (error) { rethrow("meetingFileLink", error); }
@@ -679,7 +714,8 @@ export const resolvers = {
         permissions: async (meeting, args, context) => {
             const caller = await meetingCaller(context);
             const participants = await participantsFor(meeting);
-            const canEdit = M.canEditMeeting(meeting, caller, participants) && !M.isLegacyMeeting(meeting);
+            const lockReason = MM.meetingLockReason(await minutesOf(meeting));
+            const canEdit = M.canEditMeeting(meeting, caller, participants) && !M.isLegacyMeeting(meeting) && !lockReason;
             const mine = M.participantOf(participants, caller);
             return {
                 canEdit: canEdit || (M.isLegacyMeeting(meeting) && M.ownsMeeting(meeting, caller) && M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit)),
@@ -687,6 +723,9 @@ export const resolvers = {
                 canInvite: canEdit && !M.invitationProblem(meeting),
                 canAttend: canEdit && !M.attendanceProblem(meeting, []),
                 canRespond: Boolean(mine?.invited_at) && !M.responseProblem(meeting, mine, "accepted"),
+                lockReason,
+                // canCreateMinutes وminutesBlocker من هذا الاجتماع (Resolvers/MeetingMinutes.mjs).
+                __meeting: meeting,
             };
         },
         // السجل لصاحب الاجتماع؛ والمدعوّ من خارجه لا يرى من فعل ماذا.
@@ -761,6 +800,8 @@ export const resolvers = {
                 if (!M.ownsMeeting(meeting, caller) || !M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit)) {
                     throw refuse("ليست لديك صلاحية تعديل هذا الاجتماع");
                 }
+                const locked = MM.meetingLockReason(await minutesOf(meeting));
+                if (locked) throw refuse(locked, "MINUTES_LOCKED");
                 const files = await readUploads(content?.attachment);
                 const stored = await storeUploads(files);
                 const changes = {};
@@ -903,6 +944,7 @@ export const resolvers = {
                 if (problem) throw refuse(problem, "INVALID_STATE");
                 const previous = M.effectiveStatus(meeting);
                 if (previous === status) return meeting;
+                if (await minutesOf(meeting)) throw refuse("لهذا الاجتماع محضر — احذف مسودته قبل تغيير حالة الاجتماع", "INVALID_STATE");
                 await meeting.update({
                     status,
                     status_reason: status === "cancelled" || status === "postponed" ? text(reason) : null,

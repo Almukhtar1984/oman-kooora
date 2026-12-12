@@ -67,6 +67,7 @@ const loadCaller = async (context) => {
         entityName,
         name: personName(person),
         title: signerTitle({ role, clubManagementRole, classification }),
+        isHead: String(clubManagementRole || "") === "1" || classification === "رئيس",
         canManage: Boolean(scope) && canManageSignatures({
             role, clubManagementRole, classification, permissions: permission?.permissions,
         }),
@@ -425,6 +426,40 @@ export const applySignOnSend = async (context, signer, rows, transaction) => {
             detail: `${withStamp ? "توقيع وختم" : "توقيع"} عند الإرسال`,
         }, { transaction });
     }
+};
+
+// ---- توقيع محضر الاجتماع -----------------------------------------------------
+//
+// (وثيقة العميل 2026-12-10، القسم 11) الموقّع في المحضر هو المشارك نفسه في خانته، لا
+// الجهة: فلا يحتاج تخويل «التوقيع على المراسلات»، ويكفيه رمز توقيعه. وصورته توقيعه هو؛
+// وتوقيع الجهة لمدير النادي أو رئيس الفريق وحده — مقررٌ بلا صورة لا يوقّع بتوقيع غيره.
+
+/** يتحقق من الرمز قبل توقيع محضر. @returns الموقِّع — يُمرَّر إلى recordMinutesSign. */
+export const prepareMinutesSign = async (context, { pin } = {}) => {
+    try {
+        const caller = await loadCaller(context);
+        const scope = requireScope(caller);
+        const [mine, entity, pinRow] = await Promise.all([
+            personalSignature(scope, caller.user.id),
+            caller.isHead ? entityAsset(scope, "signature") : null,
+            SignaturePin.scope("withHash").findOne({ where: { id_user: caller.user.id } }),
+        ]);
+        if (!pinRow?.pin_hash) throw fail("عيّن رمز التوقيع أولاً — من «إعدادات التوقيع والختم»", "PIN_NOT_SET");
+        const lock = lockState(pinRow);
+        if (lock.locked) throw fail(lockMessage(lock.until), "PIN_LOCKED", { lockedUntil: lock.until });
+        if (!await verifyPin(pin, pinRow.pin_hash)) {
+            throw await recordFailure(context, caller, pinRow, { action: "sign_failed", wrong: wrongPinMessage });
+        }
+        return { caller, asset: mine || entity || null, pinRow };
+    } catch (error) {
+        return rethrow("prepareMinutesSign")(error);
+    }
+};
+
+/** يصفّر المحاولات ويسجّل الاستخدام — داخل معاملة التوقيع. */
+export const recordMinutesSign = async (context, { caller, pinRow }, detail, transaction) => {
+    await pinRow.update(afterSuccess(), { transaction });
+    await audit(context, caller, { action: "sign_minutes", detail }, { transaction });
 };
 
 // رموز أخطاء الخزنة (signatureVault.mjs): رسائلها عربية مكتوبة للمستخدم.
