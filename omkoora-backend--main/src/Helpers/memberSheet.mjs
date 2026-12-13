@@ -321,7 +321,7 @@ export const planMemberSheet = ({ rows = [], members = [] } = {}) => {
         }
 
         const read = readFields(row);
-        if (read.unread.length) note(`لم يُقرأ: ${read.unread.join("، ")} — بقي كما هو`);
+        if (read.unread.length) note(`لم يُقرأ: ${read.unread.join("، ")} — ${member ? "بقي كما هو" : "تُرك فارغاً"}`);
 
         if (member) {
             if (member.deleted) return skip("عضوٌ محذوف من العضوية — أضفه من «إضافة عضو» إن أردت إعادته");

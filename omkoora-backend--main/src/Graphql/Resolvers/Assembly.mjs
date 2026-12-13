@@ -686,7 +686,7 @@ export const resolvers = {
                 const cap = (s) => ("" + (s ?? "")).slice(0, 20);
                 const today = new Date().toISOString().slice(0, 10);
                 const toCreate = [];
-                let skipped = 0, total = 0;
+                let skipped = 0, total = 0, withoutCard = 0;
 
                 for (const g of groups) {
                     for (const row of g.rows) {
@@ -694,14 +694,16 @@ export const resolvers = {
                         if (!p) continue;
                         total++;
                         const card = ("" + (p.card_number ?? "")).trim();
-                        if (card && seen.has(card)) { skipped++; continue; }
-                        if (card) seen.add(card);
+                        // بلا رقمٍ مدني لا يُعرف إن كان في السجلّ: كل ضغطةٍ كانت تضيفه ثانيةً.
+                        if (!card) { withoutCard++; continue; }
+                        if (seen.has(card)) { skipped++; continue; }
+                        seen.add(card);
                         toCreate.push({
                             first_name: cap(p.first_name),
                             second_name: cap(p.second_name),
                             third_name: cap(p.third_name),
                             tribe: cap(p.tribe),
-                            card_number: p.card_number || null,
+                            card_number: card,
                             phone: p.phone ? ("" + p.phone).slice(0, 20) : null,
                             // people.date_birth نصٌّ فيه قيمٌ ليست تواريخ، وواحدةٌ منها تُفشل الإضافة كلها.
                             date_birth: /^\d{4}-\d{2}-\d{2}$/.test(p.date_birth || "") ? toDateOnly(p.date_birth) : null,
@@ -723,7 +725,7 @@ export const resolvers = {
                     });
                 }
 
-                return { added: toCreate.length, skipped, total };
+                return { added: toCreate.length, skipped, total, withoutCard };
             } catch (error) {
                 logger.error(`addClubPeopleToAssembly error: ${error?.message}`);
                 throw new ApolloError(error);

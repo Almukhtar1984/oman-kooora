@@ -57,6 +57,8 @@ export const typeDefs = gql`
         added:   Int
         skipped: Int
         total:   Int
+        # بلا رقمٍ مدني: لا يُضافون حتى يُكتب رقمهم.
+        withoutCard: Int
     }
 
     type Assembly {

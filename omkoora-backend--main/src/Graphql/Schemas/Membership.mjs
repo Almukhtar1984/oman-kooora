@@ -32,8 +32,10 @@ export const typeDefs = gql`
 
     type MembershipPage {
         total:  Int
-        # معتمدون في الفرق وليسوا في سجلّ عضوية النادي، فلا رقم عضوية لهم.
+        # معتمدون في الفرق وليسوا في سجلّ عضوية النادي، فلا رقم عضوية لهم: من له رقم
+        # مدني يُضاف بضغطة، ومن لا رقم مدني له يُكمَّل رقمه أولاً.
         unregistered: Int
+        unregisteredWithoutCard: Int
         page:   Int
         limit:  Int
         counts: [MembershipCount!]!

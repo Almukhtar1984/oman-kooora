@@ -98,6 +98,7 @@ const PERSON_FILTERS = `
     AND (:status IS NULL OR person.status = :status)
     AND (:subscription IS NULL OR (person.registered = 1 AND person.subscription = :subscription))
 `;
+const OUTSIDE_REGISTER = "person.registered = 0 AND person.status IN ('accepted', 'suspended')";
 const KIND_FILTER = "AND (:kind IS NULL OR FIND_IN_SET(:kind, person.kinds))";
 
 const bindingsFor = (idClub, filters) => {
@@ -143,7 +144,7 @@ export const resolvers = {
                 const filters = normalizeMembershipFilters(args);
 
                 if (!idClub) {
-                    return { total: 0, unregistered: 0, page: filters.page, limit: filters.limit, counts: membershipCounts([]), rows: [] };
+                    return { total: 0, unregistered: 0, unregisteredWithoutCard: 0, page: filters.page, limit: filters.limit, counts: membershipCounts([]), rows: [] };
                 }
 
                 const { bind, patterns } = bindingsFor(idClub, filters);
@@ -156,7 +157,8 @@ export const resolvers = {
                     // unregistered: معتمدون في فرق النادي وليسوا في سجلّ عضويته، فلا رقم
                     // عضوية لهم — يعدّهم على النادي كله، أياً كانت المرشّحات.
                     select(`SELECT SUM(${PERSON_FILTERS} ${KIND_FILTER}) AS total,
-                                   SUM(person.registered = 0 AND person.status = 'accepted') AS unregistered
+                                   SUM(${OUTSIDE_REGISTER} AND NULLIF(TRIM(person.card_number), '') IS NOT NULL) AS unregistered,
+                                   SUM(${OUTSIDE_REGISTER} AND NULLIF(TRIM(person.card_number), '') IS NULL) AS unregisteredWithoutCard
                             FROM person`),
                     // The chips count people per classification and ignore the
                     // chosen one — otherwise picking a filter would hide where
@@ -170,6 +172,7 @@ export const resolvers = {
                 return {
                     total: Number(totals?.[0]?.total) || 0,
                     unregistered: Number(totals?.[0]?.unregistered) || 0,
+                    unregisteredWithoutCard: Number(totals?.[0]?.unregisteredWithoutCard) || 0,
                     page: filters.page,
                     limit: filters.limit,
                     counts: membershipCounts(counts),
