@@ -68,6 +68,11 @@ export default (db, types) => {
             type: types.DATE,
             allowNull: true
         },
+        // القرار الذي حُوِّل إلى هذه المعاملة (نظام الاجتماعات، وثيقة العميل، القسم 17).
+        id_meeting_decision: {
+            type: types.UUID,
+            allowNull: true
+        },
     },{
         timestamps: true,
         createdAt: true,

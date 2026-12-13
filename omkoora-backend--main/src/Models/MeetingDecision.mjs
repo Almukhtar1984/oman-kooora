@@ -1,0 +1,45 @@
+// قرارٌ أو توصيةٌ صدرت عن اجتماع: نصّها، والمسؤول عن تنفيذها، وموعدها، وحالتها.
+// القواعد في Helpers/meetingDecisions.mjs — و«متأخر» يُحسب ولا يُخزَّن.
+export default (db, types) => {
+    return db.define('meeting_decision', {
+        id: { type: types.UUID, defaultValue: types.UUIDV4, allowNull: false, primaryKey: true },
+        id_meeting: { type: types.UUID, allowNull: false },
+        id_agenda_item: { type: types.UUID, allowNull: true },
+        scope_key: { type: types.STRING(45), allowNull: false },
+        reference: { type: types.STRING(20), allowNull: false },
+        serial: { type: types.INTEGER, allowNull: false },
+        sort_order: { type: types.INTEGER, allowNull: false, defaultValue: 0 },
+        kind: { type: types.ENUM('decision', 'recommendation'), allowNull: false, defaultValue: 'decision' },
+        text: { type: types.TEXT, allowNull: false },
+        issued_text: { type: types.TEXT, allowNull: true },
+        priority: { type: types.ENUM('urgent', 'medium', 'normal'), allowNull: false, defaultValue: 'normal' },
+        responsible_source: { type: types.STRING(30), allowNull: true },
+        responsible_source_id: { type: types.UUID, allowNull: true },
+        id_person_responsible: { type: types.UUID, allowNull: true },
+        id_user_responsible: { type: types.UUID, allowNull: true },
+        responsible_name: { type: types.STRING(150), allowNull: true },
+        responsible_title: { type: types.STRING(100), allowNull: true },
+        assigned_at: { type: types.DATE, allowNull: true },
+        due_date: { type: types.DATEONLY, allowNull: true },
+        status: { type: types.ENUM('new', 'in_progress', 'completed', 'cancelled'), allowNull: false, defaultValue: 'new' },
+        progress: { type: types.INTEGER, allowNull: true },
+        issued_at: { type: types.DATE, allowNull: true },
+        closure_requested_at: { type: types.DATE, allowNull: true },
+        closure_requester_name: { type: types.STRING(150), allowNull: true },
+        closed_at: { type: types.DATE, allowNull: true },
+        closer_name: { type: types.STRING(150), allowNull: true },
+        id_user_closed: { type: types.UUID, allowNull: true },
+        last_activity_at: { type: types.DATE, allowNull: true },
+        due_reminder_sent_at: { type: types.DATE, allowNull: true },
+        late_notice_sent_at: { type: types.DATE, allowNull: true },
+        id_user_created: { type: types.UUID, allowNull: true },
+        id_user_updated: { type: types.UUID, allowNull: true },
+    }, {
+        tableName: 'meeting_decisions',
+        timestamps: true,
+        createdAt: true,
+        updatedAt: true,
+        deletedAt: true,
+        paranoid: true
+    });
+};

@@ -2,18 +2,20 @@ import sequelize from 'sequelize';
 
 import DB from "../../Config/DBContact.mjs";
 import {
-    Club, Team, Meeting, MeetingType, MeetingAgendaItem, MeetingFile, MeetingMinutes, MeetingMinutesVersion,
-    MeetingMinutesSignature, MeetingMinutesNote, MeetingTypeSetting, SignatureAsset,
+    Meeting, MeetingType, MeetingAgendaItem, MeetingFile, MeetingMinutes, MeetingMinutesVersion,
+    MeetingMinutesSignature, MeetingMinutesNote, MeetingTypeSetting, MeetingDecision, SignatureAsset,
 } from '../../Models/index.mjs';
 import * as M from "../../Helpers/meetings.mjs";
 import * as MM from "../../Helpers/meetingMinutes.mjs";
+import * as MD from "../../Helpers/meetingDecisions.mjs";
 import { allocateSerial } from "../../Helpers/meetingCounter.mjs";
 import { richTextToPlain, sanitizeRichText } from "../../Helpers/safeHtml.mjs";
 import { assetDataUrl } from "../../Helpers/signatureVault.mjs";
 import {
-    audit, callerName, meetingCaller, minutesOf, myInvitations, notifyOwner, notifyParticipants, participantsFor, refuse,
-    rethrow, scopeForList, scopeMeetings, typesById, viewable,
+    audit, callerName, listMeetings, meetingCaller, minutesOf, myInvitations, notifyOwner, notifyPeople, ownerOf, participantsFor, refuse,
+    rethrow, scopeForList, typesById, viewable,
 } from "./Meeting.mjs";
+import { issueDecisions, notifyIssued } from "./MeetingDecision.mjs";
 import { prepareMinutesSign, recordMinutesSign } from "./Signature.mjs";
 
 const { Op } = sequelize;
@@ -29,18 +31,6 @@ const NOT_FOUND = "المحضر غير موجود أو ليس لديك الاط�
 
 // ───────────────────────── الجلب ─────────────────────────
 
-/** صاحب الاجتماع كما يظهر في رأس المحضر: النادي، والفريق إن كان الاجتماع له. */
-const ownerOf = async (meeting) => {
-    const scope = M.parseScopeKey(M.meetingScopeKey(meeting));
-    const team = scope?.type === "team" ? await Team.findByPk(scope.id, { attributes: ["name", "logo", "id_club"], raw: true }) : null;
-    const idClub = scope?.type === "club" ? scope.id : team?.id_club;
-    const club = idClub ? await Club.findByPk(idClub, { attributes: ["name", "logo"], raw: true }) : null;
-    return {
-        idClub: idClub || null, clubName: club?.name || null, clubLogo: club?.logo || null,
-        teamName: team?.name || null, teamLogo: team?.logo || null,
-    };
-};
-
 const signerGroupsOf = async (idClub, idMeetingType) => {
     const row = idClub && idMeetingType
         ? await MeetingTypeSetting.findOne({ where: { id_club: idClub, id_meeting_type: idMeetingType }, raw: true })
@@ -51,14 +41,16 @@ const signerGroupsOf = async (idClub, idMeetingType) => {
 /** المحضر من بيانات الاجتماع الآن. */
 const workingDocument = async (context, meeting, minutes, participants) => {
     const owner = await ownerOf(meeting);
-    const [agenda, files, types, signerGroups] = await Promise.all([
+    const [agenda, files, types, signerGroups, decisions] = await Promise.all([
         MeetingAgendaItem.findAll({ where: { id_meeting: meeting.id }, order: [["sort_order", "ASC"], ["createdAt", "ASC"]], raw: true }),
         MeetingFile.findAll({ where: { id_meeting: meeting.id }, order: [["createdAt", "ASC"]], raw: true }),
         typesById(context),
         signerGroupsOf(owner.idClub, meeting.id_meeting_type),
+        MeetingDecision.findAll({ where: { id_meeting: meeting.id }, order: [["sort_order", "ASC"], ["serial", "ASC"]], raw: true }),
     ]);
     return MM.buildMinutesDocument({
         meeting, participants, agenda, files, minutes, owner, signerGroups,
+        decisions: MD.decisionsForDocument(decisions, agenda, files),
         typeName: types.get(String(meeting.id_meeting_type))?.name || null,
     });
 };
@@ -114,19 +106,6 @@ const reload = async (context, id) => {
 
 // ───────────────────────── الإشعارات ─────────────────────────
 
-/** يُبلَّغ المعنيّون مرةً لكل شخص، إلا من قام بالعملية. */
-const notify = async (caller, people, body) => {
-    const seen = new Set([caller.idUser, caller.idPerson].filter(Boolean).map(String));
-    const targets = [];
-    for (const p of people.filter(Boolean)) {
-        const keys = [p.id_user, p.id_person].filter(Boolean).map(String);
-        if (!keys.length || keys.some((key) => seen.has(key))) continue;
-        keys.forEach((key) => seen.add(key));
-        targets.push(p);
-    }
-    await notifyParticipants(targets, body);
-};
-
 const chairOf = (participants) => participants.find((p) => p.role === "chair");
 const authorsOf = (minutes, participants) => [
     participants.find((p) => p.role === "secretary"),
@@ -135,7 +114,7 @@ const authorsOf = (minutes, participants) => [
 
 /** من يراجع ويعتمد: رئيس الاجتماع بحسابه، وصندوق النادي أو الفريق ما لم يكن المرسل نفسه معتمِداً. */
 const notifyApprovers = async ({ meeting, caller, participants }, body) => {
-    await notify(caller, [chairOf(participants)], body);
+    await notifyPeople(caller, [chairOf(participants)], body);
     if (!MM.canApproveMinutes(meeting, caller, participants)) await notifyOwner(meeting, body);
 };
 
@@ -205,14 +184,6 @@ const minutesRows = async (context, meetings, caller) => {
         ...row,
         pendingAction: MM.pendingActionOf({ ...row, caller, needsSignature: waiting.has(String(row.minutes.id)) }),
     }));
-};
-
-/** اجتماعات نطاق المستدعي وما يشارك فيه من غيره، كلٌّ مرةً واحدة. */
-const listMeetings = async (caller, scope) => {
-    const own = scope ? await scopeMeetings(scope) : [];
-    const ids = new Set(own.map((meeting) => String(meeting.id)));
-    const others = caller.kind === "admin" ? [] : await myInvitations(caller, { invitedOnly: false });
-    return [...own, ...others.filter((meeting) => !ids.has(String(meeting.id)))];
 };
 
 /** مؤشرات المحاضر — تعدّ ما تعرضه القائمة نفسها، فلا يقول المؤشر صفراً وتحته محضر. */
@@ -391,6 +362,8 @@ export const resolvers = {
     },
 
     MinutesDocument: {
+        // نسخٌ اعتُمدت قبل نظام القرارات: بلا قرارات.
+        decisions: (doc) => doc.decisions || [],
         statusLabel: (doc) => MM.minutesStatusLabel(doc.status),
         approvedAt: (doc) => M.muscatStamp(doc.approvedAt),
     },
@@ -489,7 +462,7 @@ export const resolvers = {
                     return { reviewed_at: null, reviewer_name: null, id_user_reviewed: null };
                 });
                 await auditMinutes(context, found.meeting, minutes, "minutes_return", `إعادة ${minutes.reference} للتعديل: ${text(note)}`);
-                await notify(found.caller, authorsOf(minutes, found.participants), MM.returnNotice(minutes, found.meeting, note));
+                await notifyPeople(found.caller, authorsOf(minutes, found.participants), MM.returnNotice(minutes, found.meeting, note));
                 return await reload(context, id);
             } catch (error) { rethrow("returnMeetingMinutes", error); }
         },
@@ -504,7 +477,7 @@ export const resolvers = {
                 }));
                 await auditMinutes(context, found.meeting, minutes, "minutes_forward", `مراجعة ${minutes.reference} وإرساله للاعتماد`);
                 await notifyApprovers(found, MM.forwardNotice(minutes, found.meeting));
-                await notify(found.caller, authorsOf(minutes, found.participants), MM.forwardNotice(minutes, found.meeting));
+                await notifyPeople(found.caller, authorsOf(minutes, found.participants), MM.forwardNotice(minutes, found.meeting));
                 return await reload(context, id);
             } catch (error) { rethrow("forwardMeetingMinutes", error); }
         },
@@ -516,6 +489,7 @@ export const resolvers = {
                 const { meeting, caller, participants } = found;
                 const name = await callerName(context);
                 let doc;
+                let issued;
                 const minutes = await transition(id, "approve", { revision }, async (row, transaction) => {
                     const now = new Date();
                     doc = await workingDocument(context, meeting, row, participants);
@@ -528,14 +502,17 @@ export const resolvers = {
                         signer_ids: doc.signers.map((signer) => signer.id).join(","),
                         id_user_approved: caller.idUser, approver_name: name, approved_at: now,
                     }, { transaction });
+                    // قرارات المحضر تصير نافذةً باعتماده.
+                    issued = await issueDecisions(meeting, transaction, now);
                     return { approved_at: now, approver_name: name, id_user_approved: caller.idUser };
                 });
                 await auditMinutes(context, meeting, minutes, "minutes_approve", `اعتماد ${minutes.reference} — النسخة ${minutes.version}`);
                 const signerIds = new Set(doc.signers.map((signer) => signer.id));
-                await notify(caller, participants.filter((p) => signerIds.has(String(p.id)) && p.id_user), MM.signNotice(minutes, meeting));
-                await notify(caller, [
+                await notifyPeople(caller, participants.filter((p) => signerIds.has(String(p.id)) && p.id_user), MM.signNotice(minutes, meeting));
+                await notifyPeople(caller, [
                     ...participants.filter((p) => !(signerIds.has(String(p.id)) && p.id_user)), ...authorsOf(minutes, []),
                 ], MM.approveNotice(minutes, meeting));
+                await notifyIssued(caller, issued);
                 return await reload(context, id);
             } catch (error) { rethrow("approveMeetingMinutes", error); }
         },
@@ -556,7 +533,7 @@ export const resolvers = {
                     };
                 });
                 await auditMinutes(context, found.meeting, minutes, "minutes_reopen", `إعادة فتح ${minutes.reference} لإصدار النسخة ${minutes.version}: ${text(reason)}`);
-                await notify(found.caller, [...authorsOf(minutes, found.participants), chairOf(found.participants)], MM.reopenNotice(minutes, found.meeting, reason));
+                await notifyPeople(found.caller, [...authorsOf(minutes, found.participants), chairOf(found.participants)], MM.reopenNotice(minutes, found.meeting, reason));
                 return await reload(context, id);
             } catch (error) { rethrow("reopenMeetingMinutes", error); }
         },
@@ -588,7 +565,7 @@ export const resolvers = {
                     id_minutes: minutes.id, version: minutes.version, kind: "comment", body: text(body), id_user: caller.idUser, user_name: name,
                 });
                 await auditMinutes(context, meeting, minutes, "minutes_note", `ملاحظة على ${minutes.reference}`);
-                await notify(caller, authorsOf(minutes, participants),
+                await notifyPeople(caller, authorsOf(minutes, participants),
                     `ملاحظة من ${name || "عضو"} على محضر «${meeting.subject}» (${minutes.reference}): ${text(body)}`.slice(0, 255));
                 return await reload(context, id);
             } catch (error) { rethrow("addMeetingMinutesNote", error); }

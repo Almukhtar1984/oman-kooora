@@ -141,6 +141,10 @@ export const MODULE_MUTATIONS = {
         "createMeetingMinutes", "saveMeetingMinutes", "submitMeetingMinutes", "returnMeetingMinutes",
         "forwardMeetingMinutes", "approveMeetingMinutes", "reopenMeetingMinutes", "deleteMeetingMinutes",
         "addMeetingMinutesNote", "signMeetingMinutes", "saveMinutesSigners",
+        // المرحلة الثالثة: القرارات والتوصيات ومتابعة تنفيذها.
+        "saveMeetingDecision", "deleteMeetingDecision", "deleteMeetingDecisionFile", "updateMeetingDecision",
+        "assignMeetingDecision", "closeMeetingDecision", "returnMeetingDecision", "cancelMeetingDecision",
+        "reactivateMeetingDecision",
     ],
     news: ["createBlog", "updateBlog", "deleteBlog", "draftNews", "generateMatchNews", "draftMatchNews"],
     forms: ["createForm", "updateForm", "deleteForm"],

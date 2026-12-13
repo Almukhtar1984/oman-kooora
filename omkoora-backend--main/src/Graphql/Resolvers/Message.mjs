@@ -17,6 +17,7 @@ import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import { notifyNewMessage } from "../../Helpers/Notification/NotificationMessage.mjs";
 import { applySignOnSend, prepareSignOnSend } from "./Signature.mjs";
+import { linkableDecision } from "./MeetingDecision.mjs";
 import {
     attachmentProblem, commentNotice, commentProblem, commentRecipient, extensionOf,
 } from "../../Helpers/messageComments.mjs";
@@ -566,6 +567,9 @@ export const resolvers = {
                     receivers = resolved.receivers
                 }
 
+                // معاملةٌ من قرار اجتماع: لمن يدير قراراته، والقرار نافذ.
+                const decision = await linkableDecision(context, content.id_meeting_decision)
+
                 // يُفحص كل ملف قبل أن يُكتب شيء — ورمز التوقيع كذلك.
                 const [files, logo] = await Promise.all([readUploads(content.attachment), readLogo(content.logo)])
                 const signer = sign ? await prepareSignOnSend(context, sign) : null
@@ -577,6 +581,7 @@ export const resolvers = {
                     ...sender,
                     id_user_sender:     caller.idUser || null,
                     id_parent_message:  parent?.id || null,
+                    id_meeting_decision: decision?.id || null,
                 }
 
                 let rows
@@ -722,6 +727,7 @@ export const resolvers = {
                             ...sender,
                             id_user_sender:     caller.idUser || draft.id_user_sender || null,
                             id_parent_message:  draft.id_parent_message || null,
+                            id_meeting_decision: draft.id_meeting_decision || null,
                             reference,
                             id_team_receiver,
                         }, { transaction }))

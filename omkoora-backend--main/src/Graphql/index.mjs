@@ -18,7 +18,7 @@ import {
     resolversAssembly,
     resolversMessage,
     resolversExpense,
-    resolversMeeting, resolversMeetingMinutes,
+    resolversMeeting, resolversMeetingMinutes, resolversMeetingDecision,
     resolversBlog,
     resolversForm,
     resolversPermission,
@@ -59,7 +59,7 @@ import {
     typeDefsAssembly,
     typeDefsMessage,
     typeDefsExpense,
-    typeDefsMeeting, typeDefsMeetingMinutes,
+    typeDefsMeeting, typeDefsMeetingMinutes, typeDefsMeetingDecision,
     typeDefsBlog,
     typeDefsForm,
     typeDefsPermission,
@@ -178,7 +178,7 @@ const resolvers = {
 let schema = makeExecutableSchema({
     typeDefs: [
         typeDefs, typeDefsUser, typeDefsClub, typeDefsTeam, typeDefsMembers, typeDefsPlayers, typeDefsTechnicalApparatus, typeDefsBlog,
-        typeDefsClubManagement, typeDefsTransfer, typeDefsRequest, typeDefsAssembly, typeDefsMessage, typeDefsExpense, typeDefsMeeting, typeDefsMeetingMinutes,
+        typeDefsClubManagement, typeDefsTransfer, typeDefsRequest, typeDefsAssembly, typeDefsMessage, typeDefsExpense, typeDefsMeeting, typeDefsMeetingMinutes, typeDefsMeetingDecision,
         typeDefsForm, typeDefsPermission, typeDefsStadium, typeDefsLeague,typeSanction,typeActionLogs,typeNotification,typeExternal,typeStat,
         typeDefsEvent, typeCommittee, typeMemberPayment, typePortal, typeMobileStats, typeDefsAcademy, typeDefsStore, typeDefsAi,
         typeDefsPlayerRelease, typeDefsPendingRequests, typeDefsMembership, typeDefsClubFees, typeDefsRequestFlow,
@@ -186,7 +186,7 @@ let schema = makeExecutableSchema({
     ],
     resolvers: [
         resolvers, resolversUser, resolversClub, resolversTeam, resolversMembers, resolversPlayers, resolversTechnicalApparatus, resolversBlog,
-        resolversClubManagement, resolversTransfer, resolversRequest, resolversAssembly, resolversMessage, resolversExpense, resolversMeeting, resolversMeetingMinutes,
+        resolversClubManagement, resolversTransfer, resolversRequest, resolversAssembly, resolversMessage, resolversExpense, resolversMeeting, resolversMeetingMinutes, resolversMeetingDecision,
         resolversForm, resolversPermission, resolversStadium, resolversLeague,resolversSanction,resolversActionLogs,resolversNotification,resolversExternal,resolversStat,
         resolversEvent, resolversCommittee, resolversMemberPayment, resolversPortal, resolversMobileStats, resolversAcademy, resolversStore, resolversAi,
         resolversPlayerRelease, resolversPendingRequests, resolversMembership, resolversClubFees, resolversRequestFlow,

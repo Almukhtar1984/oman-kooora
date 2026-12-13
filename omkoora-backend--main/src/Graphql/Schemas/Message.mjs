@@ -102,6 +102,8 @@ export const typeDefs = gql`
         id_parent_message: ID
         # تعديل المسودة: مرفقاتٌ تُزال منها.
         remove_attachments: [ID]
+        # معاملةٌ حُوِّل إليها قرار اجتماع (القسم 17 من وثيقة الاجتماعات).
+        id_meeting_decision: ID
     }
     
     type Attachment {

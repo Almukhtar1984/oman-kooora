@@ -165,6 +165,23 @@ export const typeDefs = gql`
         files:       [MinutesFileRef!]!
     }
 
+    "القرار كما كُتب في المحضر؛ وتنفيذه في MeetingDecision."
+    type MinutesDecision {
+        id:            ID!
+        number:        Int!
+        reference:     String!
+        kind:          String!
+        kindLabel:     String
+        text:          String!
+        agendaNumber:  Int
+        agendaTitle:   String
+        responsible:   String
+        dueDate:       String
+        priority:      String
+        priorityLabel: String
+        files:         [MinutesFileRef!]!
+    }
+
     type MinutesSigner {
         id:             ID!
         role:           String!
@@ -206,6 +223,7 @@ export const typeDefs = gql`
         attendance:       [MinutesAttendee!]!
         agenda:           [MinutesAgendaItem!]!
         bodyHtml:         String
+        decisions:        [MinutesDecision!]!
         closingNotes:     String
         files:            [MinutesFileRef!]!
         signers:          [MinutesSigner!]!

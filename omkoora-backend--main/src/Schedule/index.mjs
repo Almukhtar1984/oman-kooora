@@ -3,6 +3,7 @@ import {cleanUp as cleanUpExpiredLoan} from "./loanCleanup.mjs"
 import {cleanUp as cleanUpExpiredSanctions} from "./sanctionCleanup.mjs"
 import {cleanUp as stopTeamsWhoseRegistrationEnded} from "./teamRegistrationExpiry.mjs"
 import { sendDueReminders as remindUpcomingMeetings } from "./meetingReminders.mjs"
+import { sendDecisionNotices as remindDecisionOwners } from "./decisionReminders.mjs"
 
 // A stand-by instance (started during a zero-downtime deploy) must not run the
 // nightly clean-up as well, or expired loans/sanctions get processed twice.
@@ -22,5 +23,7 @@ if (process.env.DISABLE_CRON === "true") {
     // تذكير الاجتماعات القادمة خلال 24 ساعة — مرةً لكل اجتماع.
     cron.schedule('*/15 * * * *', () => {
         remindUpcomingMeetings();
+        // وقرارات الاجتماعات: اقتراب الاستحقاق، والتأخير.
+        remindDecisionOwners();
     });
 }

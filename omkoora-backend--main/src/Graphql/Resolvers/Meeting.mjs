@@ -8,7 +8,7 @@ import {
     Club, Team, Meeting, Attachment, Permission, ClubManagement, Members, Person, User, TechnicalApparatus,
     Committee, CommitteeMember, Assembly, Notification,
     MeetingType, MeetingParticipant, MeetingAgendaItem, MeetingFile, MeetingAuditLog,
-    MeetingMinutes, MeetingMinutesVersion,
+    MeetingMinutes, MeetingMinutesVersion, MeetingDecision,
 } from '../../Models/index.mjs';
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import * as M from "../../Helpers/meetings.mjs";
@@ -210,11 +210,36 @@ export const notifyParticipants = async (participants, body, { onlyAccepted = fa
     return targets.length;
 };
 
+/** يُبلَّغ المعنيّون مرةً لكل شخص، إلا من قام بالعملية. */
+export const notifyPeople = async (caller, people, body) => {
+    const seen = new Set([caller.idUser, caller.idPerson].filter(Boolean).map(String));
+    const targets = [];
+    for (const p of people.filter(Boolean)) {
+        const keys = [p.id_user, p.id_person].filter(Boolean).map(String);
+        if (!keys.length || keys.some((key) => seen.has(key))) continue;
+        keys.forEach((key) => seen.add(key));
+        targets.push(p);
+    }
+    await notifyParticipants(targets, body);
+};
+
 /** إشعارٌ لصاحب الاجتماع (النادي أو الفريق) في مركز إشعاراته. */
 export const notifyOwner = async (meeting, body) => {
     const scope = M.parseScopeKey(M.meetingScopeKey(meeting));
     if (!scope) return;
     await CreateDirectNotification({ body, id_club: scope.type === "club" ? scope.id : null, id_team: scope.type === "team" ? scope.id : null });
+};
+
+/** صاحب الاجتماع كما يظهر في رأس المحضر: النادي، والفريق إن كان الاجتماع له. */
+export const ownerOf = async (meeting) => {
+    const scope = M.parseScopeKey(M.meetingScopeKey(meeting));
+    const team = scope?.type === "team" ? await Team.findByPk(scope.id, { attributes: ["name", "logo", "id_club"], raw: true }) : null;
+    const idClub = scope?.type === "club" ? scope.id : team?.id_club;
+    const club = idClub ? await Club.findByPk(idClub, { attributes: ["name", "logo"], raw: true }) : null;
+    return {
+        idClub: idClub || null, clubName: club?.name || null, clubLogo: club?.logo || null,
+        teamName: team?.name || null, teamLogo: team?.logo || null,
+    };
 };
 
 const ownerName = async (meeting) => {
@@ -254,7 +279,7 @@ const CLUB_MANAGEMENT_TITLES = { "1": "مدير النادي", "2": "مشرف" }
 const ASSEMBLY_LIMIT = 2000;
 
 /** حسابات الأشخاص: id_person → id_user (حساب نادٍ أو فريق). */
-const accountsOf = async (personIds) => {
+export const accountsOf = async (personIds) => {
     const ids = [...new Set((personIds || []).filter(Boolean).map(String))];
     if (!ids.length) return new Map();
     const users = await User.findAll({ where: { id_person: { [Op.in]: ids }, role: { [Op.in]: ["2", "3"] } }, attributes: ["id", "id_person"], raw: true });
@@ -277,7 +302,7 @@ const notRejected = (extra = []) => ({
  * يعيد [{ source, source_id, id_person, id_user, name, title }] — كلها من سجلات النطاق نفسه:
  * معرّفٌ من نادٍ آخر لا يُوجد هنا، فيُرفض.
  */
-const candidates = async (scope, wanted = null) => {
+export const candidates = async (scope, wanted = null) => {
     const want = (source) => (wanted ? [...(wanted.get(source) || [])] : null);
     const idFilter = (source) => {
         const ids = want(source);
@@ -430,7 +455,7 @@ const assertCommittee = async (idCommittee, scope) => {
 };
 
 /** الملفات المرفوعة، مفحوصةً كلها قبل كتابة شيء. */
-const readUploads = async (uploads) => {
+export const readUploads = async (uploads) => {
     const files = await Promise.all(((await uploads) || []).map(async (upload) => await upload));
     if (files.length > MEETING_FILES_PER_UPLOAD) throw refuse(`${MEETING_FILES_PER_UPLOAD} ملفات على الأكثر في المرة الواحدة`, "INVALID_ATTACHMENT");
     for (const file of files) {
@@ -441,7 +466,7 @@ const readUploads = async (uploads) => {
 };
 
 /** يكتب الملفات في المجلد الخاص؛ وإن فشل أحدها مُحي ما كُتب قبله. */
-const storeUploads = async (files) => {
+export const storeUploads = async (files) => {
     const stored = [];
     try {
         for (const file of files) stored.push(await storeMeetingFile(file));
@@ -523,6 +548,14 @@ export const myInvitations = async (caller, { invitedOnly = true } = {}) => {
     return attachMinutes(await attachParticipants(await Meeting.findAll({ where: { id: { [Op.in]: ids } } })));
 };
 
+/** اجتماعات نطاق المستدعي وما يشارك فيه من غيره، كلٌّ مرةً واحدة. */
+export const listMeetings = async (caller, scope) => {
+    const own = scope ? await scopeMeetings(scope) : [];
+    const ids = new Set(own.map((meeting) => String(meeting.id)));
+    const others = caller.kind === "admin" ? [] : await myInvitations(caller, { invitedOnly: false });
+    return [...own, ...others.filter((meeting) => !ids.has(String(meeting.id)))];
+};
+
 const isPendingInvitation = (meeting, caller, now = new Date()) => {
     const mine = M.participantOf(meeting.__participants, caller);
     return Boolean(mine?.invited_at) && mine.response === "pending" && M.isUpcoming(meeting, now);
@@ -536,7 +569,7 @@ const sortUpcomingFirst = (meetings, now = new Date()) => {
 };
 
 /** هل الملف مرفقٌ في نسخةٍ معتمدة من محضر اجتماعه؟ */
-const inApprovedMinutes = async (file) => {
+export const inApprovedMinutes = async (file) => {
     const versions = await MeetingMinutesVersion.findAll({ where: { id_meeting: file.id_meeting }, attributes: ["snapshot"], raw: true });
     return versions.some((version) => MM.documentFileIds(MM.readSnapshot(version)).includes(String(file.id)));
 };
@@ -629,6 +662,18 @@ export const resolvers = {
             } catch (error) { rethrow("myMeetingInvitations", error); }
         },
 
+        meetingAccess: async (obj, args, context) => {
+            try {
+                const caller = await meetingCaller(context);
+                if (caller.kind === "admin") return true;
+                if (caller.kind !== "club" && caller.kind !== "team") return false;
+                if (M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.view) || M.canCreateMeeting(caller)) return true;
+                const mine = (person, user) => ({ [Op.or]: [{ [person]: caller.idPerson }, { [user]: caller.idUser }] });
+                return Boolean(await MeetingParticipant.count({ where: { ...mine("id_person", "id_user"), invited_at: { [Op.ne]: null } } }))
+                    || Boolean(await MeetingDecision.count({ where: { ...mine("id_person_responsible", "id_user_responsible"), issued_at: { [Op.ne]: null } } }));
+            } catch (error) { rethrow("meetingAccess", error); }
+        },
+
         meetingTypes: async (obj, args, context) => {
             try {
                 const caller = await meetingCaller(context);
@@ -639,6 +684,14 @@ export const resolvers = {
                     order: [["sort_order", "ASC"], ["name", "ASC"]],
                 });
             } catch (error) { rethrow("meetingTypes", error); }
+        },
+
+        meetingCommittees: async (obj, args, context) => {
+            try {
+                const caller = await meetingCaller(context);
+                if (!caller.idClub) return [];
+                return await Committee.findAll({ where: { id_club: caller.idClub }, attributes: ["id", "name"], order: [["name", "ASC"]], raw: true });
+            } catch (error) { rethrow("meetingCommittees", error); }
         },
 
         meetingPeople: async (obj, args, context) => {
@@ -668,7 +721,8 @@ export const resolvers = {
             try {
                 // ملفٌّ حُذف من الاجتماع يبقى مفتوحاً من النسخة المعتمدة التي حملته: الأرشيف لا ينقص.
                 const file = await MeetingFile.findByPk(id, { paranoid: false });
-                if (!file) throw refuse("الملف غير موجود", "NOT_FOUND");
+                // ملف القرار يُفتح من قراره (meetingDecisionFileLink): مستندات الإنجاز ليست لكل مدعوّ.
+                if (!file || file.id_decision) throw refuse("الملف غير موجود", "NOT_FOUND");
                 await viewable(context, file.id_meeting);
                 if (file.deletedAt && !(await inApprovedMinutes(file))) throw refuse("الملف غير موجود", "NOT_FOUND");
                 const link = signedFilePath(String(file.id));
@@ -688,6 +742,8 @@ export const resolvers = {
         ownerType: (meeting) => M.parseScopeKey(M.meetingScopeKey(meeting))?.type || null,
         meetingType: async (meeting, args, context) =>
             (meeting.id_meeting_type ? (await typesById(context)).get(String(meeting.id_meeting_type)) || null : null),
+        committee: async ({ id_committee }) =>
+            (id_committee ? Committee.findByPk(id_committee, { attributes: ["id", "name"], raw: true }) : null),
         meeting_date: (meeting) => M.effectiveDate(meeting),
         weekday: (meeting) => M.weekdayOf(M.effectiveDate(meeting)),
         start_time: (meeting) => M.normalizeTime(meeting.start_time),
@@ -710,7 +766,7 @@ export const resolvers = {
             where: { id_meeting: meeting.id }, order: [["sort_order", "ASC"], ["createdAt", "ASC"]],
         }),
         files: async (meeting) => MeetingFile.findAll({
-            where: { id_meeting: meeting.id, id_agenda_item: null }, order: [["createdAt", "ASC"]],
+            where: { id_meeting: meeting.id, id_agenda_item: null, id_decision: null }, order: [["createdAt", "ASC"]],
         }),
         permissions: async (meeting, args, context) => {
             const caller = await meetingCaller(context);
@@ -956,6 +1012,9 @@ export const resolvers = {
                 const previous = M.effectiveStatus(meeting);
                 if (previous === status) return meeting;
                 if (await minutesOf(meeting)) throw refuse("لهذا الاجتماع محضر — احذف مسودته قبل تغيير حالة الاجتماع", "INVALID_STATE");
+                if (await MeetingDecision.count({ where: { id_meeting: meeting.id } })) {
+                    throw refuse("سُجّلت لهذا الاجتماع قرارات — احذفها قبل تغيير حالة الاجتماع", "INVALID_STATE");
+                }
                 await meeting.update({
                     status,
                     status_reason: status === "cancelled" || status === "postponed" ? text(reason) : null,
@@ -1090,6 +1149,8 @@ export const resolvers = {
                 if (blocked) throw refuse(blocked, "INVALID_STATE");
                 await DB.transaction(async (transaction) => {
                     await MeetingFile.destroy({ where: { id_agenda_item: item.id }, transaction });
+                    // القرار يبقى، بلا بند.
+                    await MeetingDecision.update({ id_agenda_item: null }, { where: { id_agenda_item: item.id }, transaction });
                     await item.destroy({ transaction });
                 });
                 await audit(context, { meeting, entityType: "agenda_item", entityId: item.id, action: "agenda_delete", summary: `حذف البند «${item.title}»` });
@@ -1139,7 +1200,7 @@ export const resolvers = {
         deleteMeetingFile: async (obj, { id }, context) => {
             try {
                 const file = await MeetingFile.findByPk(id);
-                if (!file) throw refuse("الملف غير موجود", "NOT_FOUND");
+                if (!file || file.id_decision) throw refuse("الملف غير موجود", "NOT_FOUND");
                 const { meeting } = await editable(context, file.id_meeting);
                 // يبقى الملف في المجلد الخاص: الحذف من الاجتماع، والأثر في السجل.
                 await file.destroy();

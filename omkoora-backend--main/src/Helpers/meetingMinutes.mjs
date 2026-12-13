@@ -209,7 +209,7 @@ const time = (value) => M.normalizeTime(value);
 
 /**
  * المحضر من بيانات الاجتماع تلقائياً — شكلٌ واحد للعرض والطباعة والحفظ عند الاعتماد.
- * decisions للمرحلة الثالثة: فارغةٌ اليوم، ولا تُعرض وهي فارغة.
+ * decisions جاهزةً من decisionsForDocument (Helpers/meetingDecisions.mjs).
  */
 export const buildMinutesDocument = ({
     meeting, participants = [], agenda = [], files = [], minutes, owner = {}, typeName = null, signerGroups = DEFAULT_SIGNERS,
@@ -249,7 +249,7 @@ export const buildMinutesDocument = ({
         bodyHtml: minutes.body_html || "",
         closingNotes: minutes.closing_notes || null,
         decisions,
-        files: files.filter((f) => !f.id_agenda_item).map(fileRow),
+        files: files.filter((f) => !f.id_agenda_item && !f.id_decision).map(fileRow),
         signers: signersOf(participants, signerGroups).map((p) => ({
             id: String(p.id), role: p.role, roleLabel: M.participantRoleLabel(p.role), name: p.name, title: p.title || null,
             hasAccount: Boolean(p.id_user),
@@ -257,9 +257,9 @@ export const buildMinutesDocument = ({
     };
 };
 
-/** كل ملفات الوثيقة: مرفقات الاجتماع ومرفقات بنوده. */
+/** كل ملفات الوثيقة: مرفقات الاجتماع ومرفقات بنوده وقراراته. */
 export const documentFileIds = (doc) => [
-    ...(doc?.files || []), ...(doc?.agenda || []).flatMap((item) => item.files || []),
+    ...(doc?.files || []), ...(doc?.agenda || []).flatMap((item) => item.files || []), ...(doc?.decisions || []).flatMap((d) => d.files || []),
 ].map((f) => String(f.id));
 
 /** بصمة النسخة المعتمدة: التوقيع عليها هي بعينها. */
