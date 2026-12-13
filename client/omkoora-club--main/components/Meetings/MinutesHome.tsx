@@ -41,7 +41,9 @@ const MinutesCard = ({ row, onOpen }: { row: any; onOpen: (id: string) => void }
 
 export const MinutesHome = () => {
     const router = useRouter();
-    const [search, setSearch] = useState("");
+    // ?search= من «ويطابق البحث أيضاً» في قائمة الاجتماعات.
+    const [typed, setSearch] = useState<string | null>(null);
+    const search = typed ?? (typeof router.query.search === "string" ? router.query.search : "");
     const [debounced] = useDebouncedValue(search, 300);
     const [idType, setIdType] = useState<string | null>(null);
     const [from, setFrom] = useState("");
@@ -79,7 +81,7 @@ export const MinutesHome = () => {
                     <Title order={2} color="#1E3A8A" weight={700}>محاضر الاجتماعات</Title>
                     <Text color="gray.6">إعداد المحاضر واعتمادها وتوقيعها، وأرشيف المعتمد منها</Text>
                 </Box>
-                <SectionNav active="minutes" waiting={dash?.minutesMine} />
+                <SectionNav active="minutes" dash={dash} />
 
                 <SimpleGrid cols={kpis.length} mb="lg" spacing="sm" breakpoints={[{ maxWidth: "md", cols: Math.min(2, kpis.length), spacing: "xs" }]}>
                     {kpis.map((kpi) => <KpiCard key={kpi.tab} label={kpi.label} value={kpi.value} color={kpi.color} active={tab === kpi.tab} onClick={() => setTab(kpi.tab)} />)}

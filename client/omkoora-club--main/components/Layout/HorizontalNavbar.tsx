@@ -23,7 +23,7 @@ import {
 // Public league/competitions site. Override with NEXT_PUBLIC_LEAGUE_URL.
 const LEAGUE_URL = process.env.NEXT_PUBLIC_LEAGUE_URL || "https://league.omkooora.com";
 import useStore from "../../store/useStore";
-import { useClubPendingRequests } from "../../graphql";
+import { useClubPendingRequests, useMeetingAccess } from "../../graphql";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -181,6 +181,11 @@ const HorizontalNavbar = () => {
         return false;
     };
 
+    // ومن دُعي إلى اجتماعٍ أو كُلّف بقرارٍ يصل إليه ولو لم تكن له صلاحية «عرض» الاجتماعات.
+    const mayViewMeetings = hasPermission("meetings", "1");
+    const { data: accessData } = useMeetingAccess(!userData || mayViewMeetings);
+    const seesMeetings = mayViewMeetings || Boolean(accessData?.meetingAccess);
+
     // الطلبات المعلّقة: العدّاد الأحمر على الشريط، محسوب من العمل نفسه.
     const { data: pendingData } = useClubPendingRequests();
     const pendingTotal = pendingData?.clubPendingRequests?.total || 0;
@@ -218,7 +223,7 @@ const HorizontalNavbar = () => {
             ],
         },
         { path: '/messages', label: 'المراسلات', icon: <Inbox size={20} />, show: hasPermission("inbox", "1") || hasPermission("outbox", "1"), badge: messagesPending },
-        { path: '/meetings', also: ['/meetings/minutes', '/meetings/[id]'], label: 'الاجتماعات', icon: <CalendarEvent size={20} />, show: hasPermission("meetings", "1") },
+        { path: '/meetings', also: ['/meetings/minutes', '/meetings/decisions', '/meetings/decisions/[id]', '/meetings/reports', '/meetings/[id]'], label: 'الاجتماعات', icon: <CalendarEvent size={20} />, show: seesMeetings },
         { path: LEAGUE_URL, label: 'المسابقات', icon: <Trophy size={20} />, external: true, show: true, module: "competitions" },
         { path: '/blog', label: 'الأخبار', icon: <Article size={20} />, show: hasPermission("blogs", "1") },
         { path: '/forms', label: 'الاستمارات', icon: <FileText size={20} />, show: hasPermission("forms", "1") },

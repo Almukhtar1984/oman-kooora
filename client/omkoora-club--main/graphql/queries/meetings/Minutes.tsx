@@ -12,6 +12,7 @@ const DOCUMENT = `
     secretary { name title }
     attendance { name title role roleLabel attendance attendanceLabel checkIn checkOut note }
     agenda { number title description discussion files { id label } }
+    decisions { number reference kindLabel text agendaNumber agendaTitle responsible dueDate priority priorityLabel files { id label } }
     bodyHtml closingNotes
     files { id label }
     signers { role roleLabel name title hasAccount signed signedAt signatureImage }

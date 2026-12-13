@@ -8,6 +8,7 @@ export const MeetingDashboard = gql`
         meetingDashboard {
             total upcoming held postponed cancelled thisMonth pendingInvitations
             minutesDraft minutesPending minutesApproved minutesMine
+            decisions { total new inProgress completed late cancelled closing mine assigned }
             canView canCreate canManageTypes
             nextMeeting { id reference subject meeting_date weekday start_time end_time location mode modeLabel }
         }
@@ -55,6 +56,7 @@ export const MeetingDetails = gql`
             invitations_sent_at createdAt
             chairName secretaryName
             meetingType { id name }
+            committee { id name }
             club { id name }
             team { id name }
             participants {
@@ -70,7 +72,11 @@ export const MeetingDetails = gql`
             }
             files { id label mime size_bytes isImage createdAt }
             attachment { id content }
-            permissions { canEdit canDelete canInvite canAttend canRespond lockReason canCreateMinutes minutesBlocker }
+            permissions { canEdit canDelete canInvite canAttend canRespond lockReason canCreateMinutes minutesBlocker canAddDecision decisionsBlocker }
+            decisions {
+                id reference kind kindLabel text priority priorityLabel issued status statusLabel daysLate progress dueDate awaitingClosure
+                idAgendaItem agendaTitle responsibleKey responsible { name title hasAccount isMe } permissions { canEdit canDelete }
+            }
             minutes { id reference status statusLabel version }
             log { id action summary user_name createdAt }
         }
@@ -80,6 +86,18 @@ export const MeetingDetails = gql`
 export const MeetingTypes = gql`
     query MeetingTypes {
         meetingTypes { id name code isDefault minutesSigners }
+    }
+`;
+
+export const MeetingCommittees = gql`
+    query MeetingCommittees {
+        meetingCommittees { id name }
+    }
+`;
+
+export const MeetingAccess = gql`
+    query MeetingAccess {
+        meetingAccess
     }
 `;
 

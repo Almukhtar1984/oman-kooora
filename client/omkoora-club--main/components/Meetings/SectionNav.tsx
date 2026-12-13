@@ -1,20 +1,21 @@
 import { Badge, Button, Group } from "@mantine/core";
 import { useRouter } from "next/router";
 import React from "react";
-import { CalendarEvent, FileText } from "tabler-icons-react";
+import { CalendarEvent, FileText, Gavel, ReportAnalytics } from "tabler-icons-react";
 
-// أقسام «الاجتماعات والمحاضر» (وثيقة العميل، القسم 2). ما لم يُبنَ بعد لا يظهر.
+// أقسام «الاجتماعات والمحاضر» (وثيقة العميل، القسم 2)، وعلى كلٍّ ما ينتظر المستخدم فيه.
 // الملف نفسه في اللوحتين.
 
-type Props = { active: "meetings" | "minutes"; waiting?: number | null };
+type Section = "meetings" | "minutes" | "decisions" | "reports";
+type Props = { active: Section; dash?: any };
 
-export const SectionNav = ({ active, waiting }: Props) => {
+export const SectionNav = ({ active, dash }: Props) => {
     const router = useRouter();
-    const item = (key: Props["active"], label: string, path: string, icon: React.ReactNode, badge?: React.ReactNode) => (
+    const item = (key: Section, label: string, path: string, icon: React.ReactNode, waiting?: number | null) => (
         <Button
             variant={active === key ? "filled" : "default"}
             leftIcon={icon}
-            rightIcon={badge}
+            rightIcon={waiting ? <Badge color="red" variant="filled" size="sm">{waiting}</Badge> : undefined}
             aria-current={active === key ? "page" : undefined}
             onClick={() => router.push(path)}
         >
@@ -23,9 +24,10 @@ export const SectionNav = ({ active, waiting }: Props) => {
     );
     return (
         <Group spacing="xs" mb="lg">
-            {item("meetings", "الاجتماعات", "/meetings", <CalendarEvent size={18} />)}
-            {item("minutes", "المحاضر", "/meetings/minutes", <FileText size={18} />,
-                waiting ? <Badge color="red" variant="filled" size="sm">{waiting}</Badge> : undefined)}
+            {item("meetings", "الاجتماعات", "/meetings", <CalendarEvent size={18} />, dash?.pendingInvitations)}
+            {item("minutes", "المحاضر", "/meetings/minutes", <FileText size={18} />, dash?.minutesMine)}
+            {item("decisions", "القرارات", "/meetings/decisions", <Gavel size={18} />, dash?.decisions?.mine)}
+            {dash?.canView ? item("reports", "التقارير", "/meetings/reports", <ReportAnalytics size={18} />) : null}
         </Group>
     );
 };

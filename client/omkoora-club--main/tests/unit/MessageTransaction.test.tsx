@@ -34,6 +34,16 @@ describe("MessageTransaction", () => {
         expect(screen.getByText("رد: طلب ملعب (هذه الرسالة)")).toBeInTheDocument();
     });
 
+    it("تقول عن أي قرارٍ صدرت، ورابطه لمن يراه", () => {
+        const meetingDecision = { id: "d1", reference: "DEC-2026-0001", kindLabel: "قرار", minutesReference: "MIN-2026-0001" };
+        const { unmount } = mount({ message: { ...MESSAGE, meetingDecision } });
+        expect(screen.getByText("DEC-2026-0001").closest("a")?.getAttribute("href")).toBe("/meetings/decisions/d1");
+        expect(document.querySelector("[data-meeting-decision]")?.textContent).toContain("MIN-2026-0001");
+        unmount();
+        mount({ message: { ...MESSAGE, meetingDecision: { ...meetingDecision, id: null } } });
+        expect(screen.getByText("DEC-2026-0001").closest("a")).toBeNull();
+    });
+
     it("lets the receiver reply", () => {
         const onReply = vi.fn();
         mount({ canReply: true, onReply });

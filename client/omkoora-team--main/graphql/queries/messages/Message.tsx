@@ -64,6 +64,13 @@ export const Message = gql`
             sender_archived
             sender_name
             id_parent_message
+            # القرار الذي حُوِّل إلى هذه المعاملة (نظام الاجتماعات).
+            meetingDecision {
+                id
+                reference
+                kindLabel
+                minutesReference
+            }
             # المعاملة كلها: الأصل ورُدوده.
             thread {
                 id

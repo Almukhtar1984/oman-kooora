@@ -18,6 +18,7 @@ vi.mock("../../store/useStore", () => ({
 // رقما «الطلبات» و«طلباتي» يُقرآن من الخادم: ما ينتظر الفريق، ودوره على مسار طلباته.
 vi.mock("../../graphql", () => ({
     useMyRequestFlows: () => [vi.fn(), { data: { myRequestFlows: [] } }],
+    useMeetingAccess: () => ({ data: undefined }),
     useTeamPendingRequests: () => ({ data: { teamPendingRequests: { total: 0, groups: [] } } }),
 }));
 import HorizontalNavbar from "../../components/Layout/HorizontalNavbar";

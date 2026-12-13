@@ -207,6 +207,7 @@ export const filterPerson = (search: string, item: { label?: string }) =>
 export type MeetingForm = {
     title: string;
     id_meeting_type: string | null;
+    id_committee: string | null;
     meeting_date: string;
     start_time: string;
     end_time: string;
@@ -218,7 +219,7 @@ export type MeetingForm = {
 };
 
 export const emptyForm = (): MeetingForm => ({
-    title: "", id_meeting_type: null, meeting_date: "", start_time: "", end_time: "",
+    title: "", id_meeting_type: null, id_committee: null, meeting_date: "", start_time: "", end_time: "",
     location: "", mode: "in_person", remote_link: "", notes: "", participants: [],
 });
 
@@ -226,6 +227,7 @@ export const emptyForm = (): MeetingForm => ({
 export const formFromMeeting = (meeting: any): MeetingForm => ({
     title: meeting?.subject || "",
     id_meeting_type: meeting?.meetingType?.id || null,
+    id_committee: meeting?.committee?.id || null,
     meeting_date: meeting?.meeting_date || "",
     start_time: meeting?.start_time || "",
     end_time: meeting?.end_time || "",
@@ -265,6 +267,7 @@ export const formProblems = (form: MeetingForm): Record<string, string> => {
 export const toMeetingInput = (form: MeetingForm) => ({
     title: form.title.trim(),
     id_meeting_type: form.id_meeting_type,
+    id_committee: form.id_committee,
     meeting_date: form.meeting_date,
     start_time: form.start_time,
     end_time: form.end_time || null,
@@ -340,4 +343,7 @@ export const LOG_LABELS: Record<string, string> = {
     minutes_create: "إعداد المحضر", minutes_save: "حفظ المحضر", minutes_submit: "إرسال للمراجعة", minutes_return: "إعادة للمقرر",
     minutes_forward: "إرسال للاعتماد", minutes_approve: "اعتماد المحضر", minutes_reopen: "إعادة فتح المحضر",
     minutes_delete: "حذف مسودة المحضر", minutes_note: "ملاحظة على المحضر", minutes_sign: "توقيع المحضر",
+    decision_add: "تسجيل قرار", decision_update: "تعديل قرار", decision_delete: "حذف قرار", decision_assign: "تكليف",
+    decision_progress: "تحديث تنفيذ", decision_close: "إغلاق قرار", decision_return: "إعادة للتنفيذ", decision_cancel: "إلغاء قرار",
+    decision_reactivate: "إعادة تفعيل قرار",
 };

@@ -67,6 +67,15 @@ vi.mock("../../graphql", () => {
     useAddMeetingMinutesNote: mutation(vi.fn()),
     useSignMeetingMinutes: mutation(vi.fn()),
     useSaveMinutesSigners: mutation(vi.fn()),
+    // والقرارات تبويبٌ فيها (اختباراتها في Decisions.test.tsx).
+    useMeetingCommittees: () => ({ data: { meetingCommittees: [{ id: "c1", name: "لجنة المسابقات" }] } }),
+    useMeetingSearchElsewhere: (search: string) => ({ data: search ? { meetingMinutesList: { total: 0 }, meetingDecisions: { total: 2 } } : undefined }),
+    useMeetingDecision: () => ({ data: undefined, loading: false }),
+    useMeetingDecisionPeople: () => ({ data: { meetingDecisionPeople: [] }, loading: false }),
+    useMeetingDecisionFileLink: () => [vi.fn()],
+    useSaveMeetingDecision: mutation(vi.fn()),
+    useDeleteMeetingDecision: mutation(vi.fn()),
+    useDeleteMeetingDecisionFile: mutation(vi.fn()),
     useSignatureSettings: () => [vi.fn(), { data: undefined, loading: false }],
     useUploadSignatureAsset: mutation(vi.fn()),
     useRemoveSignatureAsset: mutation(vi.fn()),
@@ -117,11 +126,25 @@ describe("صفحة الاجتماعات", () => {
         expect(h.listFilter.tab).toBe("upcoming");
     });
 
-    it("لا تظهر أقسام المراحل القادمة (المحاضر، القرارات، التقارير)", () => {
+    it("أقسامها وما ينتظر في كلٍّ منها؛ والتقارير لمن يملك العرض وحده", () => {
+        h.dashboard = { ...h.dashboard, minutesMine: 2, decisions: { total: 5, inProgress: 2, completed: 1, late: 1, mine: 1 } };
+        const view = wrap(<MeetingsHome />);
+        for (const name of [/^الاجتماعات/, /^المحاضر\s*2$/, /^القرارات\s*1$/, "التقارير"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "متأخرة: 1" }));
+        expect(h.push).toHaveBeenCalledWith("/meetings/decisions?tab=late");
+        view.unmount();
+        h.dashboard = { ...h.dashboard, canView: false };
         wrap(<MeetingsHome />);
-        for (const label of ["محاضر الاجتماعات", "القرارات والتوصيات", "متابعة تنفيذ القرارات", "التقارير", "الأرشيف"]) {
-            expect(screen.queryByText(label)).not.toBeInTheDocument();
-        }
+        expect(screen.queryByRole("button", { name: "التقارير" })).not.toBeInTheDocument();
+    });
+
+    it("والبحث يدلّ على ما يطابقه في المحاضر والقرارات", async () => {
+        wrap(<MeetingsHome />);
+        expect(screen.queryByText(/ويطابق البحث أيضاً/)).not.toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText("بحث في الاجتماعات"), { target: { value: "الملعب" } });
+        const link = await screen.findByText("القرارات (2)");
+        expect(link.closest("a")?.getAttribute("href")).toBe(`/meetings/decisions?tab=all&search=${encodeURIComponent("الملعب")}`);
+        expect(screen.queryByText(/^المحاضر \(/)).not.toBeInTheDocument();
     });
 
     it("المؤشر يفتح قائمته", () => {

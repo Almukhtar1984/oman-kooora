@@ -5,3 +5,6 @@ export * from "./MinutesPanel";
 export * from "./MeetingFormModal";
 export * from "./ParticipantPicker";
 export * from "./InvitationActions";
+export * from "./DecisionsHome";
+export * from "./DecisionView";
+export * from "./ReportsHome";

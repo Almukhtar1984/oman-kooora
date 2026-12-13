@@ -509,3 +509,13 @@ describe("AddMessage (team) — «رد»", () => {
     });
 });
 
+describe("AddMessage (team) — قرار اجتماع", () => {
+    it("يُفتح بنصّ القرار إلى النادي، والرسالة مربوطةٌ به", async () => {
+        const fromDecision = { id: "dec-1", subject: "بشأن تنفيذ القرار DEC-2026-0001", content: "<p>نصّ القرار</p>", priority: "normal" };
+        await renderModal({ fromDecision } as any);
+        await waitFor(() => expect(subjectInput().value).toBe(fromDecision.subject));
+        fireEvent.click(submitButton());
+        await waitFor(() => expect(h.createMessage).toHaveBeenCalledTimes(1));
+        expect(h.createMessage.mock.calls[0][0].variables.content).toMatchObject({ subject: fromDecision.subject, content: "<p>نصّ القرار</p>", id_team_receiver: null, id_meeting_decision: "dec-1" });
+    });
+});

@@ -17,6 +17,7 @@ vi.mock("../../store/useStore", () => ({
 }));
 vi.mock("../../graphql", () => ({
     useClubPendingRequests: () => ({ data: { clubPendingRequests: { total: 0 } } }),
+    useMeetingAccess: () => ({ data: undefined }),
 }));
 
 import HorizontalNavbar from "../../components/Layout/HorizontalNavbar";

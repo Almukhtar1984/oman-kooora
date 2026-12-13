@@ -56,6 +56,9 @@ type Props = {
     draftId?: string | null;
     // الرد على رسالة وصلت: يذهب إلى مُرسِلها ويحمل رقم معاملتها.
     replyTo?: any | null;
+    // قرار اجتماعٍ يُحوَّل إلى معاملة (وثيقة الاجتماعات، القسم 17): نصّه جاهزٌ للتعديل،
+    // والمعاملة تبقى مربوطةً به.
+    fromDecision?: { id: string; subject: string; content: string; priority: string } | null;
 } & ModalProps;
 
 // Only the extensions createMessage stores (see Resolvers/Message.mjs) — the
@@ -88,7 +91,7 @@ const initialValues = {
 
 const errorOf = (error: any, fallback: string) => error?.graphQLErrors?.[0]?.message || fallback;
 
-export const AddMessage = ({ draftId = null, replyTo = null, ...props }: Props) => {
+export const AddMessage = ({ draftId = null, replyTo = null, fromDecision = null, ...props }: Props) => {
     const userData = useStore((state: any) => state.userData);
     const idClub = userData?.person?.clubManagement?.club?.id;
     const clubName = userData?.person?.clubManagement?.club?.name;
@@ -187,6 +190,15 @@ export const AddMessage = ({ draftId = null, replyTo = null, ...props }: Props) 
         setValues({...initialValues, subject: replySubject(replyTo?.subject), priority: replyTo?.priority || null});
     }, [replyTo?.id, props.opened]);
 
+    // القرار: موضوعه ونصّه كما هُيّئا، والمستقبِل يختاره المُرسِل — لا «جميع الفرق» تلقائياً.
+    useEffect(() => {
+        if (!props.opened || !fromDecision || !editor) return;
+        setValues({...initialValues, recipients: "some", subject: fromDecision.subject, priority: fromDecision.priority});
+        fillEditor(fromDecision.content);
+    }, [fromDecision?.id, props.opened, Boolean(editor)]);
+    const decisionLink = fromDecision ? {id_meeting_decision: fromDecision.id} : {};
+    const refetchQueries = fromDecision ? [AllMessagesSender, "MeetingDecisionDetails"] : [AllMessagesSender];
+
     const receiverLabel = () => {
         if (isReply) return messageSenderName(replyTo) || "مُرسِل الرسالة";
         if (values.recipients === "all") return `جميع فرق النادي${teams.length ? ` (${teams.length})` : ""}`;
@@ -259,10 +271,11 @@ export const AddMessage = ({ draftId = null, replyTo = null, ...props }: Props) 
                 content: {
                     ...payload(formValues),
                     ...(isReply ? {id_parent_message: replyTo.id} : {}),
+                    ...decisionLink,
                 },
                 sign: signVariable(signIntent),
             },
-            refetchQueries: [AllMessagesSender],
+            refetchQueries,
             onCompleted: done,
             onError: failed,
         })
@@ -300,7 +313,7 @@ export const AddMessage = ({ draftId = null, replyTo = null, ...props }: Props) 
         if (isDraftEdit) {
             updateMessage({
                 variables: {id: draftId as string, content: draftContent(values)},
-                refetchQueries: [AllMessagesSender],
+                refetchQueries,
             }).then(saved).catch(failed);
             return;
         }
@@ -311,9 +324,10 @@ export const AddMessage = ({ draftId = null, replyTo = null, ...props }: Props) 
                     priority: values.priority as string,
                     is_draft: true,
                     ...(isReply ? {id_parent_message: replyTo.id} : {}),
+                    ...decisionLink,
                 }
             },
-            refetchQueries: [AllMessagesSender],
+            refetchQueries,
             onCompleted: saved,
             onError: failed,
         });

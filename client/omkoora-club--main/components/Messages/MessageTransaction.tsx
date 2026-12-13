@@ -1,5 +1,6 @@
-import { Accordion, Badge, Box, Button, Group, Paper, Select, SimpleGrid, Stack, Text } from "@mantine/core";
-import { ArrowBackUp } from "tabler-icons-react";
+import { Accordion, Anchor, Badge, Box, Button, Group, Paper, Select, SimpleGrid, Stack, Text } from "@mantine/core";
+import { ArrowBackUp, Gavel } from "tabler-icons-react";
+import Link from "next/link";
 import React from "react";
 import { RichTextBox } from "../RichTextEditor";
 import { AttachmentLinks } from "./AttachmentLinks";
@@ -75,6 +76,18 @@ export const MessageTransaction = ({
                         </Box>
                     )}
                 </SimpleGrid>
+                {message.meetingDecision && (
+                    <Group spacing={6} mt="sm" data-meeting-decision>
+                        <Gavel size={16} color="#1E3A8A" />
+                        <Text size="sm">
+                            صادرة عن {message.meetingDecision.kindLabel}{" "}
+                            {message.meetingDecision.id
+                                ? <Anchor component={Link} href={`/meetings/decisions/${message.meetingDecision.id}`}><bdi>{message.meetingDecision.reference}</bdi></Anchor>
+                                : <bdi>{message.meetingDecision.reference}</bdi>}
+                            {message.meetingDecision.minutesReference ? <>، المحضر <bdi>{message.meetingDecision.minutesReference}</bdi></> : null}
+                        </Text>
+                    </Group>
+                )}
                 {incoming && canReply && !message.is_draft && (
                     <Group position="left" mt="sm">
                         <Button size="xs" leftIcon={<ArrowBackUp size={14} />} onClick={() => onReply?.(message)}>رد</Button>

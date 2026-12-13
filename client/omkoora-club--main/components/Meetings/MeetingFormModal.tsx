@@ -6,7 +6,7 @@ import { DateInput, TimeInput } from "@mantine/dates";
 import { useMediaQuery } from "@mantine/hooks";
 import React, { useEffect, useState } from "react";
 import { AlertCircle, Calendar, Clock, Link as LinkIcon, MapPin, Paperclip } from "tabler-icons-react";
-import { useEditMeeting, useMeetingPeople, useMeetingTypes, useScheduleMeeting } from "../../graphql";
+import { useEditMeeting, useMeetingCommittees, useMeetingPeople, useMeetingTypes, useScheduleMeeting } from "../../graphql";
 import {
     emptyForm, formFromMeeting, formProblems, fromDateString, MeetingForm, MODE_OPTIONS, toDateString, toMeetingInput,
 } from "../../lib/helpers/meetings";
@@ -37,6 +37,7 @@ export const MeetingFormModal = ({ opened, onClose, meeting = null, onSaved }: P
     const editing = Boolean(meeting?.id);
     const mobile = useMediaQuery("(max-width: 48em)");
     const { data: typesData } = useMeetingTypes(!opened);
+    const { data: committeesData } = useMeetingCommittees(!opened);
     const { data: peopleData, loading: peopleLoading } = useMeetingPeople(!opened);
     const [schedule, { loading: scheduling }] = useScheduleMeeting();
     const [edit, { loading: saving }] = useEditMeeting();
@@ -72,13 +73,18 @@ export const MeetingFormModal = ({ opened, onClose, meeting = null, onSaved }: P
         types.push({ value: meeting.meetingType.id, label: meeting.meetingType.name });
     }
 
+    // اللجنة لنوع «اجتماع لجنة»: يُسمّيها تقرير اجتماعات اللجان.
+    const ofCommittee = (typesData?.meetingTypes || []).find((type: any) => type.id === form.id_meeting_type)?.code === "committee";
+    const committees = (committeesData?.meetingCommittees || []).map((c: any) => ({ value: c.id, label: c.name }));
+    if (meeting?.committee && !committees.some((c: any) => c.value === meeting.committee.id)) committees.push({ value: meeting.committee.id, label: meeting.committee.name });
+
     const submit = async () => {
         const problems = formProblems(form);
         setErrors(problems);
         setServerError(null);
         if (Object.keys(problems).length) return;
         try {
-            const input = toMeetingInput(form);
+            const input = toMeetingInput(ofCommittee ? form : { ...form, id_committee: null });
             const result = editing
                 ? await edit({ variables: { id: meeting.id, input, files } })
                 : await schedule({ variables: { input, files, sendInvitations: sendNow } });
@@ -124,6 +130,9 @@ export const MeetingFormModal = ({ opened, onClose, meeting = null, onSaved }: P
                             error={errors.id_meeting_type}
                             withinPortal
                         />
+                        {ofCommittee && committees.length ? (
+                            <Select label="اللجنة" placeholder="اختر اللجنة" clearable withinPortal data={committees} value={form.id_committee} onChange={(value) => update({ id_committee: value })} />
+                        ) : null}
                     </SimpleGrid>
                 </Section>
 

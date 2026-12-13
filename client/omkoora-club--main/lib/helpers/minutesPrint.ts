@@ -40,6 +40,18 @@ const attendanceTable = (attendance: any[]) => {
         rows.map((cells) => `<tr>${cells.map((cell, i) => `<td data-label="${head[i]}"${cell && cell !== "—" ? "" : ' class="blank"'}>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 };
 
+/** القرارات والتوصيات (القسم 7، البند 9): رقمها ونصّها وبندها، والمسؤول والاستحقاق. */
+const decisionsTable = (decisions: any[]) => {
+    const head = ["م", "النص", "المسؤول عن التنفيذ", "الاستحقاق", "الأولوية"];
+    const rows = decisions.map((d) => [
+        String(d.number),
+        `<div class="dref">${escapeHtml(d.kindLabel)} <bdi>${escapeHtml(d.reference)}</bdi>${d.agendaNumber ? ` — البند ${d.agendaNumber}` : ""}</div>${lines(d.text)}`,
+        escapeHtml(d.responsible || "—"), `<bdi>${escapeHtml(d.dueDate || "—")}</bdi>`, escapeHtml(d.priorityLabel || "—"),
+    ]);
+    return `<table class="grid decisions"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${
+        rows.map((cells, r) => `<tr>${cells.map((cell, i) => `<td data-label="${head[i]}"${(i === 2 && !decisions[r].responsible) || (i === 3 && !decisions[r].dueDate) ? ' class="blank"' : ""}>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+};
+
 const signatureBox = (signer: any, approved: boolean) => {
     const image = approved && signer.signed && isImageDataUrl(signer.signatureImage);
     const mark = image
@@ -79,7 +91,7 @@ export const minutesHtml = (doc: any, options: MinutesPrintOptions = {}) => {
     const attendance: any[] = doc?.attendance || [];
     const agenda: any[] = doc?.agenda || [];
     const discussed = agenda.filter((item) => item.discussion);
-    const files: any[] = [...(doc?.files || []), ...agenda.flatMap((item) => (item.files || []))];
+    const files: any[] = [...(doc?.files || []), ...agenda.flatMap((item) => (item.files || [])), ...(doc?.decisions || []).flatMap((d: any) => d.files || [])];
     const signers: any[] = doc?.signers || [];
 
     const sections: [string, string][] = [];
@@ -90,6 +102,7 @@ export const minutesHtml = (doc: any, options: MinutesPrintOptions = {}) => {
     }
     sections.push(["وقائع الاجتماع ومناقشاته", `<div class="body">${sanitizeLetterHtml(doc?.bodyHtml)}</div>${
         discussed.map((item) => `<div class="item"><h4>البند ${item.number}: ${escapeHtml(item.title)}</h4><div>${lines(item.discussion)}</div></div>`).join("")}`]);
+    if (doc?.decisions?.length) sections.push(["القرارات والتوصيات", decisionsTable(doc.decisions)]);
     if (doc?.closingNotes) sections.push(["الملاحظات الختامية", `<div>${lines(doc.closingNotes)}</div>`]);
     if (files.length) sections.push(["المرفقات", `<ol class="files">${files.map((file) => `<li>${escapeHtml(file.label || "مرفق")}</li>`).join("")}</ol>`]);
 
@@ -127,6 +140,7 @@ export const minutesHtml = (doc: any, options: MinutesPrintOptions = {}) => {
     .grid tr { page-break-inside: avoid; break-inside: avoid; }
     .grid th:first-child, .grid td:first-child { width: 34px; text-align: center; }
     .att.present { color: #047857; } .att.absent { color: #b91c1c; } .att.excused { color: #b45309; } .att.none { color: #6b7280; }
+    .decisions td:nth-child(2) { width: 52%; } .dref { font-size: 11.5px; color: #1e3a8a; font-weight: 700; }
     .agenda, .files { margin: 0; padding-inline-start: 22px; }
     .agenda li { margin-bottom: 5px; }
     .body p { margin: 0 0 8px; }
@@ -155,7 +169,8 @@ export const minutesHtml = (doc: any, options: MinutesPrintOptions = {}) => {
         .grid td, .grid td:first-child { display: block; width: auto; border: 0; padding: 0; text-align: right; }
         .grid td:first-child, .grid td.blank { display: none; }
         .grid td:nth-child(2) { font-weight: 700; }
-        .grid td:nth-child(n+5)::before { content: attr(data-label) ": "; color: #6b7280; }
+        .decisions td:nth-child(2) { width: auto; font-weight: 400; }
+        .grid td:nth-child(n+5)::before, .decisions td:nth-child(n+3)::before { content: attr(data-label) ": "; color: #6b7280; }
         .watermark { font-size: 30px; }
     }
     @media print {

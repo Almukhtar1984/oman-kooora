@@ -1,4 +1,4 @@
-import { ActionIcon, Box, Button, FileInput, Group, Paper, Stack, Text, Textarea, TextInput, ThemeIcon, Tooltip } from "@mantine/core";
+import { ActionIcon, Badge, Box, Button, FileInput, Group, Paper, Stack, Text, Textarea, TextInput, ThemeIcon, Tooltip } from "@mantine/core";
 import React, { useState } from "react";
 import { ArrowDown, ArrowUp, Paperclip, Pencil, Plus, Trash } from "tabler-icons-react";
 import { useDeleteMeetingAgendaItem, useReorderMeetingAgenda, useSaveMeetingAgendaItem } from "../../graphql";
@@ -125,6 +125,14 @@ export const AgendaPanel = ({ meeting, canEdit }: Props) => {
                                     <Box mt="xs" p="xs" sx={{ background: "#F9FAFB", borderRadius: 8, borderInlineStart: "3px solid #93C5FD" }}>
                                         <Text size="xs" weight={600} color="dimmed">المناقشات والملاحظات</Text>
                                         <Text size="sm" sx={{ whiteSpace: "pre-wrap" }}>{item.discussion}</Text>
+                                    </Box>
+                                ) : null}
+                                {(meeting.decisions || []).some((d: any) => d.idAgendaItem === item.id) ? (
+                                    <Box mt="xs" p="xs" sx={{ background: "#F9FAFB", borderRadius: 8, borderInlineStart: "3px solid #C4B5FD" }}>
+                                        <Text size="xs" weight={600} color="dimmed">القرارات والتوصيات</Text>
+                                        {(meeting.decisions || []).filter((d: any) => d.idAgendaItem === item.id).map((d: any) => (
+                                            <Text key={d.id} size="sm"><Badge size="xs" color="indigo" variant="light" radius="sm" mr={6} sx={{ direction: "ltr" }}>{d.reference}</Badge>{d.text}</Text>
+                                        ))}
                                     </Box>
                                 ) : null}
                                 {item.files?.length || canEdit ? (

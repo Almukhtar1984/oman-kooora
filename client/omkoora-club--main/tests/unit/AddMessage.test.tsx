@@ -551,3 +551,27 @@ describe("AddMessage (club) — «رد»", () => {
     });
 });
 
+describe("AddMessage (club) — قرار اجتماع", () => {
+    const fromDecision = { id: "dec-1", subject: "بشأن تنفيذ القرار DEC-2026-0001", content: "<p>نصّ القرار</p>", priority: "urgent" };
+
+    it("يُفتح بنصّ القرار، ولا يذهب إلى «جميع الفرق» ما لم يُختر المستقبِل", async () => {
+        await renderModal({ fromDecision } as any);
+        await waitFor(() => expect(subjectInput().value).toBe(fromDecision.subject));
+        expect((screen.getByLabelText("فرق محددة") as HTMLInputElement).checked).toBe(true);
+        fireEvent.click(submitButton());
+        expect(await screen.findByText("اختر فريقاً واحداً على الأقل")).toBeInTheDocument();
+        expect(h.createMessage).not.toHaveBeenCalled();
+    });
+
+    it("والرسالة مربوطةٌ به، وتُحدَّث صفحته", async () => {
+        await renderModal({ fromDecision } as any);
+        await waitFor(() => expect(subjectInput().value).toBe(fromDecision.subject));
+        fireEvent.click(screen.getByLabelText("جميع الفرق"));
+        await waitFor(() => expect((screen.getByLabelText("جميع الفرق") as HTMLInputElement).checked).toBe(true));
+        fireEvent.click(submitButton());
+        await waitFor(() => expect(h.createMessage).toHaveBeenCalledTimes(1));
+        const options = h.createMessage.mock.calls[0][0];
+        expect(options.variables.content).toMatchObject({ subject: fromDecision.subject, content: "<p>نصّ القرار</p>", priority: "urgent", id_meeting_decision: "dec-1" });
+        expect(options.refetchQueries).toContain("MeetingDecisionDetails");
+    });
+});

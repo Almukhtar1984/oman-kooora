@@ -5,7 +5,7 @@ import {
 import { useRouter } from "next/router";
 import React, { useEffect, useRef, useState } from "react";
 import {
-    AlertCircle, ArrowRight, Ban, CalendarEvent, CalendarTime, Clock, DotsVertical, FileText, History, ListNumbers, Lock, MapPin,
+    AlertCircle, ArrowRight, Ban, CalendarEvent, CalendarTime, Clock, DotsVertical, FileText, Gavel, History, ListNumbers, Lock, MapPin,
     Paperclip,
     Pencil, PlayerPause, Refresh, Send, Trash, User, Users, Video,
 } from "tabler-icons-react";
@@ -18,11 +18,12 @@ import { MeetingFormModal } from "./MeetingFormModal";
 import { MeetingFiles } from "./MeetingFiles";
 import { ParticipantsPanel } from "./ParticipantsPanel";
 import { AgendaPanel } from "./AgendaPanel";
+import { DecisionsPanel } from "./DecisionsPanel";
 import { MinutesPanel } from "./MinutesPanel";
 import { StatusModal } from "./StatusModal";
 import { errorText, toast } from "./feedback";
 
-// صفحة الاجتماع: بياناته، ودعوتك، والمدعوّون والحضور، وجدول الأعمال، والمحضر، والمرفقات، والسجل.
+// صفحة الاجتماع: بياناته، ودعوتك، والمدعوّون والحضور، وجدول الأعمال، والقرارات، والمحضر، والمرفقات، والسجل.
 // الملف نفسه في اللوحتين.
 
 const Fact = ({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) => (
@@ -45,8 +46,9 @@ export const MeetingView = ({ id }: { id: string }) => {
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [picked, setPicked] = useState<string | null>(null);
     const [unsaved, setUnsaved] = useState(false);
-    // ?tab=minutes من قائمة المحاضر ومن التنبيه يفتح المحضر مباشرةً.
-    const tab = picked || (router.query.tab === "minutes" ? "minutes" : "participants");
+    // ?tab=minutes من قائمة المحاضر ومن التنبيه يفتح المحضر مباشرةً؛ و?tab=decisions القرارات.
+    const asked = router.query.tab;
+    const tab = picked || (asked === "minutes" || asked === "decisions" ? asked : "participants");
     const meeting = data?.meeting;
     const tabList = useRef<HTMLDivElement>(null);
 
@@ -112,7 +114,7 @@ export const MeetingView = ({ id }: { id: string }) => {
                         <Box sx={{ minWidth: 0, flex: "1 1 320px" }}>
                             <Group spacing={8} mb={6}>
                                 <ReferenceBadge reference={meeting.reference} legacy={legacy} />
-                                {meeting.meetingType?.name ? <Badge color="gray" variant="light" radius="sm">{meeting.meetingType.name}</Badge> : null}
+                                {meeting.meetingType?.name ? <Badge color="gray" variant="light" radius="sm">{[meeting.meetingType.name, meeting.committee?.name].filter(Boolean).join(" — ")}</Badge> : null}
                                 {!legacy ? <StatusBadge status={meeting.status} label={meeting.statusLabel} /> : null}
                             </Group>
                             <Title order={2} color="#1E3A8A" sx={{ wordBreak: "break-word" }}>{meeting.subject}</Title>
@@ -212,6 +214,7 @@ export const MeetingView = ({ id }: { id: string }) => {
                             <Tabs.List ref={tabList} mb="md" sx={{ flexWrap: "nowrap", overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none", "& > button[data-active]": { boxShadow: "inset 0 -3px 0 #2563EB", color: "#1E40AF", fontWeight: 700 }, "& > button": { flex: "1 0 auto" } }}>
                                 <Tabs.Tab value="participants" icon={<Users size={16} />}>المدعوّون والحضور</Tabs.Tab>
                                 <Tabs.Tab value="agenda" icon={<ListNumbers size={16} />} rightSection={meeting.agendaItems?.length ? <Badge size="xs" variant="filled">{meeting.agendaItems.length}</Badge> : null}>جدول الأعمال</Tabs.Tab>
+                                <Tabs.Tab value="decisions" icon={<Gavel size={16} />} rightSection={meeting.decisions?.length ? <Badge size="xs" variant="filled">{meeting.decisions.length}</Badge> : null}>القرارات</Tabs.Tab>
                                 <Tabs.Tab value="minutes" icon={<FileText size={16} />} rightSection={unsaved ? <Badge size="xs" color="orange" variant="filled">لم يُحفظ</Badge> : null}>المحضر</Tabs.Tab>
                                 <Tabs.Tab value="files" icon={<Paperclip size={16} />}>المرفقات</Tabs.Tab>
                                 {meeting.log?.length ? <Tabs.Tab value="log" icon={<History size={16} />}>السجل</Tabs.Tab> : null}
@@ -221,6 +224,9 @@ export const MeetingView = ({ id }: { id: string }) => {
                             </Tabs.Panel>
                             <Tabs.Panel value="agenda">
                                 <AgendaPanel meeting={meeting} canEdit={Boolean(perms.canEdit) && meeting.status !== "cancelled"} />
+                            </Tabs.Panel>
+                            <Tabs.Panel value="decisions">
+                                <DecisionsPanel meeting={meeting} />
                             </Tabs.Panel>
                             <Tabs.Panel value="minutes">
                                 <MinutesPanel meeting={meeting} onDirtyChange={setUnsaved} />

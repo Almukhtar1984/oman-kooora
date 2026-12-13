@@ -1,7 +1,7 @@
 import { useLazyQuery, useMutation, useQuery } from "@apollo/client";
 import {
     AddMeetingFiles, DeleteMeeting, DeleteMeetingAgendaItem, DeleteMeetingFile, DeleteMeetingType, EditMeeting,
-    MeetingDashboard, MeetingDetails, MeetingFileLink, MeetingPeople, MeetingTypes, MeetingsList, MyMeetingInvitations,
+    MeetingAccess, MeetingCommittees, MeetingDashboard, MeetingDetails, MeetingFileLink, MeetingPeople, MeetingTypes, MeetingsList, MyMeetingInvitations,
     RecordMeetingAttendance, ReorderMeetingAgenda, RespondMeetingInvitation, SaveMeetingAgendaItem, SaveMeetingType,
     ScheduleMeeting, SendMeetingInvitations, SetMeetingStatus,
 } from "../../";
@@ -24,6 +24,9 @@ export const useMeetingDetails = (id?: string | null) =>
     useQuery(MeetingDetails, { variables: { id }, skip: !id, fetchPolicy: "cache-and-network" });
 
 export const useMeetingTypes = (skip = false) => useQuery(MeetingTypes, { fetchPolicy: "cache-and-network", skip });
+export const useMeetingCommittees = (skip = false) => useQuery(MeetingCommittees, { fetchPolicy: "cache-and-network", skip });
+/** لبند «الاجتماعات» في القائمة: من دُعي أو كُلّف بلا صلاحية «عرض». */
+export const useMeetingAccess = (skip = false) => useQuery(MeetingAccess, { skip });
 export const useMeetingPeople = (skip = false) => useQuery(MeetingPeople, { fetchPolicy: "cache-and-network", skip });
 export const useMeetingFileLink = () => useLazyQuery(MeetingFileLink, { fetchPolicy: "no-cache" });
 

@@ -11,16 +11,18 @@ import { useMeetingDashboard, useMeetingsList, useMeetingTypes, useMyMeetingInvi
 import {
     formatMeetingDay, fromDateString, isMeetingTab, MeetingTab, placeOf, TABS, timeRange, toDateString,
 } from "../../lib/helpers/meetings";
+import { waitingDecisionsText } from "../../lib/helpers/decisions";
 import { waitingMinutesText } from "../../lib/helpers/minutes";
 import { KpiCard } from "./KpiCard";
 import { MeetingCard } from "./MeetingCard";
 import { MeetingFormModal } from "./MeetingFormModal";
 import { MeetingTypesModal } from "./MeetingTypesModal";
+import { SearchElsewhere } from "./SearchElsewhere";
 import { SectionNav } from "./SectionNav";
+import { StatStrip } from "./StatStrip";
 
 // الاجتماعات (وثيقة العميل 2026-12-10، الأقسام 2–5 و12): لوحة المؤشرات، والاجتماع القادم،
-// والقائمة بالبحث والتصفية، ودعواتي. والمحاضر في قسمها. ما لم يُبنَ بعد (القرارات، التقارير) لا
-// يظهر هنا. الملف نفسه في لوحتي النادي والفريق: الخادم يقول ما يحقّ لكلٍّ منهما.
+// والقائمة بالبحث والتصفية، ودعواتي، ومؤشرات المحاضر والقرارات بروابطها. الملف نفسه في لوحتي النادي والفريق: الخادم يقول ما يحقّ لكلٍّ منهما.
 
 type Kpi = { key: string; label: string; value: number; color: string; tab: MeetingTab };
 
@@ -57,7 +59,7 @@ export const MeetingsHome = () => {
 
     if (dashLoading && !dash) return <Center h={300}><Loader /></Center>;
 
-    if (dash && !canView && !dash.pendingInvitations && !(invData?.myMeetingInvitations || []).length && !dash.canCreate && !dash.minutesMine && !invLoading) {
+    if (dash && !canView && !dash.pendingInvitations && !(invData?.myMeetingInvitations || []).length && !dash.canCreate && !dash.minutesMine && !dash.decisions?.assigned && !invLoading) {
         return (
             <Container size="xl">
                 <Stack justify="center" align="center" h="calc(100vh - 200px)">
@@ -90,7 +92,7 @@ export const MeetingsHome = () => {
                 <Group position="apart" mb="lg" align="flex-end">
                     <Box>
                         <Title order={2} color="#1E3A8A" weight={700}>الاجتماعات</Title>
-                        <Text color="gray.6">الاجتماعات وجداول أعمالها، والدعوات والحضور</Text>
+                        <Text color="gray.6">الاجتماعات ومحاضرها، وما صدر عنها من قرارات</Text>
                     </Box>
                     <Group spacing="xs">
                         {dash?.canManageTypes ? (
@@ -102,20 +104,46 @@ export const MeetingsHome = () => {
                     </Group>
                 </Group>
 
-                <SectionNav active="meetings" waiting={dash?.minutesMine} />
+                <SectionNav active="meetings" dash={dash} />
 
-                {dash?.minutesMine ? (
+                {dash?.minutesMine || dash?.decisions?.mine ? (
                     <Alert mb="lg" color="blue" icon={<FileText size={18} />}>
-                        <Group position="apart" spacing="sm">
-                            <Text size="sm">{waitingMinutesText(dash.minutesMine)}: كتابة أو مراجعة أو اعتماد أو توقيع.</Text>
-                            <Button size="xs" variant="light" onClick={() => router.push("/meetings/minutes?tab=mine")}>عرضها</Button>
-                        </Group>
+                        <Stack spacing={6}>
+                            {dash.minutesMine ? (
+                                <Group position="apart" spacing="sm">
+                                    <Text size="sm">{waitingMinutesText(dash.minutesMine)}: كتابة أو مراجعة أو اعتماد أو توقيع.</Text>
+                                    <Button size="xs" variant="light" onClick={() => router.push("/meetings/minutes?tab=mine")}>عرض المحاضر</Button>
+                                </Group>
+                            ) : null}
+                            {dash.decisions?.mine ? (
+                                <Group position="apart" spacing="sm">
+                                    <Text size="sm">{waitingDecisionsText(dash.decisions.mine)}: تنفيذ أو اعتماد إغلاق.</Text>
+                                    <Button size="xs" variant="light" onClick={() => router.push("/meetings/decisions?tab=mine")}>عرض القرارات</Button>
+                                </Group>
+                            ) : null}
+                        </Stack>
                     </Alert>
                 ) : null}
 
                 <SimpleGrid cols={kpis.length > 1 ? 5 : 1} mb="lg" spacing="sm" breakpoints={[{ maxWidth: "md", cols: Math.min(3, kpis.length), spacing: "xs" }]}>
                     {kpis.map((kpi) => <KpiCard key={kpi.key} label={kpi.label} value={kpi.value} color={kpi.color} active={tab === kpi.tab} onClick={() => setTab(kpi.tab)} />)}
                 </SimpleGrid>
+
+                {canView ? (
+                    <SimpleGrid cols={2} mb="lg" spacing="sm" breakpoints={[{ maxWidth: "md", cols: 1 }]}>
+                        <StatStrip title="المحاضر" stats={[
+                            { label: "قيد الإعداد", value: dash?.minutesDraft || 0, path: "/meetings/minutes?tab=draft" },
+                            { label: "بانتظار الاعتماد", value: dash?.minutesPending || 0, path: "/meetings/minutes?tab=pending", color: "orange" },
+                            { label: "معتمدة", value: dash?.minutesApproved || 0, path: "/meetings/minutes?tab=approved", color: "teal" },
+                        ]} />
+                        <StatStrip title="القرارات" stats={[
+                            { label: "الإجمالي", value: dash?.decisions?.total || 0, path: "/meetings/decisions?tab=all" },
+                            { label: "قيد التنفيذ", value: dash?.decisions?.inProgress || 0, path: "/meetings/decisions?tab=in_progress", color: "yellow" },
+                            { label: "مكتملة", value: dash?.decisions?.completed || 0, path: "/meetings/decisions?tab=completed", color: "teal" },
+                            { label: "متأخرة", value: dash?.decisions?.late || 0, path: "/meetings/decisions?tab=late", color: "red" },
+                        ]} />
+                    </SimpleGrid>
+                ) : null}
 
                 {canView && next ? (
                     <Paper withBorder radius="md" p="md" mb="lg" sx={{ background: "linear-gradient(90deg, #EFF6FF 0%, #FFFFFF 100%)", borderColor: "#BFDBFE" }}>
@@ -167,6 +195,8 @@ export const MeetingsHome = () => {
                                 value={fromDateString(to)} onChange={(date) => setTo(toDateString(date))} popoverProps={{ withinPortal: true }} />
                         </Group>
                     ) : null}
+
+                    {!onInvitations && debounced.trim() ? <SearchElsewhere search={debounced.trim()} /> : null}
 
                     {loading ? (
                         <Center h={160}><Loader size="sm" /></Center>
