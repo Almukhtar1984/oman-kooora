@@ -15,6 +15,7 @@
 --   4. من ينتظر اعتماد النادي أو رُفض لا رقم له: يأخذه يوم اعتماده.
 --
 -- Idempotent — safe to re-run: every step skips what is already numbered or linked.
+-- الرجوع: deploy/rollback/2026-12-15_membership_numbers.sql (يدويّ، لا يُشغَّل مع النشر).
 
 CREATE TABLE IF NOT EXISTS membership_counters (
     id_club     CHAR(36) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL PRIMARY KEY,
@@ -28,6 +29,18 @@ CREATE TABLE IF NOT EXISTS membership_number_backfill (
     old_number  VARCHAR(50) NULL,
     created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ── الفهرس الفريد أولاً، قبل أن يُمسّ أي صف ──
+-- لو كان في نادٍ رقمان متطابقان لتوقّف الترحيل هنا ولم يتغيّر عضو واحد؛ ولو جاء
+-- آخراً لفشل بعد أن ثبتت المعاملة. وخانةٌ فارغة ليست رقماً، فلا تُعدّ تكراراً.
+UPDATE assemblies SET membership_number = NULL WHERE TRIM(membership_number) = '';
+
+SET @has_idx := (SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assemblies' AND INDEX_NAME = 'uq_assemblies_club_number');
+SET @sql := IF(@has_idx = 0,
+    'ALTER TABLE assemblies ADD UNIQUE INDEX uq_assemblies_club_number (id_club, membership_number)',
+    'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 START TRANSACTION;
 
@@ -113,13 +126,3 @@ COMMIT;
 
 DROP TEMPORARY TABLE IF EXISTS tmp_team_only;
 DROP TEMPORARY TABLE IF EXISTS tmp_unnumbered;
-
--- خانة فارغة ليست رقماً: لولا هذا لعدّها الفهرس الفريد رقماً مكرّراً.
-UPDATE assemblies SET membership_number = NULL WHERE TRIM(membership_number) = '';
-
-SET @has_idx := (SELECT COUNT(*) FROM information_schema.STATISTICS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assemblies' AND INDEX_NAME = 'uq_assemblies_club_number');
-SET @sql := IF(@has_idx = 0,
-    'ALTER TABLE assemblies ADD UNIQUE INDEX uq_assemblies_club_number (id_club, membership_number)',
-    'SELECT 1');
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
