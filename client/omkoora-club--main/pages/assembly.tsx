@@ -1,11 +1,15 @@
 import { useTheme } from "@emotion/react";
-import {Box, Button, Col, Container, Grid, Group, MantineTheme, Menu, Stack, TextInput, Title} from "@mantine/core";
-import {Lock, Plus, Printer, Search,} from "tabler-icons-react";
+import {Box, Button, Container, Group, MantineTheme, Menu, Select, Stack, TextInput, Title} from "@mantine/core";
+import {Lock, Plus, Search,} from "tabler-icons-react";
 import Head from "next/head";
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect } from "react";
 import { useState } from "react";
 import dayjs from "dayjs";
 import { exportToExcel } from "../lib/helpers/export";
+import {
+    defaultDirection, DIRECTION_LABELS, matchesMember, MEMBER_SORTS, MEMBER_STATES, MemberSort, memberState,
+    SortDirection, sortMembers,
+} from "../lib/helpers/memberList";
 import { DatePickerInput } from "@mantine/dates";
 import { Calendar, Filter, Download } from "tabler-icons-react";
 
@@ -41,7 +45,8 @@ export default function Assembly() {
     const [allAssembly, setAllAssembly] = useState<any[]>([]);
     const [allAssemblySorting, setAllAssemblySorting] = useState<any[]>([]);
     const [statusFilter, setStatusFilter] = useState<string>("all");
-    const [sortOrder, setSortOrder] = useState<string>("desc");
+    const [sort, setSort] = useState<MemberSort>("number");
+    const [direction, setDirection] = useState<SortDirection>("asc");
     const [dateFrom, setDateFrom] = useState<Date | null>(null);
     const [dateTo, setDateTo] = useState<Date | null>(null);
     const [role, setRole] = useState(null);
@@ -90,75 +95,23 @@ export default function Assembly() {
         }
     }, [dataAllAssembly])
 
-    // Parsing the dates inside the filter and the sort comparator meant building
-    // a couple of hundred thousand dayjs objects on every keystroke once a club
-    // has ~10k members. Parse each row once instead, and keep the exact same
-    // rules (including how invalid dates behave).
-    const rowDates = useMemo(() => {
-        const now = Date.now();
-        const map = new Map<any, { expired: boolean; sortMs: number }>();
-
-        allAssembly.forEach((item: any) => {
-            const subMs = new Date(item?.subscription_date).getTime();
-            const expiresMs = Number.isNaN(subMs)
-                ? NaN
-                : new Date(`${new Date(subMs).getFullYear() + 1}-01-01`).getTime();
-
-            map.set(item, {
-                expired: !Number.isNaN(expiresMs) && now >= expiresMs,
-                sortMs: new Date(item?.membership_date || item?.createdAt).getTime(),
-            });
-        });
-
-        return map;
-    }, [allAssembly]);
-
     useEffect(() => {
-        let filtered = [...allAssembly];
+        let filtered = allAssembly.filter((item: any) => matchesMember(item, searchValue));
 
-        // 1. Search Filter — strict substring "contains" across the fields so a
-        // short رقم العضوية (e.g. "9894") narrows to that one person, exactly like
-        // الرقم المدني does, instead of the fuzzy matchSorter ranking that kept
-        // loosely-matching rows in the list.
-        if (searchValue && searchValue.trim()) {
-            const q = searchValue.trim().toLowerCase();
-            const fields = ['first_name', 'second_name', 'third_name', 'tribe', 'card_number', 'membership_number'];
-            filtered = filtered.filter((item: any) =>
-                fields.some((k) => ("" + (item?.[k] ?? "")).toLowerCase().includes(q))
-            );
-        }
-
-        // 2. Status Filter
         if (statusFilter !== "all") {
-            filtered = filtered.filter((item: any) => {
-                const isExpired = rowDates.get(item)?.expired ?? false;
-                return statusFilter === "active" ? !isExpired : isExpired;
-            });
+            filtered = filtered.filter((item: any) => memberState(item) === statusFilter);
         }
 
-        // 3. Date Range Filter (Subscription Date)
-        if (dateFrom || dateTo) {
-            const from = dateFrom ? dayjs(dateFrom) : null;
-            const to = dateTo ? dayjs(dateTo) : null;
-            filtered = filtered.filter((item: any) => {
-                const subDate = dayjs(item?.subscription_date);
-                if (from && subDate.isBefore(from, 'day')) return false;
-                if (to && subDate.isAfter(to, 'day')) return false;
-                return true;
-            });
+        // تاريخ الاشتراك نصّ «yyyy-MM-dd»، فيُقارَن نصّاً: لا كائن تاريخ لكل عضوٍ من عشرة آلاف.
+        const from = dateFrom ? dayjs(dateFrom).format("YYYY-MM-DD") : null;
+        const to = dateTo ? dayjs(dateTo).format("YYYY-MM-DD") : null;
+        if (from || to) {
+            filtered = filtered.filter(({ subscription_date: date }: any) =>
+                Boolean(date) && (!from || date >= from) && (!to || date <= to));
         }
 
-        // 4. Sort
-        filtered.sort((a: any, b: any) => {
-            const msA = rowDates.get(a)?.sortMs ?? NaN;
-            const msB = rowDates.get(b)?.sortMs ?? NaN;
-            return sortOrder === "desc"
-                ? (msB > msA ? 1 : -1)
-                : (msA > msB ? 1 : -1);
-        });
-
-        setAllAssemblySorting([...filtered]);
-    }, [allAssembly, rowDates, searchValue, statusFilter, sortOrder, dateFrom, dateTo]);
+        setAllAssemblySorting(sortMembers(filtered, sort, direction, searchValue));
+    }, [allAssembly, searchValue, statusFilter, sort, direction, dateFrom, dateTo]);
 
     useEffect(() => {
         useStore.setState({ isLayoutDisabled: false });
@@ -169,7 +122,7 @@ export default function Assembly() {
     };
 
     const handleExport = () => {
-        exportToExcel(allAssemblySorting, `General_Assembly_${dayjs().format('YYYY-MM-DD')}`);
+        exportToExcel(allAssemblySorting, `سجل_العضوية_${dayjs().format('YYYY-MM-DD')}`);
     };
 
     const hasPermission = (permission: string) => {
@@ -223,12 +176,13 @@ export default function Assembly() {
                                     </Menu.Target>
                                     <Menu.Dropdown p="md">
                                         <Stack spacing="sm">
-                                            <Menu.Label>الحالة</Menu.Label>
-                                            <Group grow>
-                                                <Button size="xs" variant={statusFilter === 'all' ? 'filled' : 'outline'} onClick={() => setStatusFilter('all')}>الكل</Button>
-                                                <Button size="xs" variant={statusFilter === 'active' ? 'filled' : 'outline'} onClick={() => setStatusFilter('active')} color="teal">يعمل</Button>
-                                                <Button size="xs" variant={statusFilter === 'expired' ? 'filled' : 'outline'} onClick={() => setStatusFilter('expired')} color="red">منتهي</Button>
-                                            </Group>
+                                            <Select
+                                                label="حالة العضوية"
+                                                size="xs"
+                                                data={MEMBER_STATES}
+                                                value={statusFilter}
+                                                onChange={(value) => setStatusFilter(value || "all")}
+                                            />
 
                                             <Menu.Divider />
                                             <Menu.Label>تاريخ الاشتراك</Menu.Label>
@@ -252,10 +206,23 @@ export default function Assembly() {
                                             </Group>
 
                                             <Menu.Divider />
-                                            <Menu.Label>الترتيب حسب تاريخ العضوية</Menu.Label>
+                                            <Select
+                                                label="الترتيب حسب"
+                                                size="xs"
+                                                data={MEMBER_SORTS}
+                                                value={sort}
+                                                onChange={(value) => {
+                                                    if (!value) return;
+                                                    setSort(value as MemberSort);
+                                                    setDirection(defaultDirection(value as MemberSort));
+                                                }}
+                                            />
                                             <Group grow>
-                                                <Button size="xs" variant={sortOrder === 'desc' ? 'filled' : 'outline'} onClick={() => setSortOrder('desc')}>الأحدث</Button>
-                                                <Button size="xs" variant={sortOrder === 'asc' ? 'filled' : 'outline'} onClick={() => setSortOrder('asc')}>الأقدم</Button>
+                                                {(["asc", "desc"] as SortDirection[]).map((way) => (
+                                                    <Button key={way} size="xs" variant={direction === way ? 'filled' : 'outline'} onClick={() => setDirection(way)}>
+                                                        {DIRECTION_LABELS[sort][way]}
+                                                    </Button>
+                                                ))}
                                             </Group>
                                         </Stack>
                                     </Menu.Dropdown>
@@ -344,6 +311,7 @@ export default function Assembly() {
             <ShowAssemblyTeamModal title="عضوية الفريق" opened={openShowAssemblyTeam} onClose={() => setOpenShowAssemblyTeam(false)} hasPermission={hasPermission} />
 
             <UploadAssemblyBySheetModal
+                title=""
                 opened={openImportModal}
                 onClose={() => setOpenImportModal(false)}
                 onImported={() => {

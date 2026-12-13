@@ -4,7 +4,8 @@ import {Lock, Plus, Search,} from "tabler-icons-react";
 import Head from "next/head";
 import React, { useEffect } from "react";
 import { useState } from "react";
-import {searchSortedData, sortedData} from "../lib/helpers/sort";
+import {sortedData} from "../lib/helpers/sort";
+import {matchesMember} from "../lib/helpers/memberList";
 
 import {useAllAssembly} from "../graphql";
 import useStore from "../store/useStore";
@@ -84,8 +85,7 @@ export default function Assembly() {
         const { value } = event.currentTarget;
         setSearchValue(value);
 
-        const filterAllAssembly = searchSortedData(allAssembly,['name'], value)
-        setAllAssemblySorting([...filterAllAssembly])
+        setAllAssemblySorting(sortedData(allAssembly.filter((member) => matchesMember(member, value))))
     };
 
     const hasPermission = (permission: string) => {
@@ -121,7 +121,7 @@ export default function Assembly() {
             <Container size={"xl"}>
                 <Box mb={20} mt={"20px"}>
                     <Group position={"apart"}>
-                        <TextInput value={searchValue} icon={<Search color={theme.colors.gray[4]} size={16} />} placeholder="بحث" onChange={handleSearchChange}/>
+                        <TextInput value={searchValue} icon={<Search color={theme.colors.gray[4]} size={16} />} placeholder="الاسم أو الرقم المدني أو رقم العضوية" onChange={handleSearchChange}/>
 
                         {hasPermission("2")
                             ? <Menu shadow="md" width={200}>

@@ -1,14 +1,19 @@
 import { gql } from "@apollo/client";
 
-// Import a club membership register (الجمعية العمومية) from an Excel file.
-// Preserves the club's own membership number and tolerates missing fields.
+// ملف أعضاء النادي: يضيف الجدد بأرقام عضوية ويحدّث الموجودين.
+// dryRun: معاينة ما سيحدث، ولا يُكتب شيء.
 export const UploadAssemblySheet = gql`
-  mutation UploadAssemblySheet($idClub: ID!, $file: Upload!) {
-    uploadAssemblySheet(idClub: $idClub, file: $file) {
+  mutation UploadAssemblySheet($idClub: ID!, $file: Upload!, $dryRun: Boolean) {
+    uploadAssemblySheet(idClub: $idClub, file: $file, dryRun: $dryRun) {
+      dryRun
       created
+      updated
+      unchanged
       skipped
-      duplicates
       totalRows
+      changedFields { label count }
+      issues { line name message skipped }
+      issuesTotal
       message
     }
   }

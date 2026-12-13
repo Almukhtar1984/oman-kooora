@@ -7,6 +7,7 @@ import { DateInput } from "@mantine/dates";
 import { Button, Box, Grid, Col, Group, Pagination, Stack, Text, TextInput, Select, Menu, ActionIcon, MantineTheme, RingProgress, Divider } from "@mantine/core";
 import { MemberCard } from "../Card/MemberCard";
 import { searchSortedData, sortedData } from "../../lib/helpers/sort";
+import { defaultDirection, DIRECTION_LABELS, matchesMember, MEMBER_SORTS, MemberSort, SortDirection, sortMembers } from "../../lib/helpers/memberList";
 
 interface MemberSectionProps {
     list: any[];
@@ -52,7 +53,8 @@ export const MemberSection = (props: MemberSectionProps) => {
     const [classFilter, setClassFilter] = useState<string | null>(null);
     const [dateFrom, setDateFrom] = useState<Date | null>(null);
     const [dateTo, setDateTo] = useState<Date | null>(null);
-    const [sortOrder, setSortOrder] = useState<string>("desc");
+    const [sort, setSort] = useState<MemberSort>("joined");
+    const [direction, setDirection] = useState<SortDirection>("desc");
     const [filteredList, setFilteredList] = useState<any[]>([]);
     const [page, setPage] = useState(1);
     const itemsPerPage = 8;
@@ -80,13 +82,8 @@ export const MemberSection = (props: MemberSectionProps) => {
                 });
             }
 
-            result.sort((a: any, b: any) => {
-                const dateA = dayjs(a.membership_date || a.createdAt);
-                const dateB = dayjs(b.membership_date || b.createdAt);
-                return sortOrder === "desc" 
-                    ? (dateB.isAfter(dateA) ? 1 : -1) 
-                    : (dateA.isAfter(dateB) ? 1 : -1);
-            });
+            // بطاقة العضوية تحمل اسمها ورقمها بنفسها، لا في «person» كبطاقة اللاعب.
+            result = sortMembers(result.filter((item: any) => matchesMember(item, searchValue)), sort, direction, searchValue);
         } else {
             if (statusFilter) {
                 result = result.filter((item: any) => item?.status === statusFilter);
@@ -97,7 +94,7 @@ export const MemberSection = (props: MemberSectionProps) => {
             }
         }
 
-        if (searchValue) {
+        if (searchValue && type !== 'assembly') {
             result = searchSortedData(
                 result,
                 ['person.first_name', "person.second_name", "person.third_name", "person.tribe", "person.phone", "person.card_number", "occupation", "classification"],
@@ -107,7 +104,7 @@ export const MemberSection = (props: MemberSectionProps) => {
 
         setFilteredList(result);
         setPage(1);
-    }, [list, statusFilter, searchValue, classFilter, dateFrom, dateTo, sortOrder]);
+    }, [list, statusFilter, searchValue, classFilter, dateFrom, dateTo, sort, direction, type]);
 
     const totalPages = Math.ceil(filteredList.length / itemsPerPage);
     const paginatedItems = filteredList.slice((page - 1) * itemsPerPage, page * itemsPerPage);
@@ -117,10 +114,11 @@ export const MemberSection = (props: MemberSectionProps) => {
             <Group position="apart">
                 <Group>
                     <TextInput 
-                        placeholder="بحث..." 
+                        placeholder={type === 'assembly' ? "الاسم أو الرقم المدني أو رقم العضوية" : "بحث..."}
                         icon={<Search size={16} />} 
                         value={searchValue} 
                         onChange={(e) => setSearchValue(e.target.value)} 
+                        w={type === 'assembly' ? 280 : undefined}
                     />
                     <Menu position="bottom-start" withArrow shadow="md" closeOnItemClick={false} width={type === 'assembly' ? 300 : undefined}>
                         <Menu.Target>
@@ -160,10 +158,23 @@ export const MemberSection = (props: MemberSectionProps) => {
                                     </Group>
 
                                     <Divider />
-                                    <Text size="xs" weight={700} color="gray.7">الترتيب حسب تاريخ العضوية</Text>
+                                    <Select
+                                        label="الترتيب حسب"
+                                        size="xs"
+                                        data={MEMBER_SORTS}
+                                        value={sort}
+                                        onChange={(value) => {
+                                            if (!value) return;
+                                            setSort(value as MemberSort);
+                                            setDirection(defaultDirection(value as MemberSort));
+                                        }}
+                                    />
                                     <Group grow spacing="xs">
-                                        <Button size="xs" variant={sortOrder === 'desc' ? 'filled' : 'outline'} onClick={() => setSortOrder('desc')}>الأحدث</Button>
-                                        <Button size="xs" variant={sortOrder === 'asc' ? 'filled' : 'outline'} onClick={() => setSortOrder('asc')}>الأقدم</Button>
+                                        {(["asc", "desc"] as SortDirection[]).map((way) => (
+                                            <Button key={way} size="xs" variant={direction === way ? 'filled' : 'outline'} onClick={() => setDirection(way)}>
+                                                {DIRECTION_LABELS[sort][way]}
+                                            </Button>
+                                        ))}
                                     </Group>
                                 </Stack>
                             ) : (

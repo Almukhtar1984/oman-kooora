@@ -124,7 +124,9 @@ export const AddAssemblyModal = (props: Props) => {
                 }
             },
             refetchQueries: [AllAssembly],
-            onCompleted: () => {
+            onCompleted: (data: any) => {
+                const number = data?.createAssembly?.membership_number;
+                notyf.success(number ? `أُضيف العضو — رقم عضويته ${number}` : "أُضيف العضو");
                 closeModal();
                 props.onCompleted?.();
             },

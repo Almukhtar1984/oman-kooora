@@ -1,7 +1,5 @@
-import {
-  Alert, Box, Button, Group, Loader, Overlay, Stack, Text, List, ThemeIcon,
-} from "@mantine/core";
-import { Check, InfoCircle, X, Upload, FileSpreadsheet } from "tabler-icons-react";
+import { Alert, Box, Button, Group, Loader, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { AlertTriangle, Check, InfoCircle, Upload, X } from "tabler-icons-react";
 import React, { useRef, useState } from "react";
 import Modal, { Props as ModalProps } from "./Modal";
 import useStore from "../../store/useStore";
@@ -15,127 +13,174 @@ type Props = {
   onImported?: () => void;
 } & ModalProps;
 
+const MAX_FILE_MB = 10;         // ما يقبله الخادم
+
+const Figure = ({ label, value, color }: { label: string; value: number; color: string }) => (
+  <Paper withBorder radius="md" p="sm" ta="center">
+    <Text size="xl" weight={700} color={value ? color : "gray.5"}>{value.toLocaleString("en-US")}</Text>
+    <Text size="xs" color="gray.6">{label}</Text>
+  </Paper>
+);
+
+// «إمكانية رفع ملف Excel لإضافة الأعضاء وتحديث بياناتهم» (العميل، 2026-12-13).
+// يُختار الملف فتظهر معاينةٌ بما سيُضاف ويُحدَّث وما لن يُطبَّق ولماذا؛ ولا يُكتب
+// شيءٌ حتى يؤكَّد.
 export const UploadAssemblyBySheetModal = ({ opened, onClose, onImported, ...props }: Props) => {
   const userData = useStore((state: any) => state.userData);
   const idClub = userData?.person?.clubManagement?.club?.id;
 
   const [file, setFile] = useState<File | null>(null);
-  const [result, setResult] = useState<any | null>(null);
+  const [plan, setPlan] = useState<any | null>(null);
+  const [done, setDone] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const openRef = useRef<() => void>(null);
 
   const [uploadAssemblySheet, { loading }] = useUploadAssemblySheet();
 
-  const closeModal = () => {
-    setFile(null);
-    setResult(null);
-    setErrorMsg(null);
-    onClose();
-  };
+  const reset = () => { setFile(null); setPlan(null); setDone(false); setErrorMsg(null); };
+  const closeModal = () => { reset(); onClose(); };
 
-  const onConfirm = async () => {
+  const send = async (chosen: File, dryRun: boolean) => {
     setErrorMsg(null);
-    setResult(null);
-    if (!file) { setErrorMsg("يرجى اختيار ملف الإكسل أولاً"); return; }
     if (!idClub) { setErrorMsg("تعذّر تحديد النادي"); return; }
-    const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
     try {
-      const { data } = await uploadAssemblySheet({ variables: { idClub, file } });
-      const res = data?.uploadAssemblySheet;
-      setResult(res);
-      notyf.success(res?.message || "تم الاستيراد بنجاح");
-      onImported && onImported();
+      const { data } = await uploadAssemblySheet({ variables: { idClub, file: chosen, dryRun } });
+      setPlan(data?.uploadAssemblySheet);
+      setDone(!dryRun);
+      if (!dryRun) {
+        new Notyf({ position: { x: "right", y: "bottom" } }).success(data?.uploadAssemblySheet?.message || "تم الاستيراد");
+        onImported && onImported();
+      }
     } catch (e: any) {
-      const msg = e?.graphQLErrors?.[0]?.message || "فشل استيراد الملف";
-      setErrorMsg(msg);
-      notyf.error(msg);
+      setErrorMsg(e?.graphQLErrors?.[0]?.message || "تعذّر رفع الملف — تحقق من اتصالك وحاول مرة أخرى");
     }
   };
+
+  const choose = (files: File[]) => {
+    if (!files[0]) return;
+    reset();
+    setFile(files[0]);
+    void send(files[0], true);
+  };
+
+  const writes = plan ? plan.created + (plan.updated || 0) : 0;
+  const issues: any[] = plan?.issues || [];
+  const confirmLabel = !plan || !writes ? "تنفيذ"
+    : [plan.created ? `إضافة ${plan.created}` : "", plan.updated ? `تحديث ${plan.updated}` : ""].filter(Boolean).join(" و");
 
   return (
     <Modal
       {...props}
       opened={opened}
       onClose={closeModal}
-      title="استيراد العضوية من إكسل"
+      title="استيراد الأعضاء من إكسل"
       footer={
         <Box py={16} px={20} bg="slate.0">
           <Group position="right" spacing="xs">
             <Button variant="outline" rightIcon={<X size={15} />} bg="white" onClick={closeModal} disabled={loading}>
-              إغلاق
+              {done ? "إغلاق" : "إلغاء"}
             </Button>
-            <Button rightIcon={<Check size={15} />} onClick={onConfirm} loading={loading} disabled={!file}>
-              استيراد
-            </Button>
+            {!done && (
+              <Button rightIcon={<Check size={15} />} onClick={() => file && send(file, false)} loading={loading && !!plan} disabled={!plan || !writes || loading}>
+                {confirmLabel}
+              </Button>
+            )}
           </Group>
         </Box>
       }
     >
-      {loading ? (
-        <Overlay opacity={0.9} color="#fff" zIndex={5}>
-          <Stack align="center" justify="center" h="100%" w="100%">
-            <Loader size="xl" variant="dots" />
-            <Text size="lg" fw={500}>جارٍ استيراد الأعضاء… قد يستغرق دقيقة للملفات الكبيرة</Text>
-          </Stack>
-        </Overlay>
-      ) : null}
-
-      <Box p={20}>
-        <Alert variant="light" color="cyan" icon={<InfoCircle />} mb="md">
-          يقرأ الملف تلقائيًا حسب عناوين الأعمدة. الأعمدة المتعرَّف عليها:
-          <Text size="sm" mt={6} weight={600}>
-            الاسم · رقم العضوية · الرقم المدني · تاريخ الميلاد · رقم الهاتف · نوع العضوية · تاريخ الانتساب
+      <Stack p={20} spacing="md">
+        <Alert variant="light" color="cyan" icon={<InfoCircle />}>
+          <Text size="sm">أعمدة الملف (يكفي «الاسم»، والباقي اختياري):</Text>
+          <Text size="sm" weight={600}>
+            الاسم · رقم العضوية · الرقم المدني · رقم الهاتف · تاريخ الميلاد · نوع العضوية · تاريخ الانتساب · تاريخ الاشتراك
           </Text>
           <Text size="xs" color="dimmed" mt={6}>
-            يُحفظ «رقم العضوية» كما هو، ويُقسَّم الاسم تلقائيًا، وتُتخطّى الصفوف المكرّرة. لا يلزم اكتمال كل الحقول.
+            من وُجد رقمه المدني أو رقم عضويته تُحدَّث بياناته، والجديد يُضاف برقم عضوية تلقائي. رقم العضوية المسجَّل
+            لا يتغيّر، والخانة الفارغة لا تمحو شيئاً. ولتعديل القائمة: صدّرها إلى إكسل، عدّلها، ثم ارفعها هنا.
           </Text>
         </Alert>
 
-        <Text size="sm" mb={10}>
-          ملف الإكسل
-          {file ? <Text color="green" span> — {file.name}</Text> : null}
-        </Text>
-        <Dropzone
-          openRef={openRef}
-          activateOnClick={false}
-          multiple={false}
-          onDrop={(files) => { setFile(files[0]); setResult(null); }}
-          styles={{ inner: { pointerEvents: "all" } }}
-          maxSize={30 * 1024 ** 2}
-          accept={MS_EXCEL_MIME_TYPE}
-          style={{
-            borderColor: file ? "green" : "#9ca3af",
-            background: file ? "#0080002e" : "#fff",
-          }}
-        >
-          <Group position="center" py="md">
-            <Button leftIcon={<Upload size={16} />} onClick={() => (openRef.current ? openRef.current() : undefined)}>
-              اختر ملف / اسحب ملف إلى هنا
-            </Button>
-          </Group>
-        </Dropzone>
-
-        {errorMsg ? (
-          <Alert variant="light" color="red" icon={<X />} mt="md">{errorMsg}</Alert>
-        ) : null}
-
-        {result ? (
-          <Box mt="md" p="md" sx={({ colors, radius }) => ({ borderRadius: radius.md, border: "1px solid " + colors.green[2], background: colors.green[0] })}>
-            <Group spacing={8} mb={8}>
-              <ThemeIcon color="green" radius="xl" size={26}><Check size={16} /></ThemeIcon>
-              <Text weight={700} color="green.8">تمّ الاستيراد</Text>
+        {!done && (
+          <Dropzone
+            openRef={openRef}
+            activateOnClick={false}
+            multiple={false}
+            onDrop={choose}
+            onReject={() => setErrorMsg(`اختر ملف Excel واحداً لا يزيد على ${MAX_FILE_MB} ميغابايت`)}
+            styles={{ inner: { pointerEvents: "all" } }}
+            maxSize={MAX_FILE_MB * 1000 * 1000}
+            accept={MS_EXCEL_MIME_TYPE}
+            disabled={loading}
+          >
+            <Group position="center" py="xs">
+              <Button variant={file ? "outline" : "filled"} leftIcon={<Upload size={16} />} onClick={() => openRef.current?.()} disabled={loading}>
+                {file ? "اختر ملفاً آخر" : "اختر ملف إكسل"}
+              </Button>
+              <Text size="sm" color={file ? "gray.8" : "gray.6"}>{file ? file.name : "أو اسحبه إلى هنا"}</Text>
             </Group>
-            <List spacing={4} size="sm" center>
-              <List.Item icon={<ThemeIcon color="green" size={18} radius="xl"><FileSpreadsheet size={12} /></ThemeIcon>}>
-                تمت الإضافة: <b>{result.created}</b> عضو
-              </List.Item>
-              <List.Item>تم تخطّي المكرّر: <b>{result.duplicates}</b></List.Item>
-              {result.skipped ? <List.Item>تعذّر إدخال: <b>{result.skipped}</b></List.Item> : null}
-              <List.Item>إجمالي الصفوف: <b>{result.totalRows}</b></List.Item>
-            </List>
-          </Box>
-        ) : null}
-      </Box>
+          </Dropzone>
+        )}
+
+        {loading && (
+          <Group position="center" spacing="sm">
+            <Loader size="sm" />
+            <Text size="sm">{plan ? "جارٍ حفظ الأعضاء…" : "جارٍ قراءة الملف…"}</Text>
+          </Group>
+        )}
+
+        {errorMsg && <Alert variant="light" color="red" icon={<X />}>{errorMsg}</Alert>}
+
+        {plan && !loading && (
+          <Stack spacing="sm" data-testid="sheet-plan">
+            <Text weight={700} color={done ? "teal.8" : "gray.8"}>
+              {done ? "تم الاستيراد" : writes ? "معاينة — لم يُحفظ شيء بعد" : "لا جديد في هذا الملف"}
+            </Text>
+            <SimpleGrid cols={4} breakpoints={[{ maxWidth: "sm", cols: 2 }]}>
+              <Figure label={done ? "أُضيف" : "سيُضاف"} value={plan.created} color="teal.7" />
+              <Figure label={done ? "حُدّث" : "سيُحدَّث"} value={plan.updated || 0} color="blue.7" />
+              <Figure label="بلا تغيير" value={plan.unchanged || 0} color="gray.7" />
+              <Figure label="لا يُطبَّق" value={plan.skipped} color="orange.7" />
+            </SimpleGrid>
+            {plan.changedFields?.length ? (
+              <Text size="sm" color="gray.7">
+                ما يتغيّر في الموجودين: {plan.changedFields.map((f: any) => `${f.label} (${f.count})`).join("، ")}
+              </Text>
+            ) : null}
+            {issues.length ? (
+              <Box>
+                <Group spacing={6} mb={6}>
+                  <AlertTriangle size={16} color="#e8590c" />
+                  <Text size="sm" weight={600}>ملاحظات على صفوف الملف ({plan.issuesTotal})</Text>
+                </Group>
+                <ScrollArea.Autosize mah={240} type="auto">
+                  <Table fontSize="xs" verticalSpacing={6} withBorder>
+                    <thead>
+                      <tr>
+                        <th style={{ textAlign: "right" }}>الصف</th>
+                        <th style={{ textAlign: "right" }}>الاسم</th>
+                        <th style={{ textAlign: "right" }}>الملاحظة</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {issues.map((issue, index) => (
+                        <tr key={`${issue.line}-${index}`}>
+                          <td>{issue.line}</td>
+                          <td>{issue.name || "—"}</td>
+                          <td>{issue.skipped ? <Text span color="orange.8" weight={600}>لم يُطبَّق: </Text> : null}{issue.message}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </ScrollArea.Autosize>
+                {plan.issuesTotal > issues.length ? (
+                  <Text size="xs" color="gray.6" mt={6}>تظهر أول {issues.length}. أصلحها في الملف ثم ارفعه ثانيةً لترى الباقي.</Text>
+                ) : null}
+              </Box>
+            ) : null}
+          </Stack>
+        )}
+      </Stack>
     </Modal>
   );
 };

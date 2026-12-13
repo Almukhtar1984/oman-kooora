@@ -6,6 +6,7 @@ export const AddClubPeopleToAssembly = gql`
             added
             skipped
             total
+            withoutCard
         }
     }
 `;
