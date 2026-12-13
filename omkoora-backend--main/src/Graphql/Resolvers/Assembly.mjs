@@ -5,6 +5,7 @@ import path from "path";
 import { v4 as UUID } from 'uuid';
 
 import logger from "../../Config/logger.mjs";
+import db from "../../Config/DBContact.mjs";
 
 import {Club, Members, Person, Assembly, Attachment, User, Team, Players, TechnicalApparatus,} from '../../Models/index.mjs';
 import {createWriteStream} from "fs";
@@ -22,6 +23,8 @@ import {
     requirementsProblem, serializeRequirements, MAX_LABEL_LENGTH,
 } from "../../Helpers/memberRegistration.mjs";
 import { attachmentProblem, extensionOf } from "../../Helpers/messageComments.mjs";
+import { allocateMembershipNumbers, nextMembershipNumber } from "../../Helpers/membershipNumber.mjs";
+import { toDateOnly } from "../../Helpers/memberSheet.mjs";
 
 const IMAGE_TYPES = ["JPEG", "JPG", "PNG"];
 
@@ -334,7 +337,13 @@ export const resolvers = {
             );
             if (problem) throw new ApolloError(problem.message, problem.code);
             try {
-                await row.update({ id_team: team.id, id_club: row.id_club || team.id_club });
+                const idClub = row.id_club || team.id_club;
+                await db.transaction(async (transaction) => {
+                    await row.update({
+                        id_team: team.id, id_club: idClub,
+                        membership_number: row.membership_number || await nextMembershipNumber(db, idClub, transaction),
+                    }, { transaction });
+                });
                 return { status: true, message: `أُضيف إلى عضوية «${team.name}» — يختار الفريق تصنيفه من «العضوية»` };
             } catch (error) {
                 logger.error(`Assembly.attachMemberToTeam: ${error?.message || error}`);
@@ -455,6 +464,8 @@ export const resolvers = {
                 delete data.membership_form
                 delete data.guardian_form
                 delete data.attachments
+                // ومن سجّله فريقٌ يُربط بنادي فريقه: كان يبقى بلا نادٍ فلا يراه النادي في أعضائه.
+                data.id_club = content.id_club || await clubOfTeam(content.id_team)
 
                 if (nationalID) {
                     console.log("nationalID:",nationalID)
@@ -514,7 +525,10 @@ export const resolvers = {
                     data = {...data, personal_picture: oldPersonalPicture}
                 }
 
-                return await Assembly.create({...data})
+                // رقم العضوية يعطيه الخادم وحده — لا ما يُكتب في الطلب.
+                return await db.transaction(async (transaction) => Assembly.create({
+                    ...data, membership_number: await nextMembershipNumber(db, data.id_club, transaction),
+                }, { transaction }))
             } catch (error) {
                 logger.error(`Assembly.createAssembly: ${error?.message || error}`)
                 throw new ApolloError(error)
@@ -539,7 +553,19 @@ export const resolvers = {
                 const extras = await saveExtras(content.attachments, id, content.attachment_labels);
 
                 const fields = ownershipFieldsFor(caller, assemblyUpdateFields(content));
-                const [count] = await Assembly.update({ ...fields, ...files }, { where: { id } });
+                const count = await db.transaction(async (transaction) => {
+                    // مدير النظام وحده ينقل عضواً إلى نادٍ آخر: رقمه في ناديه الأول لا يتبعه،
+                    // ويأخذ التالي في الجديد.
+                    const before = fields.id_club ? await Assembly.findByPk(id, {
+                        attributes: ["id", "id_club", "membership_number"], transaction, lock: transaction.LOCK.UPDATE,
+                    }) : null;
+                    const moved = before?.membership_number && before.id_club !== fields.id_club;
+                    const [updated] = await Assembly.update({
+                        ...fields, ...files,
+                        ...(moved ? { membership_number: await nextMembershipNumber(db, fields.id_club, transaction) } : {}),
+                    }, { where: { id }, transaction });
+                    return updated;
+                });
                 return {
                     status: count === 1 || extras.length > 0,
                 };
@@ -645,10 +671,12 @@ export const resolvers = {
                     Members.findAll(withClub()),
                 ]);
 
+                // من لم يُقبل في فريقه بعد، أو رُفض، ليس عضواً: رقم العضوية لا يُسترجع بعد أن يُعطى.
+                const admitted = (rows) => rows.filter((row) => !["waiting", "waiting_club", "rejected"].includes(row.status));
                 const groups = [
-                    { rows: players, type: "لاعب" },
-                    { rows: technicals, type: "جهاز فني" },
-                    { rows: members, type: "عضو" },
+                    { rows: admitted(players), type: "لاعب" },
+                    { rows: admitted(technicals), type: "جهاز فني" },
+                    { rows: admitted(members), type: "عضو" },
                 ];
 
                 // Skip anyone already in the assembly (by card number).
@@ -675,7 +703,8 @@ export const resolvers = {
                             tribe: cap(p.tribe),
                             card_number: p.card_number || null,
                             phone: p.phone ? ("" + p.phone).slice(0, 20) : null,
-                            date_birth: p.date_birth || null,
+                            // people.date_birth نصٌّ فيه قيمٌ ليست تواريخ، وواحدةٌ منها تُفشل الإضافة كلها.
+                            date_birth: /^\d{4}-\d{2}-\d{2}$/.test(p.date_birth || "") ? toDateOnly(p.date_birth) : null,
                             personal_picture: p.personal_picture || null,
                             type: g.type,
                             membership_date: today,
@@ -685,7 +714,13 @@ export const resolvers = {
                 }
 
                 if (toCreate.length) {
-                    await Assembly.bulkCreate(toCreate, { validate: false });
+                    await db.transaction(async (transaction) => {
+                        const numbers = await allocateMembershipNumbers(db, idClub, toCreate.length, transaction);
+                        await Assembly.bulkCreate(
+                            toCreate.map((record, index) => ({ ...record, membership_number: numbers[index] })),
+                            { validate: false, transaction },
+                        );
+                    });
                 }
 
                 return { added: toCreate.length, skipped, total };

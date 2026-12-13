@@ -139,6 +139,8 @@ const DATE_KEYS = ["date_birth", "membership_date", "subscription_date"];
 export const assemblyUpdateFields = (content = {}) => {
     const fields = { ...content };
     UPLOAD_KEYS.forEach((key) => { delete fields[key]; });
+    // «عدم تغيير رقم العضوية عند تعديل بيانات العضو» (العميل، 2026-12-13).
+    delete fields.membership_number;
     DATE_KEYS.forEach((key) => {
         const value = fields[key];
         if (value !== undefined && value !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(value))) delete fields[key];

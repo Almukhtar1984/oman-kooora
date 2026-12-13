@@ -28,6 +28,7 @@ import LoggingPlugin from './ApolloPlugin/LoggingPlugin.mjs'
 import { buildLoaders } from './Helpers/loaders.mjs'
 import { FILE_ROUTE as MEETING_FILE_ROUTE, meetingFileHandler } from './Helpers/meetingFiles.mjs'
 import { MeetingFile } from './Models/index.mjs'
+import { numberUnnumberedMembers } from './Helpers/membershipNumber.mjs'
 import {
     corsOptionsDelegate,
     isAllowedOrigin,
@@ -257,6 +258,10 @@ let socket = null;
         try {
             await DB.authenticate();
             console.log('Connection has been established successfully.');
+            // من سُجّل بين ترحيل أرقام العضوية وتشغيل هذه النسخة يأخذ رقمه الآن.
+            numberUnnumberedMembers(DB)
+                .then((count) => { if (count) logger.info(`membership numbers: ${count} members numbered at start-up`); })
+                .catch((error) => logger.error(`membership numbers at start-up: ${error?.message || error}`));
         } catch (error) {
             console.error('Unable to connect to the database:', error);
             logger.error(`Database connection failed: ${error.message}`);

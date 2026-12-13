@@ -5,17 +5,35 @@ import {gql} from "apollo-server-express";
 export const typeDefs = gql`
 
     extend type Query {
+        # sort: number | name | joined | registered — وdirection: asc | desc.
+        # status: accepted | waiting | rejected | suspended.
+        # subscription (حالة الاشتراك في سجلّ العضوية): active | expired | none.
         clubMembership(
-            kind:   String
-            status: String
-            search: String
-            page:   Int
-            limit:  Int
+            kind:         String
+            status:       String
+            subscription: String
+            search:       String
+            sort:         String
+            direction:    String
+            page:         Int
+            limit:        Int
         ): MembershipPage @auth(requires: user)
+
+        # القائمة نفسها كاملةً، لتصديرها إلى Excel.
+        clubMembershipExport(
+            kind:         String
+            status:       String
+            subscription: String
+            search:       String
+            sort:         String
+            direction:    String
+        ): [MembershipRow!]! @auth(requires: user)
     }
 
     type MembershipPage {
         total:  Int
+        # معتمدون في الفرق وليسوا في سجلّ عضوية النادي، فلا رقم عضوية لهم.
+        unregistered: Int
         page:   Int
         limit:  Int
         counts: [MembershipCount!]!
@@ -39,6 +57,12 @@ export const typeDefs = gql`
         personal_picture:   String @imgUrl
         membership_number:  String
         membership_date:    String
+        subscription_date:  String
+        # active | expired | none — وفارغ لمن ليس في سجلّ العضوية.
+        subscription:       String
+        registered:         Boolean
+        type:               String
+        date_birth:         String
         team_id:            ID
         team_name:          String
         createdAt:          String

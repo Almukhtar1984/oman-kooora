@@ -17,9 +17,9 @@ export const typeDefs = gql`
         deleteClub ( id: ID! ): statusDelete @auth(requires: user)
         uploadPlayersSheet(teamId: ID!, file: Upload!): UploadPlayersSheetResult!
         # Import a club membership register (الجمعية العمومية) from an Excel file.
-        # Robust: maps columns by header name, splits Arabic names, and
-        # preserves the club's own membership number (رقم العضوية).
-        uploadAssemblySheet(idClub: ID!, file: Upload!): UploadAssemblySheetResult! @auth(requires: user)
+        # يضيف الجدد بأرقام عضوية تلقائية (أو برقم الملف إن كان حرّاً)، ويحدّث الموجودين؛
+        # رقم العضوية المسجَّل لا يتغيّر. dryRun: معاينة لا تكتب شيئاً.
+        uploadAssemblySheet(idClub: ID!, file: Upload!, dryRun: Boolean): UploadAssemblySheetResult! @auth(requires: user)
 
         # أقسام النادي — السوبر أدمن وحده. disabled: ما يُطفأ؛ [] يعني المنصة كاملة.
         setClubModules(idClub: ID!, disabled: [String!]!): Club @auth(requires: user)
@@ -95,11 +95,33 @@ type UploadPlayersSheetResult {
 }
 
 type UploadAssemblySheetResult {
+  dryRun: Boolean
   created: Int!
+  updated: Int
+  # صفوفٌ لم تُطبَّق — وأسبابها في issues
   skipped: Int!
+  unchanged: Int
+  # للنسخ السابقة من لوحة النادي: الصفوف التي لا جديد فيها
   duplicates: Int!
   totalRows: Int!
+  # ما سيتغيّر في الموجودين: كم هاتفاً، وكم اسماً…
+  changedFields: [MemberSheetChange!]
+  issues: [MemberSheetIssue!]
+  issuesTotal: Int
   message: String
+}
+
+type MemberSheetChange {
+  label: String!
+  count: Int!
+}
+
+# line: رقم الصف كما يظهر في Excel. skipped: لم يُطبَّق الصف؛ وإلا فملاحظة على صفٍّ طُبِّق.
+type MemberSheetIssue {
+  line: Int!
+  name: String
+  message: String!
+  skipped: Boolean!
 }
 
 `;

@@ -6,9 +6,11 @@
 // is that nothing passes without the club's approval AND its fee.
 
 import logger from "../Config/logger.mjs";
+import db from "../Config/DBContact.mjs";
 import { Assembly, PlayerRelease, Players, RequestPayment, Team, TechnicalApparatus, Transfer } from "../Models/index.mjs";
 import { unsettledCounterFees } from "./requestFlow.mjs";
 import { CreateNotificationTeam } from "./Notification.mjs";
+import { nextMembershipNumber } from "./membershipNumber.mjs";
 
 /** اللاعب أو عضو الجهاز الفني الذي يخصّه الانتقال. */
 const subjectOf = (transfer) => {
@@ -114,16 +116,20 @@ const closeTeam = async (flow) => {
 };
 
 // العضو المعتمد: عضويته تبدأ يوم اعتماده، واشتراك سنته قائم — سدّد رسومه أو
-// أعفاه النادي. وما كتبه الفريق من تاريخٍ يبقى.
-const admitMember = async (flow) => {
-    const member = await Assembly.findByPk(flow.entity_id);
+// أعفاه النادي. وما كتبه الفريق من تاريخٍ يبقى. ورقم عضويته يأخذه الآن: من لم
+// يُعتمد لا رقم له، ومن اعتُمد مرةً لا يتغيّر رقمه.
+const admitMember = async (flow) => db.transaction(async (transaction) => {
+    const member = await Assembly.findByPk(flow.entity_id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!member) return;
     const today = new Date().toISOString().slice(0, 10);
+    const idClub = member.id_club || flow.id_club;
     await member.update({
         membership_date: member.membership_date || today,
         subscription_date: today,
-    });
-};
+        id_club: idClub,
+        membership_number: member.membership_number || await nextMembershipNumber(db, idClub, transaction),
+    }, { transaction });
+});
 
 const PERFORM = {
     admit_member: admitMember,
