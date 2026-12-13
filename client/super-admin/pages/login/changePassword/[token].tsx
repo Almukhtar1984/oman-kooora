@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import Head from 'next/head'
-import {Grid, createStyles, Text, Stack, PasswordInput, Button} from '@mantine/core';
+import {Alert, Grid, createStyles, Text, Stack, PasswordInput, Button} from '@mantine/core';
 import {IconLock} from "@tabler/icons";
 
 import useStore from "../../../store/useStore";
@@ -9,95 +9,108 @@ import Link from "next/link";
 import {useRouter} from "next/router";
 import {useChangePassword} from "../../../graphql";
 import {useForm} from "react-hook-form";
-// import {Notyf} from "notyf";
+import {newPasswordProblem, resetErrorMessage} from "../../../lib/helpers/passwordReset";
 
 const useStyles = createStyles((theme) => ({
     link: {
         textDecoration: "underline",
-        color: theme.colors.cyan[6],
-        alignSelf: "flex-end",
+        color: theme.colors.gray[6],
+        fontSize: theme.fontSizes.sm,
         "&:hover": {
             color: theme.colors.orange[4]
         }
     },
-    newAccount: {
-        marginTop: theme.spacing.md
-    },
     title: {
-        color: theme.colors.cyan[6],
+        color: theme.colors.gray[7],
         fontSize: theme.fontSizes.lg,
         fontWeight: 600
-    },
-    loginText: {
-        fontSize: theme.fontSizes.xl
     }
 }));
 
 export default function ChangePassword() {
-    const { classes, cx, theme } = useStyles();
+    const { classes, theme } = useStyles();
     const route = useRouter()
-    const [changePassword] = useChangePassword();
-    const {register, handleSubmit, control, watch, reset} = useForm();
+    const [changePassword, { loading }] = useChangePassword();
+    const {register, handleSubmit} = useForm();
 
-    const [alert, setAlert] = useState<{ status?: string; msg?: string; length?: number; code?: string; }>({});
+    const [problem, setProblem] = useState<string | null>(null);
+    const [done, setDone] = useState(false);
 
     useEffect(() => {
         useStore.setState({ isLayoutDisabled: true });
     }, []);
 
-    let onFormSubmit = ({password, confirmPassword}: any) => {
-        // const notyf = new Notyf({position: {x: "left", y: "bottom"}});
+    const onFormSubmit = ({password, confirmPassword}: any) => {
+        const refused = newPasswordProblem(password, confirmPassword);
+        setProblem(refused);
+        if (refused) return;
 
-        if (password === confirmPassword) {
-            changePassword({
-                variables: {
-                    content: {
-                        token: route.query.token as string || "",
-                        password,
-                        confirmPassword
-                    }
+        changePassword({
+            variables: {
+                content: {
+                    token: route.query.token as string || "",
+                    password,
+                    confirmPassword
                 }
+            }
+        })
+            .then(({ data }) => {
+                if (data?.changePassword?.status) setDone(true);
+                else setProblem(resetErrorMessage(null));
             })
-                .then(({ data: { forgetPassword } }) => {
-                    // notyf.open({message: langSite.toasts.updateSuccess, type:"success"});
-                    route.push("/login")
-                }).catch((err) => {
-                // notyf.open({message: langSite.toasts.updateError, type:"error"});
-            });
-        }
+            .catch((err) => setProblem(resetErrorMessage(err)));
     };
 
     return (
         <>
             <Head>
-                <title>طموح</title>
+                <title>تغيير كلمة المرور | طموح</title>
             </Head>
 
             <Grid justify="center" align="center" m={0} sx={{height: "100vh"}}>
                 <Grid.Col xs={11} sm={10} md={8} lg={6} p={0}>
                     <Grid justify="center" align="center" p={"md"} sx={{width: "100%"}} >
-                        <Grid.Col xs={11} sm={10} md={8} lg={6} xl={4} >
-                            <form onSubmit={handleSubmit(onFormSubmit)} id="submit_form">
+                        <Grid.Col xs={11} sm={10} md={8} lg={6} xl={5} >
+                            {done ? (
                                 <Stack justify="center" align="center" >
                                     <Text className={classes.title} >تغيير كلمة المرور</Text>
-                                    <PasswordInput
-                                        icon={<IconLock color={theme.colors.orange[4]} />}
-                                        variant="default"
-                                        placeholder={"كلمة المرور"}
-                                        sx={{width: "100%"}}
-                                        {...register("password", { required: true })}
-                                    />
-                                    <PasswordInput
-                                        icon={<IconLock color={theme.colors.orange[4]} />}
-                                        variant="default"
-                                        placeholder={"كلمة المرور الجديد"}
-                                        sx={{width: "100%"}}
-                                        {...register("confirmPassword", { required: true })}
-                                    />
-                                    <Button type={"submit"} fullWidth color="dorrah" loading={false} loaderPosition="center">تغيير</Button>
-                                    <Link href={"/login"} className={classes.link} >تسجيل الدخول</Link>
+                                    <Alert role="alert" variant="light" color="teal" sx={{ width: "100%" }}>
+                                        تغيّرت كلمة المرور. ادخل الآن بكلمتك الجديدة.
+                                    </Alert>
+                                    <Button fullWidth onClick={() => route.push("/login")}>تسجيل الدخول</Button>
                                 </Stack>
-                            </form>
+                            ) : (
+                                <form onSubmit={handleSubmit(onFormSubmit)} id="submit_form">
+                                    <Stack justify="center" align="center" >
+                                        <Text className={classes.title} >تغيير كلمة المرور</Text>
+
+                                        {problem && (
+                                            <Alert role="alert" variant="light" color="red" sx={{ width: "100%" }}>
+                                                {problem}
+                                            </Alert>
+                                        )}
+
+                                        <PasswordInput
+                                            aria-label="كلمة المرور الجديدة"
+                                            autoComplete="new-password"
+                                            icon={<IconLock color={theme.colors.gray[5]} />}
+                                            placeholder={"كلمة المرور الجديدة"}
+                                            sx={{width: "100%"}}
+                                            {...register("password")}
+                                        />
+                                        <PasswordInput
+                                            aria-label="تأكيد كلمة المرور الجديدة"
+                                            autoComplete="new-password"
+                                            icon={<IconLock color={theme.colors.gray[5]} />}
+                                            placeholder={"تأكيد كلمة المرور الجديدة"}
+                                            sx={{width: "100%"}}
+                                            {...register("confirmPassword")}
+                                        />
+                                        <Button type={"submit"} fullWidth loading={loading}>حفظ كلمة المرور</Button>
+                                        <Link href={"/login/forGotPassword"} className={classes.link} >طلب رابط جديد</Link>
+                                    </Stack>
+                                </form>
+                            )}
                         </Grid.Col>
                     </Grid>
                 </Grid.Col>

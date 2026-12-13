@@ -162,6 +162,17 @@ export const getAppKeyFromOrigin = (origin) => {
     return originToApp.get(origin) || FALLBACK_APP_KEY;
 };
 
+/**
+ * عنوان لوحةٍ لرابطٍ يُرسل بالبريد. في الإنتاج نطاقها الثابت، لا ما يقوله الطلب:
+ * رابط تغيير كلمة المرور لا يخرج إلى عنوانٍ يختاره المُرسِل. ومحلياً نطاق الطلب
+ * نفسه إن كان من نطاقات اللوحة.
+ */
+export const appUrl = (appKey, origin) => {
+    const origins = appOrigins[appKey] || [];
+    if (!isProduction && origins.includes(origin)) return origin;
+    return origins[0];
+};
+
 export const refreshCookieName = (appKey) => `__tomoh_${appKey || FALLBACK_APP_KEY}`;
 
 // Legacy cookie kept so we can clear it on the user's next visit and avoid

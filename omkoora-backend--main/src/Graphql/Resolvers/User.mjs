@@ -3,6 +3,7 @@ import sequelize from 'sequelize';
 import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv'
 import path from "path";
+import { createHash } from "crypto";
 import { v4 as UUID } from 'uuid';
 
 import logger from "../../Config/logger.mjs";
@@ -19,7 +20,6 @@ import {
 } from '../../Models/index.mjs';
 import {createWriteStream} from "fs";
 import {__dirname} from "../../app.mjs";
-import { format as formatDate } from 'date-fns'
 import { suspensionForUser } from "../../Helpers/teamAccess.mjs";
 import {
     cardKey, clientIp, emailKey, loginThrottle, lookupThrottle, passwordResetThrottle, tooManyAttempts,
@@ -43,6 +43,44 @@ const generateRandomPassword = (length = 10) => {
     const chars = [pick(PWD_UPPER), pick(PWD_LOWER), pick(PWD_DIGIT)];
     while (chars.length < length) chars.push(pick(all));
     return chars.sort(() => Math.random() - 0.5).join("");
+};
+
+/**
+ * حساب البريد الذي يدخل به صاحبه.
+ *
+ * The email column has no unique index and duplicates exist in production, so an
+ * unordered findOne could resolve to a stale twin of the intended account — the
+ * row a super-admin edit never touches. Prefer a row that actually has a password
+ * hash, then the most recently updated one, so the lookup is stable — and so the
+ * password a reset link changes is the one the login compares.
+ */
+const accountByEmail = async (email) => {
+    const address = String(email ?? "").trim();
+    if (!address) return null;
+    const candidates = await User.findAll({ where: { email: address }, order: [['updatedAt', 'DESC']] });
+    return candidates.find((row) => row.password && row.password !== "") || candidates[0] || null;
+};
+
+const RESET_LINK_HOURS = 1;
+const passwordFingerprint = (passwordHash) =>
+    createHash("sha256").update(String(passwordHash || "")).digest("hex").slice(0, 16);
+
+// رسالة البريد لم تخرج: يُقال السبب وما العمل، ولا يُقال «أُرسلت».
+const MAIL_FAILURES = {
+    MAIL_ADDRESS_NOT_REAL: "هذا الحساب مسجّل ببريد لا نستطيع الإرسال إليه. اطلب كلمة مرور جديدة: الفرق من ناديها، والأندية من إدارة المنصة.",
+    MAIL_NOT_CONFIGURED: "إرسال البريد متوقف حالياً. اطلب كلمة مرور جديدة: الفرق من ناديها، والأندية من إدارة المنصة.",
+    MAIL_NOT_SENT: "تعذّر إرسال الرسالة الآن. حاول مرة أخرى بعد قليل.",
+};
+
+const sendAccountMail = async (type, user, token, { appKey, origin }) => {
+    try {
+        await createMail({ type, to: user.email, token: token.split(" ")[1], role: user.role, appKey, origin });
+        return { status: true };
+    } catch (error) {
+        if (!MAIL_FAILURES[error?.code]) throw error;
+        logger.error(`User.sendAccountMail ${type}: ${error.code} — ${error.message}`);
+        return new ApolloError(MAIL_FAILURES[error.code], error.code);
+    }
 };
 
 export const resolvers = {
@@ -311,23 +349,13 @@ export const resolvers = {
             try {
                 const { appKey } = context;
 
-                // The email column has no unique index and duplicates exist in
-                // production, so an unordered findOne could resolve to a stale
-                // twin of the intended account — the row a super-admin edit
-                // never touches. Prefer a row that actually has a password hash,
-                // then the most recently updated one, so the lookup is stable.
-                const candidates = await User.findAll({
-                    where: { email: content.email },
-                    order: [['updatedAt', 'DESC']]
-                });
+                const user = await accountByEmail(content.email);
 
                 // User is existed
-                if (!candidates || candidates.length === 0) {
+                if (!user) {
                     loginThrottle.failed(throttle);
                     return new ApolloError('User not found', 'USER_NOT_EXIST');
                 }
-
-                const user = candidates.find((row) => row.password && row.password !== "") || candidates[0];
 
                 // An empty hash makes bcrypt.compare reject every password, which
                 // surfaces to the user as "wrong password" on a correct one.
@@ -567,24 +595,11 @@ export const resolvers = {
                 return tooManyAttempts();
             }
             try {
-                let user =  await User.findOne({where: { email  }});
+                const user = await accountByEmail(email);
+                if (!user) return new ApolloError('User not found', 'USER_NOT_EXIST');
 
-                // Person is not exist
-                if (!user) { return new ApolloError('User not found', 'USER_NOT_EXIST');}
-
-                let token = await AuthToken({id: user.id}, 5);
-
-                await createMail ({
-                    type: "Verification",
-                    to: email,
-                    subject: "Email Verification",
-                    token: token.split(" ")[1]
-                });
-
-                return {
-                    status: true
-                }
-
+                const token = await AuthToken({id: user.id, email: user.email}, 5);
+                return await sendAccountMail("Verification", user, token, context);
             }  catch (error) {
                 logger.error(`User.resendVerificationEmail: ${error?.message || error}`)
                 throw new ApolloError(error)
@@ -597,29 +612,14 @@ export const resolvers = {
                 return tooManyAttempts();
             }
             try {
-                let user = await User.findOne({
-                    where: { email },
-                    logging: (msg, time) => console.log({query : msg, time: `${time} ms`}),
-                });
+                const user = await accountByEmail(email);
+                if (!user) return new ApolloError('User not found', 'USER_NOT_EXIST');
 
-                // console.log({user})
-                // Person is not exist
-                if (!user) { return new ApolloError('User not found', 'USER_NOT_EXIST');}
-
-                let token = await AuthToken({id: user.id, email: user.email}, 5);
-
-                const createdMail = await createMail ({
-                    type: "Forget",
-                    to: email,
-                    subject: "Forget your password",
-                    role: user.role,
-                    token: token.split(" ")[1]
-                });
-
-                return {
-                    status: true
-                }
-
+                // بصمة كلمة المرور الحالية في الرمز: متى تغيّرت بطل الرابط، فهو لمرة واحدة.
+                const token = await AuthToken(
+                    { id: user.id, email: user.email, pf: passwordFingerprint(user.password) }, RESET_LINK_HOURS
+                );
+                return await sendAccountMail("Forget", user, token, context);
             }  catch (error) {
                 logger.error(`User.forgetPassword: ${error?.message || error}`)
                 throw new ApolloError(error)
@@ -657,9 +657,16 @@ export const resolvers = {
 
                 // رمز «نسيت كلمة المرور» وحده يغيّرها: يحمل بريد صاحبه (forgetPassword).
                 // توكن الدخول وتوكن الطباعة — وهذا يسافر في رابط — وتوكن تفعيل البريد
-                // كلها موقّعة بالسرّ نفسه وبلا بريد، فكانت تغيّر كلمة المرور أيضاً (2026-12-08).
+                // كلها موقّعة بالسرّ نفسه، فكانت تغيّر كلمة المرور أيضاً (2026-12-08). ولا
+                // يحمل بصمة كلمة المرور (pf) غيره.
                 if (!decodedToken.email || String(decodedToken.email).toLowerCase() !== String(isExist.email || "").toLowerCase()) {
                     return new ApolloError("Token invalid or expired");
+                }
+                if (decodedToken.pf !== passwordFingerprint(isExist.password)) {
+                    return new ApolloError("Token invalid or expired", "RESET_LINK_USED");
+                }
+                if (String(password || "").length < 6) {
+                    return new ApolloError("كلمة المرور الجديدة قصيرة جدًا", "PASSWORD_TOO_SHORT");
                 }
 
                 // Hash the user password

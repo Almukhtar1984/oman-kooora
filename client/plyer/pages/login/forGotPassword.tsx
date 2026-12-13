@@ -1,4 +1,5 @@
 import Head from 'next/head'
+import Link from "next/link";
 import {Alert, Button, createStyles, Grid, Input, Stack, Text} from "@mantine/core";
 import {Mail} from "tabler-icons-react";
 import React, {useEffect, useState} from "react";
@@ -6,80 +7,84 @@ import React, {useEffect, useState} from "react";
 import useStore from "../../store/useStore";
 import {useForgetPassword} from "../../graphql";
 import {useForm} from "react-hook-form";
+import {resetErrorMessage} from "../../lib/helpers/passwordReset";
 
 const useStyles = createStyles((theme) => ({
     link: {
         textDecoration: "underline",
         color: theme.colors.gray[6],
-        alignSelf: "flex-end",
+        fontSize: theme.fontSizes.sm,
         "&:hover": {
             color: theme.colors.orange[4]
         }
     },
     title: {
-        color: theme.colors.gray[6],
+        color: theme.colors.gray[7],
         fontSize: theme.fontSizes.lg,
         fontWeight: 600
-    },
-    loginText: {
-        fontSize: theme.fontSizes.xl
     }
 }));
 
 export default function ForGotPassword() {
-    const { classes, cx, theme } = useStyles();
-    const [forgetPassword] = useForgetPassword();
-    const {register, handleSubmit, control, watch, reset} = useForm();
+    const { classes, theme } = useStyles();
+    const [forgetPassword, { loading }] = useForgetPassword();
+    const {register, handleSubmit} = useForm();
 
-    const [alert, setAlert] = useState<{ status?: string; msg?: string; length?: number; code?: string; }>({});
+    const [alert, setAlert] = useState<{ color?: string; msg?: string; }>({});
 
     useEffect(() => {
         useStore.setState({ isLayoutDisabled: true });
     }, []);
 
-    let onFormSubmit = ({ email }: any) => {
-        forgetPassword({
-            variables: {
-                email: email || ""
-            }
-        }).then(({ data: { forgetPassword } }) => {
-            setAlert({status: "primary", msg: `تم ارسال رسالة التحقق الى ${email} تاكد من صندوق الرسائل لديك`});
-        }).catch((err) => {
-            if (err?.graphQLErrors[0]?.extensions?.code == "USER_NOT_EXIST") {
-                setAlert({status: "red", msg: "لا يوجد مستخدم مرتبط بهذا البريد الالكتروني",});
-            }
-        });
+    const onFormSubmit = ({ email }: any) => {
+        const address = String(email || "").trim().toLowerCase();
+        setAlert({});
+        forgetPassword({ variables: { email: address } })
+            .then(({ data }) => {
+                if (!data?.forgetPassword?.status) {
+                    setAlert({ color: "red", msg: resetErrorMessage(null) });
+                    return;
+                }
+                setAlert({
+                    color: "teal",
+                    msg: `أرسلنا رابط تغيير كلمة المرور إلى ${address}. الرابط صالح ساعة واحدة. إن لم تجد الرسالة فابحث في البريد غير الهام.`
+                });
+            })
+            .catch((err) => setAlert({ color: "red", msg: resetErrorMessage(err) }));
     }
 
     return (
         <>
             <Head>
-                <title>طموح</title>
+                <title>نسيت كلمة المرور | طموح</title>
             </Head>
 
             <Grid justify="center" align="center" m={0} sx={{height: "100vh"}}>
                 <Grid.Col xs={11} sm={10} md={8} lg={6} p={0}>
                     <Grid justify="center" align="center" p={"md"} sx={{width: "100%"}} >
-                        <Grid.Col xs={11} sm={10} md={8} lg={6} xl={4} >
+                        <Grid.Col xs={11} sm={10} md={8} lg={6} xl={5} >
                             <form onSubmit={handleSubmit(onFormSubmit)} id="submit_form">
                                 <Stack justify="center" align="center" >
-                                    <Text className={classes.title} >نسية كلمة المرور</Text>
+                                    <Text className={classes.title} >نسيت كلمة المرور</Text>
+                                    <Text size={"sm"} align="center">اكتب بريد حسابك، ونرسل إليه رابطاً لتكتب كلمة مرور جديدة.</Text>
 
-                                    {alert.status && (
-                                        <Alert variant="filled" color={alert.status as string} sx={{ padding: "4px 16px" }} onClose={() => setAlert({})}>
+                                    {alert.msg && (
+                                        <Alert role="alert" variant="light" color={alert.color} sx={{ width: "100%" }}>
                                             {alert.msg}
                                         </Alert>
                                     )}
 
                                     <Input
-                                        icon={<Mail color={theme.colors.orange[4]} />}
-                                        variant="default"
-                                        placeholder={"البريد الالكتروني"}
+                                        type="email"
+                                        aria-label="البريد الإلكتروني"
+                                        autoComplete="email"
+                                        icon={<Mail color={theme.colors.gray[5]} />}
+                                        placeholder={"البريد الإلكتروني"}
                                         sx={{width: "100%"}}
                                         {...register("email", { required: true })}
                                     />
-                                    <Button type={"submit"} fullWidth color="primary" loading={false} loaderPosition="center">إرسال</Button>
-                                    <Text size={"xs"}>سيتم إرسال رابط استعادة كلمة المرور الى بريدك الإلكتروني المسجل لدينا</Text>
+                                    <Button type={"submit"} fullWidth loading={loading}>إرسال الرابط</Button>
+                                    <Link href={"/login"} className={classes.link} >العودة إلى تسجيل الدخول</Link>
                                 </Stack>
                             </form>
                         </Grid.Col>

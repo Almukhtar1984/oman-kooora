@@ -96,7 +96,7 @@ const body = (source, name) => {
 };
 const user = read("src/Graphql/Resolvers/User.mjs");
 check("authenticateUser يكبح قبل البحث", /loginThrottle\.attempt/.test(body(user, "authenticateUser"))
-    && body(user, "authenticateUser").indexOf("loginThrottle.attempt") < body(user, "authenticateUser").indexOf("User.findAll"), true);
+    && body(user, "authenticateUser").indexOf("loginThrottle.attempt") < body(user, "authenticateUser").indexOf("accountByEmail("), true);
 check("ويعدّ كلمة المرور الخاطئة", /loginThrottle\.failed\(throttle\);\s*return new ApolloError\("Password not incorrect"/.test(body(user, "authenticateUser")), true);
 check("ويعدّ البريد غير الموجود", /loginThrottle\.failed\(throttle\);\s*return new ApolloError\('User not found'/.test(body(user, "authenticateUser")), true);
 for (const name of ["forgetPassword", "resendVerificationEmail", "changePassword"]) {
@@ -104,6 +104,8 @@ for (const name of ["forgetPassword", "resendVerificationEmail", "changePassword
 }
 check("changePassword يقبل رمز «نسيت كلمة المرور» وحده (يحمل البريد)",
     /decodedToken\.email/.test(body(user, "changePassword")), true);
+check("ويعمل الرابط مرة واحدة (بصمة كلمة المرور)",
+    /decodedToken\.pf !== passwordFingerprint\(isExist\.password\)/.test(body(user, "changePassword")), true);
 
 const personExternal = body(user, "personExternal");
 check("personExternal يطلب الرقم المدني والهاتف معاً", /!cardNumber \|\| !phone/.test(personExternal), true);
