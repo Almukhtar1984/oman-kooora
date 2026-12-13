@@ -223,7 +223,7 @@ const HorizontalNavbar = () => {
             ],
         },
         { path: '/messages', label: 'المراسلات', icon: <Inbox size={20} />, show: hasPermission("inbox", "1") || hasPermission("outbox", "1"), badge: messagesPending },
-        { path: '/meetings', also: ['/meetings/minutes', '/meetings/decisions', '/meetings/decisions/[id]', '/meetings/reports', '/meetings/[id]'], label: 'الاجتماعات', icon: <CalendarEvent size={20} />, show: seesMeetings },
+        { path: '/meetings', also: ['/meetings/minutes', '/meetings/team-minutes', '/meetings/team-minutes/[id]', '/meetings/decisions', '/meetings/decisions/[id]', '/meetings/reports', '/meetings/[id]'], label: 'الاجتماعات', icon: <CalendarEvent size={20} />, show: seesMeetings },
         { path: LEAGUE_URL, label: 'المسابقات', icon: <Trophy size={20} />, external: true, show: true, module: "competitions" },
         { path: '/blog', label: 'الأخبار', icon: <Article size={20} />, show: hasPermission("blogs", "1") },
         { path: '/forms', label: 'الاستمارات', icon: <FileText size={20} />, show: hasPermission("forms", "1") },

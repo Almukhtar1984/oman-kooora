@@ -8,3 +8,5 @@ export * from "./InvitationActions";
 export * from "./DecisionsHome";
 export * from "./DecisionView";
 export * from "./ReportsHome";
+export * from "./TeamMinutesHome";
+export * from "./TeamMinutesView";

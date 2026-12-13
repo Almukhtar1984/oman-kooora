@@ -26,7 +26,7 @@ vi.mock("../../graphql", () => {
         useCreateMeetingMinutes: mutation(h.create), useSaveMeetingMinutes: mutation(h.save), useSubmitMeetingMinutes: mutation(h.submit),
         useForwardMeetingMinutes: mutation(h.forward), useApproveMeetingMinutes: mutation(h.approve), useReturnMeetingMinutes: mutation(h.giveBack),
         useReopenMeetingMinutes: mutation(h.reopen), useDeleteMeetingMinutes: none, useAddMeetingMinutesNote: mutation(h.note),
-        useSignMeetingMinutes: mutation(h.sign), useSignatureSettings: () => [vi.fn(), { data: { signatureSettings: h.settings } }],
+        useSendMinutesToClub: none, useSignMeetingMinutes: mutation(h.sign), useSignatureSettings: () => [vi.fn(), { data: { signatureSettings: h.settings } }],
         useUploadSignatureAsset: none, useRemoveSignatureAsset: none, useSetSignatureGrant: none, useSetSignaturePin: none,
     };
 });

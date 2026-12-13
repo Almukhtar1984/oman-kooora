@@ -11,6 +11,7 @@ import {
     useMeetingMinutes, useMeetingMinutesVersion, useReopenMeetingMinutes, useReturnMeetingMinutes,
 } from "../../graphql";
 import { MINUTES_COLORS, MINUTES_STEPS, NOTE_LABELS, PENDING_LABELS, signaturesSummary, stepIndex } from "../../lib/helpers/minutes";
+import { ClubSubmission } from "./ClubSubmission";
 import { MinutesDocument, MinutesVersionModal, printMinutes } from "./MinutesDocument";
 import { MinutesEditor } from "./MinutesEditor";
 import { MinutesSignModal } from "./MinutesSignModal";
@@ -120,6 +121,10 @@ export const MinutesPanel = ({ meeting, onDirtyChange }: Props) => {
     };
 
     const copy = ask ? ASKS[ask] : null;
+    // أعاده النادي: ملاحظاته في بطاقة «المحضر عند النادي»، فلا تُكرَّر في تنبيهين آخرين.
+    const [atClub] = minutes.clubSubmissions || [];
+    const fromClub = atClub?.status === "returned" && minutes.version === atClub.version + 1;
+    const lastNote = minutes.notes?.[0];
     const older = (minutes.versions || []).filter((v: any) => v.id !== doc?.idVersion);
 
     return (
@@ -159,13 +164,15 @@ export const MinutesPanel = ({ meeting, onDirtyChange }: Props) => {
                 ))}
             </Stepper>
 
-            {minutes.status === "draft" && minutes.notes?.[0]?.kind === "return" ? (
+            <ClubSubmission minutes={minutes} />
+
+            {minutes.status === "draft" && lastNote?.kind === "return" && !(fromClub && lastNote.body === atClub.returnNote) ? (
                 <Alert color="orange" icon={<ArrowBackUp size={16} />} title="أُعيد المحضر للتعديل">
-                    <Text size="sm" sx={{ whiteSpace: "pre-wrap" }}>{minutes.notes[0].body}</Text>
-                    <Text size="xs" color="dimmed">{[minutes.notes[0].userName, minutes.notes[0].createdAt].filter(Boolean).join(" · ")}</Text>
+                    <Text size="sm" sx={{ whiteSpace: "pre-wrap" }}>{lastNote.body}</Text>
+                    <Text size="xs" color="dimmed">{[lastNote.userName, lastNote.createdAt].filter(Boolean).join(" · ")}</Text>
                 </Alert>
             ) : null}
-            {minutes.status !== "approved" && minutes.reopenReason && minutes.version > 1 ? (
+            {minutes.status !== "approved" && minutes.reopenReason && minutes.version > 1 && !fromClub ? (
                 <Alert color="grape" icon={<LockOpen size={16} />}>
                     {working ? "نسخةٌ معدّلة قيد الإعداد" : "تُعدّ نسخةٌ معدّلة من هذا المحضر، وما يظهر هنا آخر نسخةٍ معتمدة"} — السبب: {minutes.reopenReason}
                 </Alert>

@@ -7,6 +7,7 @@ import { Calendar, CalendarEvent, Check, FileText, Search, User } from "tabler-i
 import { useMeetingDashboard, useMeetingMinutesList, useMeetingTypes } from "../../graphql";
 import { formatMeetingDay, fromDateString, toDateString } from "../../lib/helpers/meetings";
 import { isMinutesTab, MINUTES_COLORS, MINUTES_TABS, MinutesTab, PENDING_LABELS } from "../../lib/helpers/minutes";
+import { SUBMISSION_COLORS } from "../../lib/helpers/teamMinutes";
 import { KpiCard } from "./KpiCard";
 import { SectionNav } from "./SectionNav";
 
@@ -27,6 +28,7 @@ const MinutesCard = ({ row, onOpen }: { row: any; onOpen: (id: string) => void }
                     <Badge color={color} variant="filled" radius="sm">{row.statusLabel}</Badge>
                     {row.version > 1 ? <Badge color="grape" variant="light" radius="sm">النسخة {row.version}</Badge> : null}
                     {row.pendingAction ? <Badge color="blue" variant="light" radius="sm">{PENDING_LABELS[row.pendingAction]}</Badge> : null}
+                    {row.clubSubmission ? <Badge color={SUBMISSION_COLORS[row.clubSubmission.status] || "gray"} variant="outline" radius="sm">{row.clubSubmission.statusLabel}</Badge> : null}
                 </Group>
                 <Text weight={700} color="#1E3A8A" lineClamp={2}>{meeting.subject}</Text>
                 <Stack spacing={4} mt={8}>

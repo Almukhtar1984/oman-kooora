@@ -2,7 +2,7 @@ import { useLazyQuery, useMutation, useQuery } from "@apollo/client";
 import {
     AddMeetingMinutesNote, ApproveMeetingMinutes, CreateMeetingMinutes, DeleteMeetingMinutes, ForwardMeetingMinutes,
     MeetingMinutes, MeetingMinutesList, MeetingMinutesVersion, ReopenMeetingMinutes, ReturnMeetingMinutes,
-    SaveMeetingMinutes, SaveMinutesSigners, SignMeetingMinutes, SubmitMeetingMinutes,
+    SaveMeetingMinutes, SaveMinutesSigners, SendMinutesToClub, SignMeetingMinutes, SubmitMeetingMinutes,
 } from "../../";
 
 // محاضر الاجتماعات — الملف نفسه في لوحتي النادي والفريق.
@@ -29,4 +29,5 @@ export const useApproveMeetingMinutes = () => useMutation(ApproveMeetingMinutes,
 export const useReopenMeetingMinutes = () => useMutation(ReopenMeetingMinutes, around);
 export const useAddMeetingMinutesNote = () => useMutation(AddMeetingMinutesNote, around);
 export const useSignMeetingMinutes = () => useMutation(SignMeetingMinutes, around);
+export const useSendMinutesToClub = () => useMutation(SendMinutesToClub, around);
 export const useSaveMinutesSigners = () => useMutation(SaveMinutesSigners, { refetchQueries: ["MeetingTypes"] });

@@ -8,6 +8,7 @@ export const MeetingDashboard = gql`
         meetingDashboard {
             total upcoming held postponed cancelled thisMonth pendingInvitations
             minutesDraft minutesPending minutesApproved minutesMine
+            receivesTeamMinutes teamMinutesWaiting
             decisions { total new inProgress completed late cancelled closing mine assigned }
             canView canCreate canManageTypes
             nextMeeting { id reference subject meeting_date weekday start_time end_time location mode modeLabel }

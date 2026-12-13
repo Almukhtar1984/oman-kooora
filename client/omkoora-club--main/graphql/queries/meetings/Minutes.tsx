@@ -1,23 +1,7 @@
 import { gql } from "@apollo/client";
+import { DOCUMENT, SUBMISSION } from "./minutesFields";
 
 // محاضر الاجتماعات — المرحلة الثانية. الملف نفسه في لوحتي النادي والفريق.
-//
-// الحاضر والموقّع والبند يحملون المعرّف نفسه في كل نسخ المحضر بحالٍ مختلفة (وقّع على
-// الأولى، ولم يوقّع على الثانية): فلا يُطلب معرّفهم هنا، وإلا خلطت ذاكرة Apollo النسختين.
-
-const DOCUMENT = `
-    idVersion reference version status statusLabel isCurrent meetingReference title typeName
-    clubName clubLogo teamName teamLogo date weekday startTime endedAt mode modeLabel place
-    chair { name title }
-    secretary { name title }
-    attendance { name title role roleLabel attendance attendanceLabel checkIn checkOut note }
-    agenda { number title description discussion files { id label } }
-    decisions { number reference kindLabel text agendaNumber agendaTitle responsible dueDate priority priorityLabel files { id label } }
-    bodyHtml closingNotes
-    files { id label }
-    signers { role roleLabel name title hasAccount signed signedAt signatureImage }
-    approverName approvedAt
-`;
 
 const MINUTES = `
     id idMeeting reference status statusLabel version revision canSeeWorking
@@ -26,6 +10,8 @@ const MINUTES = `
     permissions { canWrite canReturn canForward canApprove canReopen canDelete canComment canSign }
     versions { id version approvedAt approverName changeReason changes }
     notes { id kind version body userName createdAt }
+    canSendToClub
+    clubSubmissions { ${SUBMISSION} }
     document { ${DOCUMENT} }
 `;
 
@@ -47,6 +33,7 @@ export const MeetingMinutesList = gql`
             total
             items {
                 id reference status statusLabel version pendingAction approvedAt approverName updatedAt
+                clubSubmission { id version status statusLabel }
                 meeting {
                     id reference subject meeting_date weekday chairName secretaryName
                     meetingType { id name }
@@ -121,5 +108,11 @@ export const SignMeetingMinutes = gql`
 export const SaveMinutesSigners = gql`
     mutation SaveMinutesSigners($idMeetingType: ID!, $signers: [String!]!) {
         saveMinutesSigners(idMeetingType: $idMeetingType, signers: $signers) { id minutesSigners }
+    }
+`;
+
+export const SendMinutesToClub = gql`
+    mutation SendMinutesToClub($id: ID!, $idVersion: ID!) {
+        sendMinutesToClub(id: $id, idVersion: $idVersion) { ${MINUTES} }
     }
 `;

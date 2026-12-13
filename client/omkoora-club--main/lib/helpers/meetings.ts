@@ -343,6 +343,8 @@ export const LOG_LABELS: Record<string, string> = {
     minutes_create: "إعداد المحضر", minutes_save: "حفظ المحضر", minutes_submit: "إرسال للمراجعة", minutes_return: "إعادة للمقرر",
     minutes_forward: "إرسال للاعتماد", minutes_approve: "اعتماد المحضر", minutes_reopen: "إعادة فتح المحضر",
     minutes_delete: "حذف مسودة المحضر", minutes_note: "ملاحظة على المحضر", minutes_sign: "توقيع المحضر",
+    minutes_send_club: "إرسال إلى النادي", minutes_club_receive: "استلام النادي", minutes_club_review: "مراجعة النادي",
+    minutes_club_approve: "اعتماد النادي", minutes_club_return: "إعادة من النادي",
     decision_add: "تسجيل قرار", decision_update: "تعديل قرار", decision_delete: "حذف قرار", decision_assign: "تكليف",
     decision_progress: "تحديث تنفيذ", decision_close: "إغلاق قرار", decision_return: "إعادة للتنفيذ", decision_cancel: "إلغاء قرار",
     decision_reactivate: "إعادة تفعيل قرار",
