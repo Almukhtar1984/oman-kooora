@@ -2,19 +2,23 @@ import { format as formatDate } from 'date-fns'
 
 import {defaultFieldResolver } from 'graphql'
 import { mapSchema, getDirective, MapperKind } from '@graphql-tools/utils'
+import { muscatClock } from '../../Helpers/omanTime.mjs'
 
 const pad2 = (n) => (n < 10 ? "0" + n : "" + n)
 const pad4 = (n) => (n < 10 ? "000" + n : n < 100 ? "00" + n : n < 1000 ? "0" + n : "" + n)
 
+// Every formatter below reads a "wall clock" date: one whose getUTC* parts are the
+// digits to print. See wallClock().
+
 // The handful of tokens the schemas actually use. Anything else falls back to
 // date-fns, so behaviour never changes for a pattern we don't recognise.
 const TOKENS = {
-    yyyy: (d) => pad4(d.getFullYear()),
-    MM:   (d) => pad2(d.getMonth() + 1),
-    dd:   (d) => pad2(d.getDate()),
-    HH:   (d) => pad2(d.getHours()),
-    mm:   (d) => pad2(d.getMinutes()),
-    ss:   (d) => pad2(d.getSeconds()),
+    yyyy: (d) => pad4(d.getUTCFullYear()),
+    MM:   (d) => pad2(d.getUTCMonth() + 1),
+    dd:   (d) => pad2(d.getUTCDate()),
+    HH:   (d) => pad2(d.getUTCHours()),
+    mm:   (d) => pad2(d.getUTCMinutes()),
+    ss:   (d) => pad2(d.getUTCSeconds()),
 }
 
 // Parse the pattern once, when the schema is built, instead of re-parsing it for
@@ -52,7 +56,10 @@ const compileFormat = (pattern) => {
 
 const makeFormatter = (pattern) => {
     const parts = compileFormat(pattern)
-    if (!parts) return (date) => formatDate(date, pattern)
+    // date-fns prints in the process timezone, so hand it the same digits there.
+    if (!parts) return (d) => formatDate(new Date(
+        d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()
+    ), pattern)
 
     return (date) => {
         let out = ""
@@ -62,6 +69,31 @@ const makeFormatter = (pattern) => {
         }
         return out
     }
+}
+
+const PLAIN_TEXT = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?$/
+const HAS_ZONE = /\d{2}:\d{2}.*(?:Z|GMT.*|UTC|[+-]\d{2}:?\d{2})$/i
+
+// The digits to print for a value, whatever timezone the server process runs in.
+// A moment (Date, number, text with a zone) is printed in Oman time. Text without
+// a zone is already what someone wrote — a birth date, a DATEONLY column — so its
+// day and hour stay exactly as they are.
+const wallClock = (value) => {
+    if (typeof value !== "string") return muscatClock(value)
+
+    const text = value.trim()
+    const plain = PLAIN_TEXT.exec(text)
+    if (plain) {
+        const asWritten = new Date(`${plain[1]}T${plain[2] || "00:00"}Z`)
+        if (!Number.isNaN(asWritten.getTime())) return asWritten
+    } else if (HAS_ZONE.test(text)) {
+        return muscatClock(text)
+    }
+
+    const local = new Date(text)
+    return new Date(Date.UTC(
+        local.getFullYear(), local.getMonth(), local.getDate(), local.getHours(), local.getMinutes(), local.getSeconds()
+    ))
 }
 
 export default function dateDirective(directiveName) {
@@ -84,7 +116,7 @@ export default function dateDirective(directiveName) {
                         // clients grew hacks comparing against that string.
                         if (value === null || value === undefined || value === "") return null
 
-                        const date = new Date(value)
+                        const date = wallClock(value)
                         // Invalid dates go through date-fns so the thrown error
                         // stays identical to what callers saw before.
                         if (Number.isNaN(date.getTime())) return formatDate(date, format)

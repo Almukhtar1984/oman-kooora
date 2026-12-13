@@ -3,6 +3,7 @@ import logger from "../../Config/logger.mjs";
 import { Assembly, Members, Players, Person, MemberPayment, RequestPayment, Team } from '../../Models/index.mjs';
 import { callerClubId } from "../../Helpers/clubScope.mjs";
 import { buildMemberAccounts } from "../../Helpers/memberAccounts.mjs";
+import { muscatYear } from "../../Helpers/omanTime.mjs";
 
 const personName = (p) => [p?.first_name, p?.second_name, p?.third_name, p?.tribe].filter(Boolean).join(" ").trim();
 
@@ -16,7 +17,7 @@ export const resolvers = {
             try {
                 const idClub = await callerClubId(context);
                 if (!idClub) return { year, rows: [], teams: [], totalThisYear: 0, teamThisYear: 0, clubThisYear: 0, members: 0, paidMembers: 0 };
-                const theYear = Number(year) || new Date().getFullYear();
+                const theYear = Number(year) || muscatYear();
 
                 const teams = await Team.findAll({ where: { id_club: idClub }, attributes: ["id", "name"] });
                 const teamName = new Map(teams.map((t) => [t.id, t.name]));

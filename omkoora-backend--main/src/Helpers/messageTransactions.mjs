@@ -10,6 +10,8 @@
 // قرارات محضة: لا قاعدة بيانات. الـresolver يجلب الرسالة والمستدعي وما يلزم
 // (نادي الفريق المُرسِل، فرق النادي)، وهنا يُقرَّر.
 
+import { muscatYear } from "./omanTime.mjs";
+
 // ───────────────────────── رقم المعاملة ─────────────────────────
 
 // «MSG-2026-000123» لا «م-2026-000123»: الحروف اللاتينية لا تنقلب في سطرٍ عربي
@@ -34,9 +36,7 @@ export const parseTransactionNumber = (value) => {
 
 // سنة المعاملة بتوقيت مسقط (UTC+4 بلا توقيت صيفي): رسالةٌ أُرسلت ليلة رأس السنة
 // بعد منتصف الليل في عُمان معاملةٌ من السنة الجديدة، وإن كانت الساعة في UTC قبله.
-const MUSCAT_OFFSET_MS = 4 * 60 * 60 * 1000;
-export const transactionYear = (date = new Date()) =>
-    new Date(new Date(date).getTime() + MUSCAT_OFFSET_MS).getUTCFullYear();
+export const transactionYear = muscatYear;
 
 // ───────────────────────── حالة المعاملة ─────────────────────────
 

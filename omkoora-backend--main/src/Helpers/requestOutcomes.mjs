@@ -11,6 +11,7 @@ import { Assembly, PlayerRelease, Players, RequestPayment, Team, TechnicalAppara
 import { unsettledCounterFees } from "./requestFlow.mjs";
 import { CreateNotificationTeam } from "./Notification.mjs";
 import { nextMembershipNumber } from "./membershipNumber.mjs";
+import { muscatDate } from "./omanTime.mjs";
 
 /** اللاعب أو عضو الجهاز الفني الذي يخصّه الانتقال. */
 const subjectOf = (transfer) => {
@@ -55,7 +56,7 @@ const finalizeTransfer = async (flow) => {
     const subject = subjectOf(transfer);
 
     // تاريخ الانتقال هو تاريخ اعتماده — لا يكتبه أحد.
-    await transfer.update({ status: "accepted", date_start: transfer.date_start || new Date() });
+    await transfer.update({ status: "accepted", date_start: transfer.date_start || muscatDate() });
     await subject.Model.update(
         { status: "accepted", id_team: transfer.id_team_to },
         { where: { id: subject.id } },
@@ -121,7 +122,7 @@ const closeTeam = async (flow) => {
 const admitMember = async (flow) => db.transaction(async (transaction) => {
     const member = await Assembly.findByPk(flow.entity_id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!member) return;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = muscatDate();
     const idClub = member.id_club || flow.id_club;
     await member.update({
         membership_date: member.membership_date || today,

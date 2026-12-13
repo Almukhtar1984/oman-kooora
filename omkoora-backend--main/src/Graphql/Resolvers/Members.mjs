@@ -9,6 +9,7 @@ import {Assembly, Members, Person, Players, Team, User, TechnicalApparatus, Perm
 import { callerClubId, callerTeamId, isForeignTeam } from "../../Helpers/clubScope.mjs";
 import { classifyProblem } from "../../Helpers/memberRegistration.mjs";
 import { classificationDetails, classificationDetailsProblem } from "../../Helpers/classificationDetails.mjs";
+import { muscatDate } from "../../Helpers/omanTime.mjs";
 import { isLockedForCaller, LOCKED_MESSAGE, LOCKED_CODE } from "../../Helpers/memberLock.mjs";
 import {alreadyExistUser, hashPassword} from "../../Helpers/index.mjs";
 import {CreateNotificationTeam} from "../../Helpers/index.mjs"
@@ -69,7 +70,7 @@ const classifyAssemblyMember = async ({ id, toType, content, context }) => {
     const details = classificationDetails(toType, content);
 
     const fit = (value) => String(value || "").trim().slice(0, 20);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = muscatDate();
 
     return db.transaction(async (t) => {
         const who = person || await Person.create({

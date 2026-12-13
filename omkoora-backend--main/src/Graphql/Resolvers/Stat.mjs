@@ -10,6 +10,7 @@ import {
 } from '../../Models/index.mjs';
 import { createDistinctCounter, identityKey } from "../../Helpers/peopleIdentity.mjs";
 import { countActivities } from "../../Helpers/activities.mjs";
+import { muscatYear } from "../../Helpers/omanTime.mjs";
 
 dotenv.config();
 
@@ -652,7 +653,7 @@ export const resolvers = {
         );
 
         // Count the number of matches for each year in the database
-        const currentYear = new Date().getFullYear();
+        const currentYear = muscatYear();
         const matchCountsByYear = await Promise.all(
           Array.from({ length: 5 }, (_, i) => currentYear - i).map(async (year) => {
             const matchCount = await Match.count({

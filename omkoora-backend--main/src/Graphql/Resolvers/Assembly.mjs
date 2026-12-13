@@ -25,6 +25,7 @@ import {
 import { attachmentProblem, extensionOf } from "../../Helpers/messageComments.mjs";
 import { allocateMembershipNumbers, nextMembershipNumber } from "../../Helpers/membershipNumber.mjs";
 import { toDateOnly } from "../../Helpers/memberSheet.mjs";
+import { muscatDate } from "../../Helpers/omanTime.mjs";
 
 const IMAGE_TYPES = ["JPEG", "JPG", "PNG"];
 
@@ -684,7 +685,7 @@ export const resolvers = {
                 const seen = new Set(existing.map((a) => ("" + (a.card_number ?? "")).trim()).filter(Boolean));
 
                 const cap = (s) => ("" + (s ?? "")).slice(0, 20);
-                const today = new Date().toISOString().slice(0, 10);
+                const today = muscatDate();
                 const toCreate = [];
                 let skipped = 0, total = 0, withoutCard = 0;
 

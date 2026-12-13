@@ -7,6 +7,7 @@
 // قرارات محضة: لا قاعدة بيانات. الـresolver يجلب الاجتماع ومشاركيه والمستدعي،
 // وهنا يُقرَّر من يرى ومن يعدّل وما يُقبل.
 
+import { MUSCAT_OFFSET_MS, muscatDate, muscatStamp, muscatTime } from "./omanTime.mjs";
 import { toWesternDigits } from "./PortalIdentity.mjs";
 
 // ───────────────────────── الرقم التلقائي ─────────────────────────
@@ -28,23 +29,8 @@ export const parseMeetingNumber = (value) => {
     return match ? { year: Number(match[1]), serial: Number(match[2]) } : null;
 };
 
-// مسقط UTC+4 بلا توقيت صيفي: «اليوم» و«السنة» كما يراهما النادي، لا ساعة الخادم.
-const MUSCAT_OFFSET_MS = 4 * 60 * 60 * 1000;
-const muscat = (date) => new Date(new Date(date).getTime() + MUSCAT_OFFSET_MS);
-
-/** «YYYY-MM-DD» بتوقيت مسقط. */
-export const muscatDate = (date = new Date()) => muscat(date).toISOString().slice(0, 10);
-/** «HH:MM» بتوقيت مسقط. */
-export const muscatTime = (date = new Date()) => muscat(date).toISOString().slice(11, 16);
-
-/**
- * «YYYY-MM-DD HH:MM» بتوقيت مسقط، أو null. أوقات الدعوات والاعتماد والتوقيع والسجل
- * تُكتب بهذا لا بـ@date: تلك بتوقيت عملية الخادم، وهو غير توقيت عُمان.
- */
-export const muscatStamp = (date) => {
-    if (!date || Number.isNaN(new Date(date).getTime())) return null;
-    return `${muscatDate(date)} ${muscatTime(date)}`;
-};
+// «اليوم» و«السنة» وأوقات السجل كما يراها النادي، لا بساعة الخادم.
+export { muscatDate, muscatTime, muscatStamp };
 
 /** سنة الرقم: سنة تاريخ الاجتماع نفسه، لا سنة يوم إنشائه — اجتماع يناير يُنشأ في ديسمبر. */
 export const meetingYear = (meetingDate, now = new Date()) => {

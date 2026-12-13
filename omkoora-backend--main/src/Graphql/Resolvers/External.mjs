@@ -4,6 +4,7 @@ import { Op } from 'sequelize'; // Import Sequelize operators
 
 import logger from "../../Config/logger.mjs";
 import { Blog, Match, League, AttachmentBlog } from '../../Models/index.mjs';
+import { muscatDate } from "../../Helpers/omanTime.mjs";
 
 dotenv.config();
 
@@ -11,9 +12,8 @@ export const resolvers = {
   Query: {
     Home: async (parent, args, context, info) => {
       try {
-        // Get today's date in "YYYY-MM-DD" format
-        const today = new Date().toISOString().split('T')[0];
-        console.log(today);
+        // Today in Oman: match dates are written in local time.
+        const today = muscatDate();
 
         // Fetch today's matches by matching only the date part
         const matches = await Match.findAll({
