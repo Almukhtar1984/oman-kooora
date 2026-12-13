@@ -145,6 +145,8 @@ export const MODULE_MUTATIONS = {
         "saveMeetingDecision", "deleteMeetingDecision", "deleteMeetingDecisionFile", "updateMeetingDecision",
         "assignMeetingDecision", "closeMeetingDecision", "returnMeetingDecision", "cancelMeetingDecision",
         "reactivateMeetingDecision",
+        // محضر الفريق إلى ناديه، وما يفعله النادي به.
+        "sendMinutesToClub", "receiveTeamMinutes", "reviewTeamMinutes", "approveTeamMinutes", "returnTeamMinutes",
     ],
     news: ["createBlog", "updateBlog", "deleteBlog", "draftNews", "generateMatchNews", "draftMatchNews"],
     forms: ["createForm", "updateForm", "deleteForm"],

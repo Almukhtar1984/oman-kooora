@@ -78,6 +78,7 @@ import meetingMinutesModel from './MeetingMinutes.mjs';
 import meetingMinutesVersionModel from './MeetingMinutesVersion.mjs';
 import meetingMinutesSignatureModel from './MeetingMinutesSignature.mjs';
 import meetingMinutesNoteModel from './MeetingMinutesNote.mjs';
+import meetingMinutesSubmissionModel from './MeetingMinutesSubmission.mjs';
 import meetingTypeSettingModel from './MeetingTypeSetting.mjs';
 import meetingDecisionModel from './MeetingDecision.mjs';
 import meetingDecisionUpdateModel from './MeetingDecisionUpdate.mjs';
@@ -164,6 +165,7 @@ const MeetingMinutes = meetingMinutesModel(DB, Sequelize);
 const MeetingMinutesVersion = meetingMinutesVersionModel(DB, Sequelize);
 const MeetingMinutesSignature = meetingMinutesSignatureModel(DB, Sequelize);
 const MeetingMinutesNote = meetingMinutesNoteModel(DB, Sequelize);
+const MeetingMinutesSubmission = meetingMinutesSubmissionModel(DB, Sequelize);
 const MeetingTypeSetting = meetingTypeSettingModel(DB, Sequelize);
 const MeetingDecision = meetingDecisionModel(DB, Sequelize);
 const MeetingDecisionUpdate = meetingDecisionUpdateModel(DB, Sequelize);
@@ -642,6 +644,6 @@ export {
     MessageReceipt, MessageCounter,
     SignatureAsset, SignatureGrant, SignaturePin, MessageSignature, SignatureAuditLog,
     MeetingType, MeetingParticipant, MeetingAgendaItem, MeetingFile, MeetingAuditLog,
-    MeetingMinutes, MeetingMinutesVersion, MeetingMinutesSignature, MeetingMinutesNote, MeetingTypeSetting,
+    MeetingMinutes, MeetingMinutesVersion, MeetingMinutesSignature, MeetingMinutesNote, MeetingMinutesSubmission, MeetingTypeSetting,
     MeetingDecision, MeetingDecisionUpdate
 }

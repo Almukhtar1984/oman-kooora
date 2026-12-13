@@ -55,7 +55,7 @@ const workingDocument = async (context, meeting, minutes, participants) => {
     });
 };
 
-const versionsOf = (minutes) => {
+export const versionsOf = (minutes) => {
     if (!minutes.__versions) {
         minutes.__versions = MeetingMinutesVersion.findAll({ where: { id_minutes: minutes.id }, order: [["version", "DESC"]] });
     }
@@ -63,7 +63,7 @@ const versionsOf = (minutes) => {
 };
 
 /** النسخة المعتمدة وثيقةً، بتوقيعاتها. */
-const versionDocument = async (version, { isCurrent }) => {
+export const versionDocument = async (version, { isCurrent }) => {
     const doc = MM.readSnapshot(version);
     if (!doc) throw refuse(NOT_FOUND, "NOT_FOUND");
     const signatures = await MeetingMinutesSignature.findAll({ where: { id_version: version.id }, raw: true });
@@ -78,7 +78,7 @@ const versionDocument = async (version, { isCurrent }) => {
 };
 
 /** المحضر لمن يراه: نسخة العمل، أو وله نسخةٌ معتمدة — وإلا رفض. */
-const load = async (context, id) => {
+export const load = async (context, id) => {
     const minutes = id ? await MeetingMinutes.findByPk(id) : null;
     if (!minutes) throw refuse(NOT_FOUND, "NOT_FOUND");
     const found = await viewable(context, minutes.id_meeting);
@@ -97,7 +97,7 @@ const attach = (minutes, { meeting, caller, participants }) => {
 const visible = async (minutes, { meeting, caller, participants }) =>
     MM.canSeeWorkingCopy(minutes, meeting, caller, participants) || (await versionsOf(minutes)).length > 0;
 
-const reload = async (context, id) => {
+export const reload = async (context, id) => {
     const minutes = await MeetingMinutes.findByPk(id);
     const found = await viewable(context, minutes.id_meeting);
     found.meeting.__minutes = minutes;
@@ -133,6 +133,21 @@ const transition = async (id, action, args, work) => DB.transaction(async (trans
     return minutes;
 });
 
+/**
+ * يفتح المعتمد لنسخةٍ تالية ويكتب سببها، ويعيد حقول المحضر. kind: «reopen» من الفريق أو
+ * النادي صاحب الاجتماع، و«return» حين يعيد النادي محضر فريقه (Resolvers/TeamMinutes.mjs).
+ */
+export const openNextVersion = async (row, { kind = "reopen", note, reason, idUser, name }, transaction) => {
+    await MeetingMinutesNote.create({
+        id_minutes: row.id, version: row.version + 1, kind, body: text(note), id_user: idUser, user_name: name,
+    }, { transaction });
+    return {
+        version: row.version + 1, reopen_reason: text(reason ?? note),
+        submitted_at: null, submitter_name: null, reviewed_at: null, reviewer_name: null, id_user_reviewed: null,
+        approved_at: null, approver_name: null, id_user_approved: null,
+    };
+};
+
 const requireWriter = ({ meeting, caller, participants }) => {
     if (!MM.canWriteMinutes(meeting, caller, participants)) throw refuse("إعداد المحضر لمقرر الاجتماع أو من له صلاحية التعديل");
 };
@@ -142,7 +157,7 @@ const requireApprover = ({ meeting, caller, participants }) => {
     }
 };
 
-const auditMinutes = (context, meeting, minutes, action, summary) =>
+export const auditMinutes = (context, meeting, minutes, action, summary) =>
     audit(context, { meeting, entityType: "minutes", entityId: minutes.id, action, summary });
 
 // ───────────────────────── القائمة ─────────────────────────
@@ -522,16 +537,8 @@ export const resolvers = {
                 const found = await load(context, id);
                 requireApprover(found);
                 const name = await callerName(context);
-                const minutes = await transition(id, "reopen", { note: reason, revision }, async (row, transaction) => {
-                    await MeetingMinutesNote.create({
-                        id_minutes: row.id, version: row.version + 1, kind: "reopen", body: text(reason), id_user: found.caller.idUser, user_name: name,
-                    }, { transaction });
-                    return {
-                        version: row.version + 1, reopen_reason: text(reason),
-                        submitted_at: null, submitter_name: null, reviewed_at: null, reviewer_name: null, id_user_reviewed: null,
-                        approved_at: null, approver_name: null, id_user_approved: null,
-                    };
-                });
+                const minutes = await transition(id, "reopen", { note: reason, revision }, (row, transaction) =>
+                    openNextVersion(row, { note: reason, idUser: found.caller.idUser, name }, transaction));
                 await auditMinutes(context, found.meeting, minutes, "minutes_reopen", `إعادة فتح ${minutes.reference} لإصدار النسخة ${minutes.version}: ${text(reason)}`);
                 await notifyPeople(found.caller, [...authorsOf(minutes, found.participants), chairOf(found.participants)], MM.reopenNotice(minutes, found.meeting, reason));
                 return await reload(context, id);
