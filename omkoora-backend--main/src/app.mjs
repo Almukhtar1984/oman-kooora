@@ -3,8 +3,6 @@ import express from 'express';
 import cors from "cors";
 import {createServer} from "http";
 import path from "path";
-import { promises as fsPromises } from "fs";
-import sharp from "sharp";
 import {fileURLToPath} from 'url';
 import cookieParser from "cookie-parser";
 import { express as expressUserAgent } from 'express-useragent';
@@ -27,6 +25,8 @@ import './Schedule/index.mjs'; // Add this line to include the cron job
 import LoggingPlugin from './ApolloPlugin/LoggingPlugin.mjs'
 import { buildLoaders } from './Helpers/loaders.mjs'
 import { FILE_ROUTE as MEETING_FILE_ROUTE, meetingFileHandler } from './Helpers/meetingFiles.mjs'
+import { signedFileHandler } from './Helpers/privateFiles.mjs'
+import { resizedImage } from './Helpers/resizedImage.mjs'
 import { MeetingFile } from './Models/index.mjs'
 import { numberUnnumberedMembers } from './Helpers/membershipNumber.mjs'
 import {
@@ -92,51 +92,25 @@ let socket = null;
         });
         app.use((req, res, next) => (req.path.startsWith("/images") ? uploadHeaders : apiHeaders)(req, res, next));
 
-        // Uploaded photos are stored raw — often multi-MB *progressive* JPEGs
-        // (phone/WhatsApp defaults). @react-pdf/renderer (pdfkit) can only decode
-        // *baseline* JPEGs, so the print app's player photos rendered blank while
-        // small baseline logos rendered fine. When the print app requests a size
-        // (?w=&h=) we transcode on the fly via sharp to a downscaled, EXIF-rotated
-        // *baseline* JPEG and cache it on disk, so react-pdf always gets a photo it
-        // can render (and the payload shrinks ~10x for large leagues). Requests
-        // without ?w fall through to the untouched static serving below.
         const IMAGES_DIR = path.join(__dirname, '../uploads');
-        const PRINT_CACHE = path.join(IMAGES_DIR, '.print-cache');
+        // ‎?w=&h=‎ نسخةٌ مصغّرة (Helpers/resizedImage.mjs)؛ وبلا ‎?w‎ يمضي الطلب إلى الملف نفسه.
         const printResize = async (req, res, next) => {
-            const w = parseInt(req.query.w, 10);
-            if (!w) return next();
-            const h = parseInt(req.query.h, 10) || null;
             let rel;
             try { rel = decodeURIComponent(req.path.replace(/^\/+/, '')); }
             catch { return next(); }
             if (!rel || rel.includes('/') || rel.includes('..')) return next();
-            const ext = rel.split('.').pop().toUpperCase();
-            if (!['JPEG', 'JPG', 'PNG'].includes(ext)) return next();
-            const cachePath = path.join(PRINT_CACHE, `${w}x${h || 'auto'}-${rel}.jpg`);
-            try {
-                await fsPromises.access(cachePath);
-            } catch {
-                try {
-                    await fsPromises.mkdir(PRINT_CACHE, { recursive: true });
-                    await sharp(path.join(IMAGES_DIR, rel))
-                        .rotate()
-                        .resize(w, h, { fit: 'inside', withoutEnlargement: true })
-                        // NB: do NOT enable mozjpeg — its preset turns on
-                        // optimiseScans, which forces *progressive* output and
-                        // defeats the whole purpose (react-pdf needs baseline).
-                        .jpeg({ progressive: false, quality: 82 })
-                        .toFile(cachePath);
-                } catch {
-                    return next(); // source missing / undecodable → static → 404
-                }
-            }
+            const cachePath = await resizedImage(IMAGES_DIR, rel, req.query);
+            if (!cachePath) return next();
             res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
             res.type('jpeg');
             return res.sendFile(cachePath);
         };
 
+        // uploads للصور التي يراها الزائر وحدها. والمستندات (بطاقات، استمارات، مرفقات،
+        // إيصالات) في المجلد الخاص، لا تُفتح إلا برابطٍ موقّع: /images/s/<الأجل>/<التوقيع>/<الاسم>.
         app.use(
             '/images',
+            signedFileHandler(),
             printResize,
             express.static(IMAGES_DIR, {
                 maxAge: '30d',

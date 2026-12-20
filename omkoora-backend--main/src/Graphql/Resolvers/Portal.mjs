@@ -4,6 +4,7 @@ import sequelize from 'sequelize';
 import logger from "../../Config/logger.mjs";
 import { AuthToken } from "../../Helpers/index.mjs";
 import { saveUpload } from "../../Helpers/Upload.mjs";
+import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 import { cardKey, clientIp, portalThrottle, tooManyAttempts } from "../../Helpers/authThrottle.mjs";
 import { findPersonByCredentials } from "../../Helpers/personLookup.mjs";
 import { grantPii } from "../../Helpers/piiAccess.mjs";
@@ -262,7 +263,7 @@ export const resolvers = {
         portalUploadCardImage: async (obj, { image }, context, info) => {
             try {
                 const person = requirePortalPerson(context);
-                const storedName = await saveUpload(image, { allowed: ["JPEG", "JPG", "PNG"] });
+                const storedName = await savePrivateUpload(image, { allowed: ["JPEG", "JPG", "PNG"] });
                 const [affected] = await Person.update(
                     { card_image: storedName },
                     { where: { id: person.id } }

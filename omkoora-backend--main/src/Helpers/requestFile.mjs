@@ -82,7 +82,13 @@ export const assemble = ({ photo = null, fields = [], documents = [] }) => {
     });
     const shownDocuments = [];
     documents.forEach(([label, file, required, id = null, field = null]) => {
-        if (present(file)) shownDocuments.push({ label, file: String(file), kind: fileKind(file), id: id || null, field: field || null });
+        if (present(file)) {
+            shownDocuments.push({
+                label, file: String(file), kind: fileKind(file), id: id || null, field: field || null,
+                // الصورة الشخصية تُعرض للزائر أصلاً: لا يُوقَّع لها رابط (@privateFile).
+                isPublic: present(photo) && String(file) === String(photo),
+            });
+        }
         else if (required) missing.push(label);
     });
     return { photo: present(photo) ? String(photo) : null, fields: shownFields, documents: shownDocuments, missing };

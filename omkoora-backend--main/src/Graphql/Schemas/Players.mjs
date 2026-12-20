@@ -52,10 +52,10 @@ export const typeDefs = gql`
         number:         String   # رقم القميص
         job:            String
         # صور البطاقة وموافقة ولي الأمر ومرفقات اللاعب: null للمتصفّح المجهول (Directives/Pii.mjs).
-        nationalID:     String @pii
-        nationalIDBack: String @pii
+        nationalID:     String @privateFile @pii
+        nationalIDBack: String @privateFile @pii
         
-        parentApproval: String @pii
+        parentApproval: String @privateFile @pii
 
         status:         String
         note:           String
@@ -101,7 +101,7 @@ export const typeDefs = gql`
 
     type AttachmentPlayer {
         id:            ID
-        content:       String
+        content:       String @privateFile
         player:         Player
     }
     

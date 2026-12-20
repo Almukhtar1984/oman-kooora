@@ -34,7 +34,7 @@ export const typeDefs = gql`
         membership_date_end:    Date  @date(format: "yyyy-MM-dd HH:mm:ss")
         paid:               Boolean
         # شهادة الخبرة والمرفقات ملفات شخصية: null للمتصفّح المجهول (Directives/Pii.mjs).
-        testimony_experience:   String @pii
+        testimony_experience:   String @privateFile @pii
         status:         String
         note:         String
         person:              Person
@@ -48,7 +48,7 @@ export const typeDefs = gql`
 
     type AttachmentTechnical {
         id:            ID
-        content:       String
+        content:       String @privateFile
     }
 
     input contentTechnicalApparatus {

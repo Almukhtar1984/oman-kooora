@@ -87,14 +87,14 @@ await fs.rm(tmp, { recursive: true, force: true });
 console.log(`${c.cyan}▶ Resolver uses the safe helper${c.reset}`);
 {
     const players = readSrc("omkoora-backend--main", "src", "Graphql", "Resolvers", "Players.mjs");
-    assert(/import\s*\{\s*saveUpload\s*\}\s*from\s*["'][^"']*Helpers\/Upload\.mjs["']/.test(players),
-        "Players.mjs imports saveUpload");
+    assert(/import\s*\{[^}]*\bsavePrivateUpload\b[^}]*\}\s*from\s*["'][^"']*Helpers\/privateFiles\.mjs["']/.test(players),
+        "Players.mjs imports savePrivateUpload (saveUpload into the private folder)");
 
     // Scope to the addAttachmentPlayer body.
     const start = players.indexOf("addAttachmentPlayer:");
     const body = players.slice(start, start + 1400);
     assert(start !== -1, "addAttachmentPlayer resolver exists");
-    assert(/saveUpload\(upload\)/.test(body), "addAttachmentPlayer writes via saveUpload");
+    assert(/savePrivateUpload\(upload\)/.test(body), "addAttachmentPlayer writes via savePrivateUpload");
     assert(!/stream\.pipe\(/.test(body), "addAttachmentPlayer no longer uses the un-awaited stream.pipe");
     assert(/ATTACHMENT_UPLOAD_FAILED/.test(body), "surfaces a real error code on failure (not swallowed)");
 }

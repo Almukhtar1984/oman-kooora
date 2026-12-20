@@ -82,11 +82,11 @@ export const typeDefs = gql`
         # Teams this person is registered in (matched by card_number).
         affiliations:       [AssemblyAffiliation!]
 
-        nationalID:         String @pii
-        nationalIDBack:     String @pii
+        nationalID:         String @privateFile @pii
+        nationalIDBack:     String @privateFile @pii
         # «استمارة طلب العضوية، وإذا كان أقل من 18 تعهد ولي الأمر» (العميل، 2026-11-19).
-        membership_form:    String @pii
-        guardian_form:      String @pii
+        membership_form:    String @privateFile @pii
+        guardian_form:      String @privateFile @pii
 
         membership_date:    Date @date(format: "yyyy-MM-dd")
         gender:             Gander

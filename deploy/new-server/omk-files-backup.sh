@@ -12,6 +12,8 @@
 # linked, so editing or deleting one does not touch any backup.
 #
 # Restore one file:  cp -p /root/backups/files/<date>/uploads/<name> /www/wwwroot/api/uploads/
+#   a document (ID card, form, attachment, receipt) lives in private_uploads/files/<name>; copies made
+#   before scripts/secure-private-files.mjs ran have it in uploads/ — restore it to private_uploads/files/.
 # Restore all:       rsync -a /root/backups/files/<date>/uploads/ /www/wwwroot/api/uploads/
 #
 # This is on the SAME disk as the site: it covers deletion and software

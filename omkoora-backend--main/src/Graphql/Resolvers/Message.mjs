@@ -2,8 +2,6 @@ import { ApolloError } from 'apollo-server-express';
 import sequelize from 'sequelize';
 import DataLoader from "dataloader";
 import dotenv from 'dotenv'
-import path from "path";
-import { v4 as UUID } from 'uuid';
 
 import logger from "../../Config/logger.mjs";
 import DB from "../../Config/DBContact.mjs";
@@ -11,8 +9,7 @@ import DB from "../../Config/DBContact.mjs";
 import {
     Club, ClubManagement, Members, Team, Message, MessageReceipt, Attachment, Comment, Permission, User,
 } from '../../Models/index.mjs';
-import {createWriteStream} from "fs";
-import {__dirname} from "../../app.mjs";
+import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import { notifyNewMessage } from "../../Helpers/Notification/NotificationMessage.mjs";
@@ -29,12 +26,10 @@ import {
 
 /** يحفظ مستنداً مرفوعاً ويعيد اسمه — بعد التحقق من نوعه. */
 const saveDocument = async (upload) => {
-    const { createReadStream, filename } = await upload;
+    const { filename } = await upload;
     const problem = attachmentProblem(filename);
     if (problem) throw new ApolloError(problem, "INVALID_ATTACHMENT");
-    const name = `${UUID()}.${extensionOf(filename)}`;
-    await createReadStream().pipe(createWriteStream(path.join(__dirname, `./../uploads/${name}`)));
-    return name;
+    return savePrivateUpload(upload);
 };
 
 
@@ -190,10 +185,9 @@ const readLogo = async (upload) => {
     return logo;
 };
 
-const writeUpload = async ({ createReadStream, filename }) => {
-    const name = `${UUID()}.${extensionOf(filename)}`;
-    await createReadStream().pipe(createWriteStream(path.join(__dirname, `./../uploads/${name}`)));
-    return { name, label: String(filename || "").slice(0, ATTACHMENT_LABEL_MAX) || null };
+const writeUpload = async (file) => {
+    const name = await savePrivateUpload(file);
+    return { name, label: String(file.filename || "").slice(0, ATTACHMENT_LABEL_MAX) || null };
 };
 
 /** يكتب الملفات مرةً ويربطها بكل صفوف الإرسال. */

@@ -1,10 +1,7 @@
 import { ApolloError } from 'apollo-server-express';
-import { createWriteStream } from "fs";
-import path from "path";
-import { v4 as UUID } from 'uuid';
 
 import logger from "../../Config/logger.mjs";
-import { __dirname } from "../../app.mjs";
+import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 import { Club, Players, PlayerRelease, Team } from '../../Models/index.mjs';
 import { callerClubId, callerTeamId, clubOfTeam } from "../../Helpers/clubScope.mjs";
 import {
@@ -21,7 +18,7 @@ const LETTER_TYPES = ["JPEG", "JPG", "PNG", "PDF", "DOC", "DOCX"];
 
 // Store the resignation letter and return the filename to keep on the row.
 const storeLetter = async (upload) => {
-    const { createReadStream, filename } = await upload;
+    const { filename } = await upload;
     const parts = String(filename || "").split(".");
     const type = parts[parts.length - 1].toUpperCase();
 
@@ -29,10 +26,7 @@ const storeLetter = async (upload) => {
         throw new ApolloError("صيغة خطاب الاستقالة غير مدعومة (PDF أو صورة أو Word)", "LETTER_TYPE_UNSUPPORTED");
     }
 
-    const uniqueName = `${UUID()}.${type}`;
-    const target = path.join(__dirname, `./../uploads/${uniqueName}`);
-    await createReadStream().pipe(createWriteStream(target));
-    return uniqueName;
+    return savePrivateUpload(upload, { allowed: LETTER_TYPES });
 };
 
 export const resolvers = {

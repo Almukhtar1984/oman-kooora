@@ -90,8 +90,8 @@ export const typeDefs = gql`
 
     type RequestFileDocument {
         label: String
-        # اسم الملف في /images.
-        file:  String
+        # ما بعد /images/ : مسارٌ موقّع، والصورة الشخصية اسمها كما هو.
+        file:  String @privateFile
         # image | file
         kind:  String
         # معرّف المرفق لما يُحذف من «المرفقات الأخرى» لعضوٍ (deleteMemberAttachment) — وإلا فارغ.

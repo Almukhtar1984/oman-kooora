@@ -6,11 +6,7 @@ import logger from "../../Config/logger.mjs";
 
 import {Members, Person, Players, Team, TechnicalApparatus, AttachmentPerson} from '../../Models/index.mjs';
 import { isLockedForCaller, LOCKED_MESSAGE, LOCKED_CODE } from "../../Helpers/memberLock.mjs";
-import {v4 as UUID} from "uuid";
-import path from "path";
-import {__dirname} from "../../app.mjs";
-import {createWriteStream, promises as fsPromises} from "fs";
-import {saveUpload} from "../../Helpers/Upload.mjs";
+import { removeFile, savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 
 dotenv.config();
 
@@ -131,17 +127,13 @@ export const resolvers = {
                     let uniqName = "";
 
                     if (content.testimony_experience) {
-                        const { createReadStream, filename, mimetype, encoding } = await content.testimony_experience;
+                        const { filename } = await content.testimony_experience;
 
                         const fileType = filename.split(".")[filename.split(".").length-1].toUpperCase()
 
                         if(fileType !== "PDF") { return new ApolloError("This file is not pdf") }
 
-                        uniqName = `${UUID()}.${fileType}`;
-                        const pathName = path.join(__dirname,   `./../uploads/${uniqName}`);
-
-                        const stream = createReadStream();
-                        await stream.pipe( createWriteStream(pathName) );
+                        uniqName = await savePrivateUpload(content.testimony_experience, { allowed: ["PDF"] });
                     }
 
                     result = await TechnicalApparatus.create({
@@ -170,23 +162,20 @@ export const resolvers = {
                     person = await Person.update(personPatch, { where: { id: idPerson } })
                 }
 
-                const testimonyExperience = await content.testimony_experience
-                let uniqName = "";
+                // الشهادة تُستبدل بملفٍ يُرفع، ولا تُمحى بغيابه: كان كل تعديلٍ بلا ملف يمحوها.
+                const { testimony_experience, ...fields } = content
+                const testimonyExperience = await testimony_experience
                 if (testimonyExperience) {
-                    const { createReadStream, filename, mimetype, encoding } = testimonyExperience;
+                    const { filename } = testimonyExperience;
 
                     const fileType = filename.split(".")[filename.split(".").length-1].toUpperCase()
 
                     if(fileType !== "PDF") { return new ApolloError("This file is not pdf") }
 
-                    uniqName = `${UUID()}.${fileType}`;
-                    const pathName = path.join(__dirname,   `./../uploads/${uniqName}`);
-
-                    const stream = createReadStream();
-                    await stream.pipe( createWriteStream(pathName) );
+                    fields.testimony_experience = await savePrivateUpload(testimonyExperience, { allowed: ["PDF"] });
                 }
 
-                let result = await TechnicalApparatus.update({...content, testimony_experience: uniqName}, { where: { id } })
+                let result = await TechnicalApparatus.update(fields, { where: { id } })
 
                 return {
                     status: result[0] === 1 || person[0] === 1
@@ -282,7 +271,7 @@ export const resolvers = {
                 // Await each file to disk in order (graphql-upload requirement)
                 // before creating the DB row.
                 for (const upload of uploads) {
-                    const storedName = await saveUpload(upload);
+                    const storedName = await savePrivateUpload(upload);
                     const result = await AttachmentPerson.create({ id_technical_apparatus: idTechnical, content: storedName });
                     allResult.push(result);
                 }
@@ -301,12 +290,8 @@ export const resolvers = {
                 const result = await AttachmentPerson.destroy({ where: { id } });
 
                 if (result === 1 && attachment?.content) {
-                    const filePath = path.join(__dirname, `./../uploads/${attachment.content}`);
-                    try {
-                        await fsPromises.unlink(filePath);
-                    } catch (err) {
-                        logger.warn(`deleteAttachmentTechnical: could not unlink ${filePath}: ${err?.message}`);
-                    }
+                    await removeFile(attachment.content).catch((err) =>
+                        logger.warn(`deleteAttachmentTechnical: could not remove ${attachment.content}: ${err?.message}`));
                 }
 
                 return { status: result === 1 };

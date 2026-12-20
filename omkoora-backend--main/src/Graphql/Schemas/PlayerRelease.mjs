@@ -27,7 +27,7 @@ export const typeDefs = gql`
     type PlayerRelease {
         id:              ID
         reason:          String
-        letter:          String @imgUrl
+        letter:          String @privateFile
         status:          String
         note:            String
         requested_at:    Date @date(format: "yyyy-MM-dd")

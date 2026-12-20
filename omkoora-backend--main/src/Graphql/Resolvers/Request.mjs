@@ -1,14 +1,12 @@
 import { ApolloError, AuthenticationError } from 'apollo-server-express';
 import sequelize from 'sequelize';
 import dotenv from 'dotenv'
-import path from "path";
 import { v4 as UUID } from 'uuid';
-import { createWriteStream } from "fs";
 
 import logger from "../../Config/logger.mjs";
 
 import {Request, Players, Team, Person, Attachment, Notification} from '../../Models/index.mjs';
-import {__dirname} from "../../app.mjs";
+import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 import { sendPushToPerson } from "../../Config/firebase.mjs";
 import { cardKey, clientIp, lookupThrottle, tooManyAttempts } from "../../Helpers/authThrottle.mjs";
 import { findPersonByCredentials } from "../../Helpers/personLookup.mjs";
@@ -25,25 +23,16 @@ const ATTACHMENT_TYPES = ["JPEG", "JPG", "PNG", "MP4", "PDF", "DOC", "DOCX", "XL
 // Short, human-friendly reference the member quotes when following up.
 const makeReferenceNumber = () => `REQ-${UUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
 
-// Persist one uploaded file under /uploads and record it against the request.
+// Persist one uploaded file in the private folder and record it against the request.
 const saveRequestAttachment = async (upload, idRequest) => {
-    const { createReadStream, filename } = await upload;
+    const { filename } = await upload;
     const ext = filename.split(".").pop().toUpperCase();
 
     if (ATTACHMENT_TYPES.indexOf(ext) === -1) {
         throw new ApolloError(`Unsupported attachment type: ${ext}`, "REQUEST_ATTACHMENT_TYPE");
     }
 
-    const uniqName = `${UUID()}.${ext}`;
-    const pathName = path.join(__dirname, `./../uploads/${uniqName}`);
-
-    await new Promise((resolve, reject) => {
-        createReadStream()
-            .pipe(createWriteStream(pathName))
-            .on("finish", resolve)
-            .on("error", reject);
-    });
-
+    const uniqName = await savePrivateUpload(upload, { allowed: ATTACHMENT_TYPES });
     await Attachment.create({ content: uniqName, id_request: idRequest });
 };
 

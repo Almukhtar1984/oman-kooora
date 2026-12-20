@@ -72,7 +72,7 @@ export const typeDefs = gql`
         id:                 ID
         personal_picture:   String #@imgUrl
         # البيانات الشخصية: null للمتصفّح المجهول (Directives/Pii.mjs).
-        card_image:         String @pii   # portal: member-uploaded card photo (filename; app builds the URL)
+        card_image:         String @privateFile @pii   # portal: member-uploaded card photo (filename; app builds the URL)
         first_name:         String
         second_name:        String
         third_name:         String

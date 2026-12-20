@@ -1,15 +1,11 @@
 import { ApolloError } from 'apollo-server-express';
 import sequelize from 'sequelize';
 import dotenv from 'dotenv'
-import path from "path";
-import { v4 as UUID } from 'uuid';
 
 import logger from "../../Config/logger.mjs";
 import db from "../../Config/DBContact.mjs";
 
 import {Club, Members, Person, Assembly, Attachment, User, Team, Players, TechnicalApparatus,} from '../../Models/index.mjs';
-import {createWriteStream} from "fs";
-import {__dirname} from "../../app.mjs";
 import { callerClubId, callerTeamId, clubOfTeam } from "../../Helpers/clubScope.mjs";
 import {
     assemblyListProblem, attachToTeamProblem, clubBulkProblem, memberAccessProblem, memberCreateProblem,
@@ -22,37 +18,38 @@ import {
     assemblyUpdateFields, documentsProblem, normalizeCardNumber, parseRequirements, registrationProblem,
     requirementsProblem, serializeRequirements, MAX_LABEL_LENGTH,
 } from "../../Helpers/memberRegistration.mjs";
-import { attachmentProblem, extensionOf } from "../../Helpers/messageComments.mjs";
+import { attachmentProblem } from "../../Helpers/messageComments.mjs";
+import { saveUpload } from "../../Helpers/Upload.mjs";
+import { nameFromSignedLink, savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 import { allocateMembershipNumbers, nextMembershipNumber } from "../../Helpers/membershipNumber.mjs";
 import { toDateOnly } from "../../Helpers/memberSheet.mjs";
 import { muscatDate } from "../../Helpers/omanTime.mjs";
 
 const IMAGE_TYPES = ["JPEG", "JPG", "PNG"];
 
-/** يحفظ صورةً مرفوعة ويعيد اسمها — أو يرمي حين لا تكون صورة. */
-const saveImage = async (upload) => {
+/**
+ * يحفظ صورةً مرفوعة ويعيد اسمها — أو يرمي حين لا تكون صورة.
+ * الصورة الشخصية (isPublic) تُعرض للزائر، وصورة البطاقة المدنية في المجلد الخاص.
+ */
+const saveImage = async (upload, { isPublic = false } = {}) => {
     if (!upload) return null;
-    const { createReadStream, filename } = await upload;
+    const { filename } = await upload;
     const ext = String(filename || "").split(".").pop().toUpperCase();
     if (!IMAGE_TYPES.includes(ext)) {
         const error = new Error("الملف المرفوع ليس صورة (JPG أو PNG)");
         error.code = "NOT_AN_IMAGE";
         throw error;
     }
-    const name = `${UUID()}.${ext}`;
-    await createReadStream().pipe(createWriteStream(path.join(__dirname, `./../uploads/${name}`)));
-    return name;
+    return (isPublic ? saveUpload : savePrivateUpload)(upload, { allowed: IMAGE_TYPES });
 };
 
 /** يحفظ مستنداً مرفوعاً (استمارة، PDF، Word، صورة) ويعيد اسمه — أو يرمي حين لا يُقبل نوعه. */
 const saveDocument = async (upload) => {
     if (!upload) return null;
-    const { createReadStream, filename } = await upload;
+    const { filename } = await upload;
     const problem = attachmentProblem(filename);
     if (problem) throw new ApolloError(problem, "INVALID_ATTACHMENT");
-    const name = `${UUID()}.${extensionOf(filename)}`;
-    await createReadStream().pipe(createWriteStream(path.join(__dirname, `./../uploads/${name}`)));
-    return name;
+    return savePrivateUpload(upload);
 };
 
 /** المستدعي كما تقيسه قواعد العضوية: دوره، وناديه، وفريقه. */
@@ -393,7 +390,7 @@ export const resolvers = {
                 // صور البطاقة المدنية لا تُطلب ولا تُحفظ من هذا الباب (العميل، 2026-12-06:
                 // «مسؤولية قانونية، نلغيها») — وإن أرسلتها نسخةٌ قديمة من الواجهة.
                 const [personal_picture, membership_form, guardian_form] = await Promise.all([
-                    saveImage(content.personal_picture),
+                    saveImage(content.personal_picture, { isPublic: true }),
                     saveDocument(content.membership_form), saveDocument(content.guardian_form),
                 ]);
 
@@ -451,8 +448,9 @@ export const resolvers = {
                 const personal_picture = await content.personal_picture
 
                 const oldPersonalPicture = content.oldPersonalPicture
-                const oldNationalID = content.oldNationalID
-                const oldNationalIDBack = content.oldNationalIDBack
+                // الواجهة تردّ ما أخذته من حقلٍ موقّع: يُقرأ منه اسم الملف.
+                const oldNationalID = nameFromSignedLink(content.oldNationalID)
+                const oldNationalIDBack = nameFromSignedLink(content.oldNationalIDBack)
              
 
                 const oneAssembly = await Assembly.findOne({where: {card_number: content.card_number}})
@@ -469,19 +467,14 @@ export const resolvers = {
                 data.id_club = content.id_club || await clubOfTeam(content.id_team)
 
                 if (nationalID) {
-                    console.log("nationalID:",nationalID)
-                    const { createReadStream, filename, mimetype, encoding } = nationalID;
+                    const { filename } = nationalID;
                     const listType = ["JPEG", "JPG", "PNG"]
 
                     const fileType = filename.split(".")[filename.split(".").length-1].toUpperCase()
 
                     if(!listType.includes(fileType)) { return new ApolloError("National ID is not image") }
 
-                    let uniqName = `${UUID()}.${fileType}`;
-                    const pathName = path.join(__dirname,   `./../uploads/${uniqName}`);
-
-                    const stream = createReadStream();
-                    await stream.pipe( createWriteStream(pathName) );
+                    const uniqName = await savePrivateUpload(nationalID, { allowed: listType });
 
                     data = {...data, nationalID: uniqName}
                 } else {
@@ -489,18 +482,14 @@ export const resolvers = {
                 }
 
                 if (nationalIDBack) {
-                    const { createReadStream, filename, mimetype, encoding } = nationalIDBack;
+                    const { filename } = nationalIDBack;
                     const listType = ["JPEG", "JPG", "PNG"]
 
                     const fileType = filename.split(".")[filename.split(".").length-1].toUpperCase()
 
                     if(!listType.includes(fileType)) { return new ApolloError("National ID is not image") }
 
-                    let uniqName = `${UUID()}.${fileType}`;
-                    const pathName = path.join(__dirname,   `./../uploads/${uniqName}`);
-
-                    const stream = createReadStream();
-                    await stream.pipe( createWriteStream(pathName) );
+                    const uniqName = await savePrivateUpload(nationalIDBack, { allowed: listType });
 
                     data = {...data, nationalIDBack: uniqName}
                 } else {
@@ -508,18 +497,14 @@ export const resolvers = {
                 }
 
                 if (personal_picture) {
-                    const { createReadStream, filename, mimetype, encoding } = personal_picture;
+                    const { filename } = personal_picture;
                     const listType = ["JPEG", "JPG", "PNG"]
 
                     const fileType = filename.split(".")[filename.split(".").length-1].toUpperCase()
 
                     if(!listType.includes(fileType)) { return new ApolloError("National ID is not image") }
 
-                    let uniqName = `${UUID()}.${fileType}`;
-                    const pathName = path.join(__dirname,   `./../uploads/${uniqName}`);
-
-                    const stream = createReadStream();
-                    await stream.pipe( createWriteStream(pathName) );
+                    const uniqName = await saveUpload(personal_picture, { allowed: listType });
 
                     data = {...data, personal_picture: uniqName}
                 } else {
@@ -544,7 +529,7 @@ export const resolvers = {
 
                 // الصورة تُستبدل بصورةٍ تُرفع، ولا تُمحى بغيابها — وكذلك الاستمارتان.
                 const [nationalID, nationalIDBack, personal_picture, membership_form, guardian_form] = await Promise.all([
-                    saveImage(content.nationalID), saveImage(content.nationalIDBack), saveImage(content.personal_picture),
+                    saveImage(content.nationalID), saveImage(content.nationalIDBack), saveImage(content.personal_picture, { isPublic: true }),
                     saveDocument(content.membership_form), saveDocument(content.guardian_form),
                 ]);
                 const files = Object.fromEntries(

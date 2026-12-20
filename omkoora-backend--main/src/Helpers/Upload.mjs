@@ -29,8 +29,13 @@ export const fileExtension = (filename = "") => {
  * file's stream was read before the previous one finished, which breaks the
  * graphql-upload/busboy ordering. This helper AWAITS completion, rejects on
  * error, and ensures the target directory exists.
+ *
+ * بلا `dir` يُكتب الملف في uploads العام ويفتحه أي زائر: للشعارات والصور الشخصية
+ * وصور الأخبار وحدها. كل مستندٍ غيرها عبر savePrivateUpload (privateFiles.mjs).
  */
-export const saveUpload = async (upload, { dir = UPLOADS_DIR, allowed = DEFAULT_ALLOWED_TYPES } = {}) => {
+export const saveUpload = async (
+    upload, { dir = UPLOADS_DIR, allowed = DEFAULT_ALLOWED_TYPES, fileMode = 0o644, dirMode = 0o755 } = {}
+) => {
     const file = await upload;
     if (!file || typeof file.createReadStream !== "function") {
         throw new ApolloError("ملف غير صالح", "INVALID_UPLOAD");
@@ -43,14 +48,14 @@ export const saveUpload = async (upload, { dir = UPLOADS_DIR, allowed = DEFAULT_
         throw new ApolloError(`نوع الملف غير مدعوم: ${ext || "غير معروف"}`, "UNSUPPORTED_FILE_TYPE");
     }
 
-    await fsPromises.mkdir(dir, { recursive: true });
+    await fsPromises.mkdir(dir, { recursive: true, mode: dirMode });
 
     const storedName = `${UUID()}.${ext}`;
     const target = path.join(dir, storedName);
 
     await new Promise((resolve, reject) => {
         const readStream = createReadStream();
-        const writeStream = createWriteStream(target);
+        const writeStream = createWriteStream(target, { mode: fileMode });
         readStream.on("error", reject);
         writeStream.on("error", reject);
         writeStream.on("finish", resolve);

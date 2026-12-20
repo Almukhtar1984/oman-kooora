@@ -5,11 +5,7 @@ import dotenv from 'dotenv'
 import logger from "../../Config/logger.mjs";
 
 import {AttachmentPerson, Club, Members, Person, TechnicalApparatus,Players, Team, Transfer,Sanction,ParticipatingPlayers,ParticipatingTeams,League,ScorerMatch,ParticipatingPlayersMatch} from '../../Models/index.mjs';
-import {v4 as UUID} from "uuid";
-import path from "path";
-import {__dirname} from "../../app.mjs";
-import {createWriteStream, promises as fsPromises } from "fs";
-import {saveUpload} from "../../Helpers/Upload.mjs";
+import { removeFile, savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 import {ATTACH, DUPLICATE, PHONE_TAKEN, classifyExistingPerson} from "../../Helpers/playerRegistration.mjs";
 import { assertTeamInCallerClub, assertTeamInChosenClub } from "../../Helpers/clubScope.mjs";
 import { addPlayerRefusal, openFlow, decideOnRoad } from "../../Helpers/requestFlowRunner.mjs";
@@ -675,38 +671,29 @@ export const resolvers = {
                         return new ApolloError("National ID is not image", "NATIONAL_ID_NOT_IMAGE");
                     }
         
-                    let uniqName = `${UUID()}.${fileType}`;
-                    const pathName = path.join(__dirname, `./../uploads/${uniqName}`);
-                    const stream = createReadStream();
-                    await stream.pipe(createWriteStream(pathName));
+                    const uniqName = await savePrivateUpload(nationalID, { allowed: [fileType] });
                     await Players.update({ nationalID: uniqName }, { where: { id: result.id } });
                 }
         
                 if (result && nationalIDBack) {
-                    const { createReadStream, filename } = await  nationalIDBack;
+                    const { filename } = await nationalIDBack;
                     const fileType = filename.split(".").pop().toUpperCase();
                     if (!validImageTypes.includes(fileType)) {
                         return new ApolloError("National ID is not image", "NATIONAL_ID_NOT_IMAGE");
                     }
         
-                    let uniqName = `${UUID()}.${fileType}`;
-                    const pathName = path.join(__dirname, `./../uploads/${uniqName}`);
-                    const stream = createReadStream();
-                    await stream.pipe(createWriteStream(pathName));
+                    const uniqName = await savePrivateUpload(nationalIDBack, { allowed: [fileType] });
                     await Players.update({ nationalIDBack: uniqName }, { where: { id: result.id } });
                 }
         
                 if (result && parentApproval) {
-                    const { createReadStream, filename } = await parentApproval;
+                    const { filename } = await parentApproval;
                     const fileType = filename.split(".").pop().toUpperCase();
                     if (fileType !== "PDF") {
                         return new ApolloError("The Parent Approval is not pdf", "PARENT_APPROVAL_NOT_PDF");
                     }
 
-                    let uniqName = `${UUID()}.${fileType}`;
-                    const pathName = path.join(__dirname, `./../uploads/${uniqName}`);
-                    const stream = createReadStream();
-                    await stream.pipe(createWriteStream(pathName));
+                    const uniqName = await savePrivateUpload(parentApproval, { allowed: [fileType] });
                     await Players.update({ parentApproval: uniqName }, { where: { id: result.id } });
                 }
 
@@ -858,49 +845,40 @@ export const resolvers = {
                 const listType = ["JPEG", "JPG", "PNG"];
         
                 if (nationalID) {
-                    const { createReadStream, filename } = await nationalID;
+                    const { filename } = await nationalID;
                     const fileType = filename.split(".").pop().toUpperCase();
         
                     if (!listType.includes(fileType)) {
                         throw new ApolloError("National ID is not a valid image type");
                     }
         
-                    const uniqName = `${UUID()}.${fileType}`;
-                    const pathName = path.join(__dirname, `./../uploads/${uniqName}`);
-                    const stream = createReadStream();
-                    await stream.pipe(createWriteStream(pathName));
+                    const uniqName = await savePrivateUpload(nationalID, { allowed: [fileType] });
         
                     await Players.update({ nationalID: uniqName }, { where: { id } });
                 }
         
                 if (nationalIDBack) {
-                    const { createReadStream, filename } = await nationalIDBack;
+                    const { filename } = await nationalIDBack;
                     const fileType = filename.split(".").pop().toUpperCase();
         
                     if (!listType.includes(fileType)) {
                         throw new ApolloError("National ID Back is not a valid image type");
                     }
         
-                    const uniqName = `${UUID()}.${fileType}`;
-                    const pathName = path.join(__dirname, `./../uploads/${uniqName}`);
-                    const stream = createReadStream();
-                    await stream.pipe(createWriteStream(pathName));
+                    const uniqName = await savePrivateUpload(nationalIDBack, { allowed: [fileType] });
         
                     await Players.update({ nationalIDBack: uniqName }, { where: { id } });
                 }
         
                 if (parentApproval) {
-                    const { createReadStream, filename } = await parentApproval;
+                    const { filename } = await parentApproval;
                     const fileType = filename.split(".").pop().toUpperCase();
         
                     if (fileType !== "PDF") {
                         throw new ApolloError("The Parent Approval is not a PDF");
                     }
         
-                    const uniqName = `${UUID()}.${fileType}`;
-                    const pathName = path.join(__dirname, `./../uploads/${uniqName}`);
-                    const stream = createReadStream();
-                    await stream.pipe(createWriteStream(pathName));
+                    const uniqName = await savePrivateUpload(parentApproval, { allowed: [fileType] });
         
                     await Players.update({ parentApproval: uniqName }, { where: { id } });
                 }
@@ -1014,7 +992,7 @@ export const resolvers = {
                 // needs the streams consumed in order, and we must not create the
                 // DB row until the bytes are actually written.
                 for (const upload of uploads) {
-                    const storedName = await saveUpload(upload);
+                    const storedName = await savePrivateUpload(upload);
                     const result = await AttachmentPerson.create({ id_player: idPlayer, content: storedName });
                     allResult.push(result);
                 }
@@ -1033,13 +1011,9 @@ export const resolvers = {
                 const result = await AttachmentPerson.destroy({ where: { id } })
 
                 if (result === 1 && attachment?.content) {
-                    const filePath = path.join(__dirname, `./../uploads/${attachment.content}`)
-                    try {
-                        await fsPromises.unlink(filePath)
-                    } catch (err) {
-                        // File may already be missing on disk; the DB row is gone, that's the source of truth.
-                        logger.warn(`deleteAttachmentPlayer: could not unlink ${filePath}: ${err?.message}`)
-                    }
+                    // File may already be missing on disk; the DB row is gone, that's the source of truth.
+                    await removeFile(attachment.content).catch((err) =>
+                        logger.warn(`deleteAttachmentPlayer: could not remove ${attachment.content}: ${err?.message}`))
                 }
 
                 return {

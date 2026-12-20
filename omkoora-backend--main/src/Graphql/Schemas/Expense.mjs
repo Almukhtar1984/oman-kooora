@@ -27,7 +27,7 @@ export const typeDefs = gql`
 
         value:     Float
         note:      String
-        attachment:      String
+        attachment:      String @privateFile
         user: String
         club:      Club
         team:      Team

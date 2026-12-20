@@ -5,10 +5,7 @@ import dotenv from 'dotenv'
 import logger from "../../Config/logger.mjs";
 
 import {Club, Team, Form} from '../../Models/index.mjs';
-import {v4 as UUID} from "uuid";
-import path from "path";
-import {__dirname} from "../../app.mjs";
-import {createWriteStream} from "fs";
+import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 
 dotenv.config();
 
@@ -61,7 +58,7 @@ export const resolvers = {
                 if (form && file) {
                     const listType = ["JPEG", "JPG", "PNG", "MP4", "PDF", "DOC", "DOCX", "XLS", "XLSX", "PPT", "PPTX", "CSV", "ZIP"]
 
-                    const { createReadStream, filename, mimetype, encoding } = await file;
+                    const { filename } = await file;
 
                     const imgType = filename.split(".")[filename.split(".").length-1].toUpperCase()
 
@@ -69,11 +66,7 @@ export const resolvers = {
 
                     if(!isImage) { return new ApolloError("This file is not image") }
 
-                    const imgUniqName = `${UUID()}.${imgType}`;
-                    const pathName = path.join(__dirname,   `./../uploads/${imgUniqName}`);
-
-                    const stream = createReadStream();
-                    await stream.pipe( createWriteStream(pathName) );
+                    const imgUniqName = await savePrivateUpload(file, { allowed: listType });
 
                     await Form.update({file: imgUniqName}, {where: {id: form.id}})
                 }
@@ -96,7 +89,7 @@ export const resolvers = {
                 if (file) {
                     const listType = ["JPEG", "JPG", "PNG", "MP4", "PDF", "DOC", "DOCX", "XLS", "XLSX", "PPT", "PPTX", "CSV", "ZIP"]
 
-                    const { createReadStream, filename, mimetype, encoding } = await file;
+                    const { filename } = await file;
 
                     const imgType = filename.split(".")[filename.split(".").length-1].toUpperCase()
 
@@ -104,11 +97,7 @@ export const resolvers = {
 
                     if(!isImage) { return new ApolloError("This file is not image") }
 
-                    const imgUniqName = `${UUID()}.${imgType}`;
-                    const pathName = path.join(__dirname,   `./../uploads/${imgUniqName}`);
-
-                    const stream = createReadStream();
-                    await stream.pipe( createWriteStream(pathName) );
+                    const imgUniqName = await savePrivateUpload(file, { allowed: listType });
 
                     await Form.update({file: imgUniqName}, {where: {id}})
                 }

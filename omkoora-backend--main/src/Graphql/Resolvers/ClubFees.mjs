@@ -1,10 +1,7 @@
 import { ApolloError } from 'apollo-server-express';
-import { createWriteStream } from "fs";
-import path from "path";
-import { v4 as UUID } from 'uuid';
 
 import logger from "../../Config/logger.mjs";
-import { __dirname } from "../../app.mjs";
+import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 import { Club, ClubFee, Person, PlayerRelease, Players, RequestPayment, Team, Transfer } from '../../Models/index.mjs';
 import { callerClubId, callerTeamId, clubOfTeam } from "../../Helpers/clubScope.mjs";
 import { onReceiptSubmitted, onReceiptRejected } from "../../Helpers/requestFlowRunner.mjs";
@@ -21,7 +18,7 @@ const SUPER_ADMIN_ROLE = "1";
 const RECEIPT_TYPES = ["JPEG", "JPG", "PNG", "PDF"];
 
 const storeReceipt = async (upload) => {
-    const { createReadStream, filename } = await upload;
+    const { filename } = await upload;
     const parts = String(filename || "").split(".");
     const type = parts[parts.length - 1].toUpperCase();
 
@@ -29,9 +26,7 @@ const storeReceipt = async (upload) => {
         throw new ApolloError("صيغة الإيصال غير مدعومة (صورة أو PDF)", "RECEIPT_TYPE_UNSUPPORTED");
     }
 
-    const uniqueName = `${UUID()}.${type}`;
-    await createReadStream().pipe(createWriteStream(path.join(__dirname, `./../uploads/${uniqueName}`)));
-    return uniqueName;
+    return savePrivateUpload(upload, { allowed: RECEIPT_TYPES });
 };
 
 // اللاعب الذي تخصّه المطالبة — يُقرأ مرة لكل مطالبة في الطلب الواحد، وإن طُلب

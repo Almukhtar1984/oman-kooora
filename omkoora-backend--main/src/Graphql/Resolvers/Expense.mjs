@@ -1,15 +1,12 @@
 import { ApolloError } from 'apollo-server-express';
 import sequelize from 'sequelize';
 import dotenv from 'dotenv'
-import path from "path";
-import { v4 as UUID } from 'uuid';
 
 import logger from "../../Config/logger.mjs";
 
 import {Club, Team, Expense, Attachment, Comment, MemberPayment} from '../../Models/index.mjs';
 import { summarizeLedger } from "../../Helpers/ledgerSummary.mjs";
-import {createWriteStream} from "fs";
-import {__dirname} from "../../app.mjs";
+import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 
 
 dotenv.config();
@@ -119,18 +116,14 @@ export const resolvers = {
                 const attachment = await content.attachment
 
                 if (attachment) {
-                    const { createReadStream, filename, mimetype, encoding } = attachment;
+                    const { filename } = attachment;
                     const listType = ["JPEG", "JPG", "PNG", "PDF"]
 
                     const fileType = filename.split(".")[filename.split(".").length-1].toUpperCase()
 
                     if(!listType.includes(fileType)) { return new ApolloError("National ID is not image") }
 
-                    let uniqName = `${UUID()}.${fileType}`;
-                    const pathName = path.join(__dirname,   `./../uploads/${uniqName}`);
-
-                    const stream = createReadStream();
-                    await stream.pipe( createWriteStream(pathName) );
+                    const uniqName = await savePrivateUpload(attachment, { allowed: listType });
 
                     return await Expense.create({...content, attachment: uniqName})
                 }
@@ -171,18 +164,14 @@ export const resolvers = {
                 const attachment = await content.attachment
 
                 if (attachment) {
-                    const { createReadStream, filename, mimetype, encoding } = attachment;
+                    const { filename } = attachment;
                     const listType = ["JPEG", "JPG", "PNG", "PDF"]
 
                     const fileType = filename.split(".")[filename.split(".").length-1].toUpperCase()
 
                     if(!listType.includes(fileType)) { return new ApolloError("National ID is not image") }
 
-                    let uniqName = `${UUID()}.${fileType}`;
-                    const pathName = path.join(__dirname,   `./../uploads/${uniqName}`);
-
-                    const stream = createReadStream();
-                    await stream.pipe( createWriteStream(pathName) );
+                    const uniqName = await savePrivateUpload(attachment, { allowed: listType });
 
                     let result = await Expense.update({...content, attachment: uniqName}, { where: { id } })
                     

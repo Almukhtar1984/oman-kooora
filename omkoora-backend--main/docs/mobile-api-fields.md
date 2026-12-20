@@ -270,6 +270,9 @@ mutation ($image: Upload!) {
 ```graphql
 query { portalMe { person { first_name card_image } } }
 ```
-- `card_image` يرجع **اسم الملف**؛ التطبيق يبني الرابط: `https://api.omkooora.com/images/<card_image>`
-  (نفس طريقة `personal_picture`).
+- التطبيق يبني الرابط: `https://api.omkooora.com/images/<card_image>` (نفس طريقة `personal_picture`).
+- ⚠️ `card_image` **مسارٌ موقّع مؤقّت** (`s/<الأجل>/<التوقيع>/<اسم الملف>`)، صالح بين 6 و12 ساعة: يُستعمل كما
+  جاء، بلا ترميز للشرطات ولا تقطيع، و**لا يُخزَّن في الجهاز** — يُقرأ من `portalMe` كلما فُتحت الصفحة. وحين
+  يردّ الرابط 403 يُعاد الاستعلام. وكذلك كل مستندٍ آخر (مرفقات الطلبات والرسائل). أما `personal_picture`
+  والشعارات وصور الأخبار فعامة باسمها كما كانت.
 - migration مطلوب: `deploy/sql/2026-10-03_person_card_image.sql` (يضيف `people.card_image`).

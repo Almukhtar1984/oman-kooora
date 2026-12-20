@@ -45,7 +45,7 @@ export const typeDefs = gql`
         subject:          String
         content:          String
         priority:         String
-        logo:             String @imgUrl
+        logo:             String @privateFile
         attachment:       [Attachment]
         comment:       [Comment]
 
@@ -108,7 +108,7 @@ export const typeDefs = gql`
     
     type Attachment {
         id:               ID
-        content:          String
+        content:          String @privateFile
         # اسم الملف كما رُفع — تعرضه المسودة والمعاينة.
         label:            String
 

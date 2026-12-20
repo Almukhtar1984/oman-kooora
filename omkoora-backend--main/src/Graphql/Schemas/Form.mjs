@@ -18,7 +18,7 @@ export const typeDefs = gql`
     type Form {
         id:         ID
         subject:    String
-        file:       String
+        file:       String @privateFile
 
         club:       Club
 

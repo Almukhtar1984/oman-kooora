@@ -88,13 +88,15 @@ import {
 
 } from "./Schemas/index.mjs"
 
-import {dateDirectiveTransformer, authDirectiveTransformer, imgUrlDirectiveTransformer, piiDirectiveTransformer} from "./Directives/index.mjs"
+import {dateDirectiveTransformer, authDirectiveTransformer, imgUrlDirectiveTransformer, piiDirectiveTransformer, privateFileDirectiveTransformer} from "./Directives/index.mjs"
 import { clubModuleGuardTransformer } from "../Helpers/clubModuleGuard.mjs"
 
 const typeDefs = gql`
     directive @date(format: String = "dd/mm/yyyy HH:MM:ss") on FIELD_DEFINITION
     directive @auth( requires: Role = user ) on OBJECT | FIELD_DEFINITION
     directive @imgUrl on FIELD_DEFINITION
+    # اسم مستندٍ مرفوع: يُرجَع مساره الموقّع تحت /images، وnull للمجهول (Directives/PrivateFile.mjs).
+    directive @privateFile on FIELD_DEFINITION
     # حقلٌ شخصي: null للمتصفّح المجهول ولصاحب البوّابة في سجلّ غيره (Directives/Pii.mjs).
     directive @pii(never: Boolean = false) on FIELD_DEFINITION
 
@@ -197,6 +199,8 @@ let schema = makeExecutableSchema({
 schema = dateDirectiveTransformer(schema)
 schema = authDirectiveTransformer(schema)
 schema = imgUrlDirectiveTransformer(schema)
+// رابط المستند يُوقَّع داخل @pii: ما حُجب لا يُوقَّع له رابط.
+schema = privateFileDirectiveTransformer(schema)
 // البيانات الشخصية بعد التنسيق: الحقل المحجوب يُرجَع null قبل أن يُنسَّق.
 schema = piiDirectiveTransformer(schema)
 // أقسام النادي: عمليات القسم المُطفأ تُرفض لحسابات النادي وفرقه.

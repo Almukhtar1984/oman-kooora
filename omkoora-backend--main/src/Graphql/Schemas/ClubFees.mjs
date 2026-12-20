@@ -56,7 +56,7 @@ export const typeDefs = gql`
         subject_card:      String
         status:            String
         reference_number:  String
-        receipt:           String @imgUrl
+        receipt:           String @privateFile
         note:              String
         decision_note:     String
         paid_at:           Date @date(format: "yyyy-MM-dd")

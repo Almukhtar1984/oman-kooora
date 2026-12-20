@@ -36,9 +36,9 @@ console.log(`${c.cyan}▶ Backend schema${c.reset}`);
 console.log(`${c.cyan}▶ Backend resolver + model${c.reset}`);
 {
     const r = read(BE, "src", "Graphql", "Resolvers", "TechnicalApparatus.mjs");
-    assert(/import \{saveUpload\}/.test(r), "resolver imports the safe saveUpload helper");
+    assert(/import \{[^}]*\bsavePrivateUpload\b[^}]*\}/.test(r), "resolver imports the safe savePrivateUpload helper");
     assert(/addAttachmentTechnical: async/.test(r), "addAttachmentTechnical resolver exists");
-    assert(/saveUpload\(upload\)/.test(r), "writes each file via saveUpload (awaited, in order)");
+    assert(/savePrivateUpload\(upload\)/.test(r), "writes each file via savePrivateUpload (awaited, in order)");
     assert(/AttachmentPerson\.create\(\{ id_technical_apparatus: idTechnical/.test(r), "stores by id_technical_apparatus");
     assert(/ATTACHMENT_UPLOAD_FAILED/.test(r), "surfaces a real error on failure");
     assert(/attachmentsTechnical: async/.test(r) && /id_technical_apparatus: parent\.id/.test(r),
