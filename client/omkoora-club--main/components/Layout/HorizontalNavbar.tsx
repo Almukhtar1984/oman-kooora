@@ -217,6 +217,8 @@ const HorizontalNavbar = () => {
                 { path: '/players_loan', label: 'الإعارات', show: hasPermission("loanPlayers", "1") },
                 { path: '/releases', label: 'إخلاء الطرف', show: hasPermission("transferPlayers", "1") },
                 { path: '/payments', label: 'المدفوعات' },
+                // شهادة انتساب الفريق (العميل، 2026-12-20).
+                { path: '/certificates', label: 'شهادات الانتساب' },
                 { path: '/fees', label: 'أسعار الرسوم' },
                 // «خلي النادي هو يكتب ايش المرفقات» (العميل، 2026-12-06).
                 { path: '/member_requirements', label: 'مرفقات تسجيل العضو' },

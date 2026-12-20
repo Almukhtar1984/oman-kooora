@@ -14,6 +14,7 @@ export const RequestPayments = gql`
             reference_number
             receipt
             note
+            year
             decision_note
             paid_at
             decided_at

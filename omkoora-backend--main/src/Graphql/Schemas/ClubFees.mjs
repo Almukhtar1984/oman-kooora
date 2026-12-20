@@ -30,7 +30,10 @@ export const typeDefs = gql`
         # سدّده كل جزء.
         submitPaymentsReceipt(ids: [ID!]!, reference_number: String!, receipt: Upload, amount: Float): statusUpdate @auth(requires: user)
         # النادي يعتمد الإيصال أو يرفضه مع السبب (فيعود الطلب لانتظار الدفع).
-        decidePayment(id: ID!, status: String!, note: String): statusUpdate @auth(requires: user)
+        # واعتماد إيصال «انتساب فريق للنادي» المستقل يُنشئ شهادة انتساب السنة «بانتظار التوقيع»:
+        # year لمطالبةٍ قديمة لا سنة لها ولا في بيانها، وpin يوقّعها الآن (والإيصال لا يُعتمد
+        # إن رُفض الرمز).
+        decidePayment(id: ID!, status: String!, note: String, year: Int, pin: String): statusUpdate @auth(requires: user)
     }
 
     input contentRequestPayment {
@@ -40,6 +43,8 @@ export const typeDefs = gql`
         entity_type: String
         entity_id:   ID
         note:        String
+        # سنة الانتساب لمطالبة «انتساب فريق للنادي».
+        year:        Int
     }
 
     # مطالبة عدّة فرق: المبلغ والنوع والبيان واحد للجميع.
@@ -47,6 +52,8 @@ export const typeDefs = gql`
         fee_type: String!
         amount:   Float
         note:     String
+        # سنة الانتساب لمطالبة «انتساب فريق للنادي» — وبها تُعرف المكررة، لا بالبيان.
+        year:     Int
     }
 
     # ما أُنشئ، والفرق التي تُخطّيت لأن عليها المطالبة نفسها قائمة، وجملةٌ تقولهما.
@@ -78,6 +85,9 @@ export const typeDefs = gql`
         reference_number:  String
         receipt:           String @privateFile
         note:              String
+        # سنة الانتساب المخزّنة (المطالبات الجديدة)، وسنة الشهادة: المخزّنة أو المكتوبة في البيان.
+        year:              Int
+        certificate_year:  Int
         decision_note:     String
         paid_at:           Date @date(format: "yyyy-MM-dd")
         decided_at:        Date @date(format: "yyyy-MM-dd")

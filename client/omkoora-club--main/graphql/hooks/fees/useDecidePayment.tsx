@@ -5,6 +5,8 @@ interface VariableProps {
     id: string;
     status: string;
     note?: string;
+    year?: number | null;
+    pin?: string | null;
 }
 
 export const useDecidePayment = (): MutationTuple<any, VariableProps> => {

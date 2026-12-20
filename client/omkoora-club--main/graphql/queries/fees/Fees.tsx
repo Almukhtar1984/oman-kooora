@@ -38,6 +38,8 @@ export const RequestPayments = gql`
             reference_number
             receipt
             note
+            year
+            certificate_year
             decision_note
             entity_type
             subject
@@ -62,11 +64,13 @@ export const CreateRequestPayment = gql`
     }
 `;
 
-// النادي يعتمد الإيصال أو يرفضه مع السبب.
+// النادي يعتمد الإيصال أو يرفضه مع السبب. واعتماد إيصال «انتساب فريق للنادي» يُنشئ شهادة
+// السنة: year لمطالبةٍ لا سنة لها، وpin يوقّعها الآن (العميل، 2026-12-20).
 export const DecidePayment = gql`
-    mutation DecidePayment($id: ID!, $status: String!, $note: String) {
-        decidePayment(id: $id, status: $status, note: $note) {
+    mutation DecidePayment($id: ID!, $status: String!, $note: String, $year: Int, $pin: String) {
+        decidePayment(id: $id, status: $status, note: $note, year: $year, pin: $pin) {
             status
+            message
         }
     }
 `;

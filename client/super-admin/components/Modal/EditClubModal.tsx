@@ -1,4 +1,4 @@
-import {Box, Button, Col, FileInput, Flex, Grid, Group, Select, Textarea} from "@mantine/core";
+import {Alert, Box, Button, Col, Divider, FileInput, Flex, Grid, Group, Select, Text, Textarea} from "@mantine/core";
 import { DatePicker } from "@mantine/dates";
 import {IconCalendar, IconCheck, IconChevronDown, IconX} from "@tabler/icons";
 import dayjs from "dayjs";
@@ -6,7 +6,7 @@ import React, {useState} from "react";
 import { useForm, Controller } from "react-hook-form";
 import TextInput from "../Input/TextInput";
 import Modal, { Props as ModalProps } from "./Modal";
-import {AllClubs, useUpdateClub} from "../../graphql";
+import {AllClubs, useClubCertificateInfo, useSaveClubCertificateInfo, useUpdateClub} from "../../graphql";
 
 type Props = {
     data?: any;
@@ -33,6 +33,11 @@ export const EditClubModal = ({ data, ...props }: Props) => {
     const [governorate, setGovernorate] = useState<string | null>(null);
 
     const [updateClub] = useUpdateClub();
+    // بيانات شهادة الانتساب (العميل، 2026-12-20).
+    const [loadCertificateInfo, { data: certificateData }] = useClubCertificateInfo();
+    const [saveCertificateInfo] = useSaveClubCertificateInfo();
+    const [certificateError, setCertificateError] = useState<string | null>(null);
+    const certificateInfo = certificateData?.clubCertificateInfo;
 
     React.useEffect(() => {
         if (opened) {
@@ -41,10 +46,25 @@ export const EditClubModal = ({ data, ...props }: Props) => {
                 phone: data?.phone
             });
             setGovernorate(data?.governorate)
+            setCertificateError(null)
+            if (data?.id) loadCertificateInfo({ variables: { idClub: data.id } })
         }
     }, [opened, data?.name, data?.phone, data?.governorate, reset]);
 
-    const onSubmit = ({name, phone}: any) => {
+    React.useEffect(() => {
+        if (!opened || !certificateInfo || certificateInfo.id_club !== data?.id) return;
+        reset((values: any) => ({
+            ...values,
+            decree_number: certificateInfo.decree_number || "",
+            decree_year: certificateInfo.decree_year ? String(certificateInfo.decree_year) : "",
+            name_en: certificateInfo.name_en || "",
+            directorate_ar: certificateInfo.directorate_ar || "",
+        }));
+    }, [opened, certificateInfo, data?.id]);
+
+    const onSubmit = ({name, phone, decree_number, decree_year, name_en, directorate_ar}: any) => {
+        setCertificateError(null)
+        const year = String(decree_year || "").trim()
         updateClub({
             variables: {
                 id: data.id,
@@ -57,10 +77,23 @@ export const EditClubModal = ({ data, ...props }: Props) => {
             },
             refetchQueries: [AllClubs]
         })
+        .then(() => saveCertificateInfo({
+            variables: {
+                idClub: data.id,
+                content: {
+                    decree_number: decree_number || "",
+                    decree_year: year ? Number(year) : null,
+                    name_en: name_en || "",
+                    directorate_ar: directorate_ar || "",
+                }
+            }
+        }))
         .then(() => {
             closeModal();
         })
-        .catch(() => {})
+        .catch((error: any) => {
+            setCertificateError(error?.graphQLErrors?.[0]?.message || null)
+        })
     };
 
     const closeModal = () => {
@@ -124,6 +157,53 @@ export const EditClubModal = ({ data, ...props }: Props) => {
                                 value={value}
                                 onChange={setValue}
                             />
+                        </Col>
+                    </Grid>
+
+                    {/* شهادة انتساب الفريق: ما يتغيّر من نادٍ لآخر (العميل، 2026-12-20). */}
+                    <Divider my={20} label="بيانات شهادة الانتساب" labelPosition="center" />
+                    {certificateInfo?.problem && (
+                        <Alert color="orange" mb={12}>{certificateInfo.problem}</Alert>
+                    )}
+                    {certificateError && (
+                        <Alert color="red" mb={12}>{certificateError}</Alert>
+                    )}
+                    <Grid gutter={20}>
+                        <Col span={6}>
+                            <TextInput
+                                label="رقم القرار الوزاري بإشهار النادي"
+                                placeholder="مثال: 218"
+                                {...register("decree_number")}
+                            />
+                        </Col>
+                        <Col span={6}>
+                            <TextInput
+                                label="سنة القرار"
+                                placeholder="مثال: 2022"
+                                maxLength={4}
+                                {...register("decree_year")}
+                            />
+                        </Col>
+                        <Col span={12}>
+                            <TextInput
+                                label="سطر الإدارة في ترويسة الشهادة"
+                                placeholder={certificateInfo?.default_directorate || ""}
+                                {...register("directorate_ar")}
+                            />
+                            <Text size="xs" color="dimmed" mt={4}>
+                                فارغاً يُطبع: «{certificateInfo?.default_directorate || "إدارة الثقافة والرياضة والشباب بمحافظة …"}»
+                            </Text>
+                        </Col>
+                        <Col span={12}>
+                            <TextInput
+                                label="اسم النادي بالإنجليزية"
+                                placeholder="Example Sports Club"
+                                styles={{ input: { direction: "ltr", textAlign: "left" } }}
+                                {...register("name_en")}
+                            />
+                            <Text size="xs" color="dimmed" mt={4}>
+                                بلا اسمٍ إنجليزي تُطبع الترويسة العربية وحدها.
+                            </Text>
                         </Col>
                     </Grid>
                 </form>

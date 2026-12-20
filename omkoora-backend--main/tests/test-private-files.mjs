@@ -181,6 +181,8 @@ await check("وما سواها صورٌ عامة أو ليست ملفاً مرف
     "MinutesSigner.signatureImage", "MinutesSigner.stampImage", "OfficialLetter.clubLogo", "OfficialLetter.signatureImage",
     "OfficialLetter.stampImage", "OfficialLetter.teamLogo", "Person.personal_picture", "PortalPayment.receipt_url", "Product.images",
     "RequestFile.photo", "Stadium.attachments", "Stadium.images", "Store.images", "Store.logo", "Team.logo",
+    // شهادة الانتساب: شعار النادي العام، وصورتا التوقيع والختم data URL للفريق وناديه (كالخطاب).
+    "TeamCertificate.clubLogo", "TeamCertificate.signatureImage", "TeamCertificate.stampImage",
 ].sort()));
 
 let schema = makeExecutableSchema({

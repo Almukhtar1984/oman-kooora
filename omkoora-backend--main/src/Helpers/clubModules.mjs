@@ -115,6 +115,8 @@ export const MODULE_MUTATIONS = {
         "saveClubFee", "createRequestPayment", "submitPaymentReceipt", "submitPaymentsReceipt", "decidePayment",
         "createRequestPayments", "withdrawRequestPayment",
         "advanceRequestFlow",
+        // شهادة انتساب الفريق (العميل، 2026-12-20): إلغاؤها من «الفرق».
+        "cancelTeamCertificate",
     ],
     members: [
         "createAssembly", "registerMember", "updateAssembly", "deleteMemberAttachment", "removeMemberDocument", "deleteAssembly", "addClubPeopleToAssembly",
@@ -127,8 +129,9 @@ export const MODULE_MUTATIONS = {
         // نظام المراسلات (العميل، 2026-12-08): إرسال المسودة، وحالة المعاملة،
         // وأرشفة المُرسِل، والقراءة.
         "sendMessage", "setMessageStatus", "archiveMessage", "markMessageRead",
-        // التوقيع والختم الرسمي (العميل، 2026-12-08): قسم المراسلات المُطفأ لا يوقّع.
-        "uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin", "signMessage",
+        // التوقيع والختم الرسمي (العميل، 2026-12-08): قسم المراسلات المُطفأ لا يوقّع رسالة.
+        // وإعدادات التوقيع نفسها في SHARED_MODULE_MUTATIONS: تخدم الشهادات أيضاً.
+        "signMessage",
     ],
     meetings: [
         "createMeeting", "updateMeeting", "deleteMeeting",
@@ -159,9 +162,43 @@ export const MODULE_MUTATIONS = {
     ],
 };
 
+// عملياتٌ يكفيها أحد قسمين (العميل، 2026-12-20): التوقيع والختم يخدمان المراسلات وشهادات
+// الانتساب، والشهادات من «الفرق». فنادٍ أُطفئت مراسلاته يدير توقيعه ويوقّع شهادات فرقه
+// ما دام قسم «الفرق» مُشغَّلاً — ولا تُرفض إلا حين يُطفأ القسمان كلاهما.
+export const SHARED_MODULE_MUTATIONS = [
+    {
+        modules: ["messages", "teams"],
+        names: [
+            "uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin",
+            "signTeamCertificates", "saveClubCertificateInfo",
+        ],
+    },
+];
+
 const MODULE_OF = new Map(
     Object.entries(MODULE_MUTATIONS).flatMap(([key, names]) => names.map((name) => [name, key])),
 );
 
-/** قسم هذه العملية، أو null لعمليةٍ لا تتبع قسماً (الحساب، الإشعارات، الصلاحيات…). */
+const SHARED_OF = new Map(
+    SHARED_MODULE_MUTATIONS.flatMap(({ modules, names }) => names.map((name) => [name, modules])),
+);
+
+/**
+ * قسم هذه العملية، أو null لعمليةٍ لا تتبع قسماً بعينه (الحساب، الإشعارات،
+ * الصلاحيات…) أو يكفيها أحد قسمين (modulesOfMutation).
+ */
 export const moduleOfMutation = (name) => MODULE_OF.get(name) || null;
+
+/** الأقسام التي يكفي أحدها لهذه العملية — [] لعمليةٍ لا تتبع قسماً. */
+export const modulesOfMutation = (name) => (MODULE_OF.has(name) ? [MODULE_OF.get(name)] : [...(SHARED_OF.get(name) || [])]);
+
+/** أيُّ قسمٍ من هذه مُشغَّل لهذا النادي؟ */
+export const isAnyModuleEnabled = (stored, keys) => (keys || []).some((key) => isModuleEnabled(stored, key));
+
+/** «قسما «المراسلات» و«الفرق…» غير مفعّلين» — أو رسالة القسم الواحد. */
+export const modulesDisabledMessage = (keys) => {
+    const list = keys || [];
+    if (list.length <= 1) return moduleDisabledMessage(list[0]);
+    const label = (key) => CLUB_MODULES.find((module) => module.key === key)?.label || key;
+    return `هذه العملية تحتاج قسم «${list.map(label).join("» أو «")}» — وكلاهما غير مفعّل لناديكم. للتفعيل تواصلوا مع إدارة المنصة`;
+};

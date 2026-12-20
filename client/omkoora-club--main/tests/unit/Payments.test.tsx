@@ -22,9 +22,12 @@ const h = vi.hoisted(() => ({
     withdraw: vi.fn(),
     notyfSuccess: vi.fn(),
     notyfError: vi.fn(),
+    getSigning: vi.fn(),
+    signingResult: { data: undefined as any },
 }));
 
 vi.mock("../../graphql", () => ({
+    useCertificateSigning: () => [h.getSigning, h.signingResult],
     useRequestPayments: () => [h.getPayments, h.paymentsResult],
     useClubFees: () => [h.getFees, h.feesResult],
     useAllTeams: () => [h.getTeams, h.teamsResult],
@@ -46,6 +49,7 @@ vi.mock("../../store/useStore", () => ({
 }));
 
 import Payments from "../../pages/payments";
+import { defaultClaimYear } from "../../lib/helpers/teamCertificate";
 
 const payment = (over: any = {}) => ({
     id: "pay-1",
@@ -73,6 +77,7 @@ const renderPage = () =>
 
 beforeEach(() => {
     vi.clearAllMocks();
+    h.signingResult = { data: { certificateSigning: { canSign: false, withStamp: false, blocker: null, dataProblem: null } } };
     h.paymentsResult = { data: { requestPayments: [payment()] }, loading: false };
     h.feesResult = {
         data: {
@@ -239,8 +244,9 @@ describe("مطالبة عدّة فرق دفعةً واحدة", () => {
         fireEvent.click(within(dialog).getByRole("button", { name: "إرسال المطالبة (2)" }));
 
         await waitFor(() => expect(h.bill).toHaveBeenCalledTimes(1));
+        // ورسوم الانتساب تحمل سنتها: المقترحة ما لم يختر النادي غيرها.
         expect(h.bill.mock.calls[0][0].variables).toEqual({
-            content: { fee_type: "team_registration", amount: 25, note: NOTE },
+            content: { fee_type: "team_registration", amount: 25, note: NOTE, year: defaultClaimYear() },
             idTeams: ["t1", "t2"],
         });
         expect(h.notyfSuccess).toHaveBeenCalledWith(expect.objectContaining({
@@ -349,5 +355,150 @@ describe("حذف المطالبة", () => {
 
         expect(await screen.findByText(/تُسحب بإلغائه من «مسار الطلبات»/)).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "حذف" })).not.toBeInTheDocument();
+    });
+});
+
+// ——— شهادة الانتساب (العميل، 2026-12-20) ———
+// «لعام» في مطالبة الانتساب، واعتماد إيصاله يُنشئ الشهادة — ويوقّعها الآن من يملك التوقيع.
+
+describe("«لعام» في مطالبة الانتساب", () => {
+    beforeEach(() => {
+        h.feesResult = {
+            data: {
+                clubFees: [
+                    { fee_type: "team_registration", label: "انتساب فريق للنادي", amount: 100, active: true },
+                    { fee_type: "transfer", label: "انتقال لاعب", amount: 50, active: true },
+                ],
+            },
+        };
+        h.teamsResult = { data: { allTeam: [{ id: "t1", name: "فريق الأمل", account_status: true, registration_end: null }] } };
+    });
+
+    it("تظهر لمطالبة الانتساب وحدها، مقترحةً السنة القادمة في نوفمبر وديسمبر", async () => {
+        renderPage();
+        const dialog = await openBilling();
+        expect(within(dialog).queryByRole("searchbox", { name: /لعام/ })).not.toBeInTheDocument();
+
+        await pick(within(dialog).getByRole("searchbox", { name: /نوع الرسوم/ }), "انتساب فريق للنادي — 100 ر.ع");
+        const year = within(dialog).getByRole("searchbox", { name: /لعام/ }) as HTMLInputElement;
+        expect(year.value).toBe(`${defaultClaimYear()}م`);
+    });
+
+    it("وتُرسل السنة المختارة", async () => {
+        h.bill.mockImplementation((opts: any) => opts.onCompleted({
+            createRequestPayments: { created: [{ id: "p1" }], skipped: [], message: "تمت مطالبة الفريق — وصله إشعار بالمبلغ" },
+        }));
+        renderPage();
+        const dialog = await openBilling();
+        fireEvent.click(within(dialog).getByRole("checkbox", { name: /تحديد كل الفرق/ }));
+        await pick(within(dialog).getByRole("searchbox", { name: /نوع الرسوم/ }), "انتساب فريق للنادي — 100 ر.ع");
+        const next = new Date().getFullYear() + 2;
+        await pick(within(dialog).getByRole("searchbox", { name: /لعام/ }), `${next}م`);
+        fireEvent.click(within(dialog).getByRole("button", { name: /إرسال المطالبة/ }));
+
+        await waitFor(() => expect(h.bill).toHaveBeenCalledTimes(1));
+        expect(h.bill.mock.calls[0][0].variables.content).toEqual({ fee_type: "team_registration", amount: 100, year: next });
+    });
+
+    it("ولغير الانتساب لا سنة", async () => {
+        h.bill.mockImplementation((opts: any) => opts.onCompleted({
+            createRequestPayments: { created: [{ id: "p1" }], skipped: [], message: "تمت" },
+        }));
+        renderPage();
+        const dialog = await openBilling();
+        fireEvent.click(within(dialog).getByRole("checkbox", { name: /تحديد كل الفرق/ }));
+        await pick(within(dialog).getByRole("searchbox", { name: /نوع الرسوم/ }), "انتقال لاعب — 50 ر.ع");
+        fireEvent.click(within(dialog).getByRole("button", { name: /إرسال المطالبة/ }));
+
+        await waitFor(() => expect(h.bill).toHaveBeenCalledTimes(1));
+        expect(h.bill.mock.calls[0][0].variables.content).toEqual({ fee_type: "transfer", amount: 50 });
+    });
+});
+
+describe("اعتماد إيصال الانتساب والشهادة", () => {
+    const registration = (over: any = {}) => payment({
+        id: "reg-1", fee_type: "team_registration", label: "انتساب فريق للنادي", amount: 100,
+        note: "رسوم انتساب الفريق للنادي لعام 2027م", year: null, certificate_year: 2027, entity_type: null, ...over,
+    });
+
+    it("يفتح نافذةً تقول إن الشهادة تُنشأ، وبلا تخويلٍ تنتظر توقيع المفوَّض", async () => {
+        h.paymentsResult = { data: { requestPayments: [registration()] }, loading: false };
+        h.decide.mockResolvedValue({ data: { decidePayment: { status: true, message: "اعتُمد الإيصال — وشهادة انتساب الفريق لعام 2027 بانتظار التوقيع في «شهادات الانتساب»" } } });
+        renderPage();
+
+        expect(await screen.findByText("لعام 2027م")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: /اعتماد الإيصال/ }));
+        const dialog = await screen.findByRole("dialog");
+        expect(h.decide).not.toHaveBeenCalled();
+        expect(within(dialog).getByText(/تُنشأ شهادة انتساب الفريق لعام 2027م/)).toBeInTheDocument();
+        expect(within(dialog).getByText(/ويوقّعها المفوَّض من «شهادات الانتساب»/)).toBeInTheDocument();
+        expect(within(dialog).queryByLabelText(/رمز التوقيع/)).not.toBeInTheDocument();
+
+        fireEvent.click(within(dialog).getByRole("button", { name: "اعتماد الإيصال" }));
+        await waitFor(() => expect(h.decide).toHaveBeenCalledTimes(1));
+        expect(h.decide.mock.calls[0][0].variables).toEqual({ id: "reg-1", status: "accepted" });
+        await waitFor(() => expect(h.notyfSuccess).toHaveBeenCalledWith(expect.objectContaining({
+            message: "اعتُمد الإيصال — وشهادة انتساب الفريق لعام 2027 بانتظار التوقيع في «شهادات الانتساب»",
+        })));
+    });
+
+    it("ومن يملك التوقيع يوقّعها الآن برمزه — والرمز مطلوب", async () => {
+        h.signingResult = { data: { certificateSigning: { canSign: true, withStamp: true, blocker: null, dataProblem: null } } };
+        h.paymentsResult = { data: { requestPayments: [registration()] }, loading: false };
+        h.decide.mockResolvedValue({ data: { decidePayment: { status: true, message: "اعتُمد الإيصال، وصدرت شهادة انتساب الفريق لعام 2027 (AFF-2027-0001) — وأُبلغ الفريق" } } });
+        renderPage();
+
+        fireEvent.click(await screen.findByRole("button", { name: /اعتماد الإيصال/ }));
+        const dialog = await screen.findByRole("dialog");
+        expect(within(dialog).getByRole("checkbox", { name: "وقّع الشهادة الآن (مع ختم النادي)" })).toBeChecked();
+        fireEvent.click(within(dialog).getByRole("button", { name: "اعتماد الإيصال وتوقيع الشهادة" }));
+        expect(await within(dialog).findByText("أدخل رمز التوقيع (6 أرقام)")).toBeInTheDocument();
+        expect(h.decide).not.toHaveBeenCalled();
+
+        fireEvent.change(within(dialog).getByLabelText(/رمز التوقيع/), { target: { value: "382917" } });
+        fireEvent.click(within(dialog).getByRole("button", { name: "اعتماد الإيصال وتوقيع الشهادة" }));
+        await waitFor(() => expect(h.decide).toHaveBeenCalledTimes(1));
+        expect(h.decide.mock.calls[0][0].variables).toEqual({ id: "reg-1", status: "accepted", pin: "382917" });
+    });
+
+    it("والرمز الخاطئ يبقي النافذة ويقول السبب", async () => {
+        h.signingResult = { data: { certificateSigning: { canSign: true, withStamp: false, blocker: null, dataProblem: null } } };
+        h.paymentsResult = { data: { requestPayments: [registration()] }, loading: false };
+        h.decide.mockRejectedValue({ graphQLErrors: [{ message: "رمز التوقيع غير صحيح — بقيت 4 محاولات قبل القفل" }] });
+        renderPage();
+
+        fireEvent.click(await screen.findByRole("button", { name: /اعتماد الإيصال/ }));
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.change(within(dialog).getByLabelText(/رمز التوقيع/), { target: { value: "111222" } });
+        fireEvent.click(within(dialog).getByRole("button", { name: "اعتماد الإيصال وتوقيع الشهادة" }));
+
+        expect(await within(dialog).findByText("رمز التوقيع غير صحيح — بقيت 4 محاولات قبل القفل")).toBeInTheDocument();
+        expect((within(dialog).getByLabelText(/رمز التوقيع/) as HTMLInputElement).value).toBe("");
+        expect(h.notyfSuccess).not.toHaveBeenCalled();
+    });
+
+    it("ومطالبةٌ قديمة لا سنة فيها تُسأل سنتها", async () => {
+        h.paymentsResult = { data: { requestPayments: [registration({ note: "رسوم الانتساب", certificate_year: null })] }, loading: false };
+        h.decide.mockResolvedValue({ data: { decidePayment: { status: true, message: "تم" } } });
+        renderPage();
+
+        fireEvent.click(await screen.findByRole("button", { name: /اعتماد الإيصال/ }));
+        const dialog = await screen.findByRole("dialog");
+        const year = within(dialog).getByRole("searchbox", { name: /لعام/ }) as HTMLInputElement;
+        expect(year.value).toBe(`${defaultClaimYear()}م`);
+        fireEvent.click(within(dialog).getByRole("button", { name: "اعتماد الإيصال" }));
+
+        await waitFor(() => expect(h.decide).toHaveBeenCalledTimes(1));
+        expect(h.decide.mock.calls[0][0].variables).toEqual({ id: "reg-1", status: "accepted", year: defaultClaimYear() });
+    });
+
+    it("وإيصال طلبٍ على المسار يُعتمد كما كان (شهادته عند الاعتماد النهائي)", async () => {
+        h.paymentsResult = { data: { requestPayments: [registration({ entity_type: "team" })] }, loading: false };
+        h.decide.mockImplementation((opts: any) => opts.onCompleted());
+        renderPage();
+
+        fireEvent.click(await screen.findByRole("button", { name: /اعتماد الإيصال/ }));
+        await waitFor(() => expect(h.decide).toHaveBeenCalledTimes(1));
+        expect(h.decide.mock.calls[0][0].variables).toEqual({ id: "reg-1", status: "accepted" });
     });
 });

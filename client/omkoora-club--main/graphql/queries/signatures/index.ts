@@ -82,6 +82,7 @@ export const SignatureSettingsQuery = gql`
                 title
                 canSign
                 canStamp
+                signerTitle
                 hasPin
                 isMe
                 personalSignature { id kind preview updatedAt }
@@ -95,6 +96,7 @@ export const SignatureSettingsQuery = gql`
                 title
                 canSign
                 canStamp
+                signerTitle
                 hasPin
                 isMe
                 personalSignature { id kind preview updatedAt }
@@ -116,6 +118,7 @@ export const UploadSignatureAssetMutation = gql`
                 title
                 canSign
                 canStamp
+                signerTitle
                 hasPin
                 isMe
                 personalSignature { id kind preview updatedAt }
@@ -129,6 +132,7 @@ export const UploadSignatureAssetMutation = gql`
                 title
                 canSign
                 canStamp
+                signerTitle
                 hasPin
                 isMe
                 personalSignature { id kind preview updatedAt }
@@ -150,6 +154,7 @@ export const RemoveSignatureAssetMutation = gql`
                 title
                 canSign
                 canStamp
+                signerTitle
                 hasPin
                 isMe
                 personalSignature { id kind preview updatedAt }
@@ -163,6 +168,7 @@ export const RemoveSignatureAssetMutation = gql`
                 title
                 canSign
                 canStamp
+                signerTitle
                 hasPin
                 isMe
                 personalSignature { id kind preview updatedAt }
@@ -173,8 +179,8 @@ export const RemoveSignatureAssetMutation = gql`
 `;
 
 export const SetSignatureGrantMutation = gql`
-    mutation SetSignatureGrant($idUser: ID!, $canSign: Boolean!, $canStamp: Boolean!) {
-        setSignatureGrant(idUser: $idUser, canSign: $canSign, canStamp: $canStamp) {
+    mutation SetSignatureGrant($idUser: ID!, $canSign: Boolean!, $canStamp: Boolean!, $signerTitle: String) {
+        setSignatureGrant(idUser: $idUser, canSign: $canSign, canStamp: $canStamp, signerTitle: $signerTitle) {
             scope
             entityName
             canManage
@@ -184,6 +190,7 @@ export const SetSignatureGrantMutation = gql`
                 title
                 canSign
                 canStamp
+                signerTitle
                 hasPin
                 isMe
                 personalSignature { id kind preview updatedAt }
@@ -197,6 +204,7 @@ export const SetSignatureGrantMutation = gql`
                 title
                 canSign
                 canStamp
+                signerTitle
                 hasPin
                 isMe
                 personalSignature { id kind preview updatedAt }

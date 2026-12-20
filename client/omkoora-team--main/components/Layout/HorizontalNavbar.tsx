@@ -203,6 +203,8 @@ const HorizontalNavbar = () => {
                 { path: '/players_loan', label: 'الإعارات', show: hasPermission("players", "1") },
                 { path: '/players_transfer', label: 'الانتقالات', show: hasPermission("players", "1") },
                 { path: '/payments', label: 'المدفوعات' },
+                // شهادة انتساب الفريق لناديه (العميل، 2026-12-20).
+                { path: '/certificates', label: 'شهادات الانتساب' },
                 { path: '/requests', label: 'طلبات اللاعبين' },
             ],
         },

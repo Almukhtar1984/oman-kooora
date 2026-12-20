@@ -17,8 +17,10 @@ import {
 } from "../Models/index.mjs";
 import { CreateDirectNotification } from "./Notification.mjs";
 import {
-    feeTypeFor, isExternalMove, normalizeAmount, PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
+    feeTypeFor, isExternalMove, normalizeAmount, claimYearOf, PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
 } from "./clubFees.mjs";
+import { createPendingCertificate } from "./certificateIssuer.mjs";
+import { muscatYear } from "./omanTime.mjs";
 import {
     canAdvance, suggestedFee, legacyStatusFor, legacyDecisionMove, outcomeOf, stageLabelFor,
     requestTypeInfo, requestTypeLabel, drivesFlow, isDone,
@@ -213,6 +215,31 @@ const announce = async (flow, { payment = null } = {}) => {
 };
 
 /**
+ * شهادة انتساب الفريق (العميل، 2026-12-20): الاعتماد النهائي لـ«انتساب فريق للنادي» —
+ * بإيصالٍ أو بإعفاءٍ مكتوب — يُنشئ شهادة السنة «بانتظار التوقيع». سنتها سنة مطالبتها إن
+ * عُرفت، وإلا سنة الاعتماد. أفضل جهد: تعثّرها لا يُسقط اعتماد الفريق، ويُسجَّل.
+ */
+const certifyRegistration = async (flow, { payment = null, id_user = null } = {}) => {
+    try {
+        const id_team = flow.entity_id || flow.id_team;
+        if (!flow.id_club || !id_team) return null;
+        return await createPendingCertificate({
+            id_club: flow.id_club,
+            id_team,
+            year: claimYearOf(payment) ?? muscatYear(),
+            source: "road",
+            id_payment: payment?.id || null,
+            id_flow: flow.id,
+            fee_waived: Boolean(flow.fee_waived),
+            id_user,
+        });
+    } catch (error) {
+        logger.error(`requestFlow.certifyRegistration: ${error?.message || error}`);
+        return null;
+    }
+};
+
+/**
  * ينقل الطلب إلى مرحلته التالية — بعد التأكد من جوازه ومن صاحب الحق فيه، ومن
  * أن أثره ممكن التنفيذ.
  *
@@ -277,6 +304,10 @@ export const advanceFlow = async ({
             // الطلب لا يُعتمد على الورق واللاعبُ لم ينتقل: يعود إلى مرحلته.
             await current.update({ stage: from });
             return { ok: false, code: "OUTCOME_FAILED", message: "تعذّر تنفيذ الطلب — لم يتغيّر شيء" };
+        }
+
+        if (to === APPROVED && current.request_type === "team_registration") {
+            await certifyRegistration(current, { payment, id_user });
         }
 
         // طلبٌ أُغلق بلا اعتماد لا يُطالَب برسومه: ما لم يُسدَّد من مطالباته — رسومه

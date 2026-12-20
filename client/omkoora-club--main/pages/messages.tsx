@@ -22,6 +22,7 @@ import { InboxTable, OutboxTable } from "../components/Tables";
 import { CommentDrawer } from "../components/Drawer";
 import { AddCommentModal } from "../components/Modal/AddCommentModal";
 import { SignatureSettingsModal } from "../components/Messages/SignatureSettingsModal";
+import { CertificateInfoForm } from "../components/Certificates/CertificateInfoForm";
 import { useMessageTransaction } from "../components/Messages/useMessageTransaction";
 
 // الرسائل — نظام المراسلات (العميل، 2026-12-08): رقم المعاملة وحالتها، والبحث
@@ -274,7 +275,7 @@ export default function Messages() {
             <CommentDrawer data={selectedData} opened={opened} onClose={() => close()} setOpenCommentModal={setOpenCommentModal} />
             {/* يُركَّب حين يُفتح فقط: لا استعلام ولا خطّاف Apollo للإعدادات قبل أن يطلبها أحد. */}
             {openSignatureSettings && (
-                <SignatureSettingsModal opened onClose={() => setOpenSignatureSettings(false)} />
+                <SignatureSettingsModal opened onClose={() => setOpenSignatureSettings(false)} certificateInfo={<CertificateInfoForm />} />
             )}
         </Box>
     );

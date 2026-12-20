@@ -18,6 +18,7 @@ import {
 } from "../../Helpers/signaturePin.mjs";
 import { stampAllowed } from "../../Helpers/meetingMinutes.mjs";
 import { buildOfficialLetter } from "../../Helpers/officialLetter.mjs";
+import { normalizeSignerTitle } from "../../Helpers/teamCertificate.mjs";
 import { assetDataUrl, assetPreviewDataUrl, storeAsset } from "../../Helpers/signatureVault.mjs";
 import {
     Club, ClubManagement, Members, Message, MessageSignature, Permission, Person,
@@ -75,6 +76,9 @@ const loadCaller = async (context) => {
     };
     return context.__signatureCaller;
 };
+
+/** المستدعي كما يراه التوقيع — لشهادات الانتساب (Resolvers/TeamCertificate.mjs). */
+export const loadSignatureCaller = (context) => loadCaller(context);
 
 const requireScope = (caller) => {
     if (!caller.scope) throw fail("إعدادات التوقيع والختم لحسابات الأندية والفرق", "SIGNATURE_SCOPE_REQUIRED");
@@ -189,6 +193,7 @@ const settingsFor = async (caller) => {
             title: caller.title,
             canSign: Boolean(myGrant?.can_sign),
             canStamp: Boolean(myGrant?.can_stamp),
+            signerTitle: myGrant?.signer_title ?? null,
             hasPin: Boolean(pin?.pin_changed_at),
             isMe: true,
             personalSignature: await assetInfo(mine),
@@ -218,6 +223,7 @@ const settingsFor = async (caller) => {
             ...account,
             canSign: Boolean(accountGrant?.can_sign),
             canStamp: Boolean(accountGrant?.can_stamp),
+            signerTitle: accountGrant?.signer_title ?? null,
             hasPin: Boolean(pins.find((item) => String(item.id_user) === String(account.idUser))?.pin_changed_at),
             isMe: String(account.idUser) === String(me),
             personalSignature: await assetInfo(asset),
@@ -484,6 +490,94 @@ export const recordMinutesSign = async (context, { caller, pinRow, stamp = null 
     }, { transaction });
 };
 
+// ---- توقيع شهادات الانتساب -----------------------------------------------------
+//
+// (العميل، 2026-12-20) يوقّعها من النادي حسابٌ مخوَّل بالتوقيع، برمزه، كما في المراسلات:
+// الرمز يُتحقَّق منه مرةً واحدة، ثم تُوقَّع كل الشهادات المختارة في معاملةٍ واحدة. والختم
+// يُضاف حين يخوّله تخويله ويكون مرفوعاً. والصفة «الصفة في التوقيع» من تخويله، وإلا
+// صفته من دوره.
+
+/** ما يمنع المستدعي من توقيع الشهادات الآن — بلا رمز. */
+const certificateSignerParts = async (caller) => {
+    const scope = requireScope(caller);
+    if (scope.kind !== "club") throw fail("شهادات الانتساب يوقّعها النادي", "CERTIFICATE_CLUB_ONLY");
+    const [grant, sigAsset, stampAsset, pinRow] = await Promise.all([
+        SignatureGrant.findOne({ where: { id_user: caller.user.id } }),
+        signatureFor(scope, caller.user.id),
+        entityAsset(scope, "stamp"),
+        SignaturePin.scope("withHash").findOne({ where: { id_user: caller.user.id } }),
+    ]);
+    const myGrant = grantInScope(grant, scope) ? grant : null;
+    const lock = lockState(pinRow);
+    let blocker = signBlocker({
+        party: "sender", draft: false, signed: false, grant: myGrant, withStamp: false,
+        hasPin: Boolean(pinRow?.pin_hash), locked: lock.locked,
+        hasSignatureImage: Boolean(sigAsset), hasStampImage: Boolean(stampAsset),
+    });
+    if (blocker?.code === "PIN_LOCKED") blocker = { ...blocker, message: lockMessage(lock.until) };
+    const withStamp = Boolean(myGrant?.can_stamp) && Boolean(stampAsset);
+    return { scope, grant: myGrant, sigAsset, stampAsset: withStamp ? stampAsset : null, pinRow, lock, blocker, withStamp };
+};
+
+/** هل يوقّع المستدعي شهادات الانتساب الآن؟ { canSign, blocker, withStamp } — بلا رمز. */
+export const certificateSignerState = async (context) => {
+    try {
+        const caller = await loadCaller(context);
+        if (caller.scope?.kind !== "club") {
+            return { canSign: false, withStamp: false, blocker: "شهادات الانتساب يوقّعها النادي" };
+        }
+        const parts = await certificateSignerParts(caller);
+        return { canSign: !parts.blocker, withStamp: !parts.blocker && parts.withStamp, blocker: parts.blocker?.message ?? null };
+    } catch (error) {
+        return rethrow("certificateSignerState")(error);
+    }
+};
+
+/**
+ * يتحقق من التخويل والصورة والرمز قبل توقيع الشهادات.
+ * @returns {Promise<object>} الموقِّع — يُمرَّر إلى issueCertificates و recordCertificateSign.
+ */
+export const prepareCertificateSign = async (context, { pin } = {}) => {
+    try {
+        const caller = await loadCaller(context);
+        const parts = await certificateSignerParts(caller);
+        if (parts.blocker) {
+            if (parts.blocker.code === "PIN_LOCKED") {
+                throw fail(parts.blocker.message, "PIN_LOCKED", { lockedUntil: parts.lock.until });
+            }
+            throw fail(parts.blocker.message, parts.blocker.code);
+        }
+        if (!await verifyPin(pin, parts.pinRow.pin_hash)) {
+            throw await recordFailure(context, caller, parts.pinRow, { action: "sign_failed", wrong: wrongPinMessage });
+        }
+        return {
+            caller,
+            scope: parts.scope,
+            idUser: caller.user.id,
+            name: caller.name,
+            // الصفة كما اختارها مدير التوقيع لهذا الحساب، وإلا صفته من دوره.
+            title: normalizeSignerTitle(parts.grant?.signer_title) || caller.title,
+            sigAsset: parts.sigAsset,
+            stampAsset: parts.stampAsset,
+            withStamp: parts.withStamp,
+            pinRow: parts.pinRow,
+        };
+    } catch (error) {
+        return rethrow("prepareCertificateSign")(error);
+    }
+};
+
+/** يصفّر المحاولات ويسجّل كل شهادةٍ وُقّعت — داخل معاملة التوقيع. */
+export const recordCertificateSign = async (context, signer, certificates, transaction) => {
+    await signer.pinRow.update(afterSuccess(), { transaction });
+    for (const certificate of certificates) {
+        await audit(context, signer.caller, {
+            action: "sign_certificate", withStamp: signer.withStamp,
+            detail: `${certificate.serial || ""} — ${certificate.team_name || ""} — ${certificate.year}`,
+        }, { transaction });
+    }
+};
+
 // رموز أخطاء الخزنة (signatureVault.mjs): رسائلها عربية مكتوبة للمستخدم.
 const VAULT_CODES = ["INVALID_UPLOAD", "INVALID_SIGNATURE_IMAGE", "ASSET_TOO_LARGE"];
 
@@ -579,7 +673,7 @@ export const resolvers = {
             }
         },
 
-        setSignatureGrant: async (obj, { idUser, canSign, canStamp }, context) => {
+        setSignatureGrant: async (obj, { idUser, canSign, canStamp, signerTitle }, context) => {
             try {
                 const caller = await loadCaller(context);
                 requireManager(caller);
@@ -588,13 +682,19 @@ export const resolvers = {
 
                 const grant = normalizeGrant({ canSign, canStamp });
                 const values = { ...grant, id_club: scope.id_club, id_team: scope.id_team, id_granted_by: caller.user.id };
+                // «الصفة في التوقيع» تُحفظ حين تُرسل، وإلا تبقى كما هي (مفاتيح التوقيع والختم لا تمحوها).
+                const titled = signerTitle !== undefined;
+                if (titled) values.signer_title = normalizeSignerTitle(signerTitle);
                 const existing = await SignatureGrant.findOne({ where: { id_user: idUser } });
+                // تخويلٌ في جهةٍ أخرى لا يحمل صفته إلى هذه.
+                if (existing && !titled && !grantInScope(existing, scope)) values.signer_title = null;
                 if (existing) await existing.update(values);
                 else await SignatureGrant.create({ id_user: idUser, ...values });
 
                 await audit(context, caller, {
                     action: "grant_changed", idTargetUser: idUser,
-                    detail: `توقيع: ${grant.can_sign ? "نعم" : "لا"}، ختم: ${grant.can_stamp ? "نعم" : "لا"}`,
+                    detail: `توقيع: ${grant.can_sign ? "نعم" : "لا"}، ختم: ${grant.can_stamp ? "نعم" : "لا"}`
+                        + (titled ? `، الصفة: ${values.signer_title || "من الدور"}` : ""),
                 });
                 return await settingsFor(caller);
             } catch (error) {

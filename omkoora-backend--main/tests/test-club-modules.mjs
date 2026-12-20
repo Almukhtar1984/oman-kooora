@@ -6,9 +6,9 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 import {
-    CLUB_MODULES, MODULE_KEYS, MODULE_MUTATIONS, MODULE_PRESETS,
-    isModuleEnabled, moduleDisabledMessage, moduleOfMutation, modulesView,
-    parseDisabled, presetOf, requirementProblem, serializeDisabled, unknownModules,
+    CLUB_MODULES, MODULE_KEYS, MODULE_MUTATIONS, MODULE_PRESETS, SHARED_MODULE_MUTATIONS,
+    isAnyModuleEnabled, isModuleEnabled, moduleDisabledMessage, moduleOfMutation, modulesDisabledMessage,
+    modulesOfMutation, modulesView, parseDisabled, presetOf, requirementProblem, serializeDisabled, unknownModules,
 } from "../src/Helpers/clubModules.mjs";
 
 let pass = 0, fail = 0;
@@ -64,6 +64,22 @@ const schemaDir = path.join(here, "../src/Graphql/Schemas");
 const schemaText = fs.readdirSync(schemaDir).map((f) => fs.readFileSync(path.join(schemaDir, f), "utf8")).join("\n");
 const missing = all.filter((name) => !new RegExp(`\\b${name}\\s*\\(`).test(schemaText));
 check("كل عملية في الخريطة موجودة في المخطط", missing, []);
+
+// عملياتٌ يكفيها أحد قسمين (العميل، 2026-12-20): إعدادات التوقيع وتوقيع شهادات الانتساب.
+const shared = SHARED_MODULE_MUTATIONS.flatMap(({ names }) => names);
+check("المشتركة لا تتكرر ولا تتبع قسماً واحداً", [shared.length === new Set(shared).size, shared.some((name) => all.includes(name))], [true, false]);
+check("وأقسامها معروفة", SHARED_MODULE_MUTATIONS.every(({ modules }) => modules.length > 1 && modules.every((k) => MODULE_KEYS.includes(k))), true);
+check("وكلها موجودة في المخطط", shared.filter((name) => !new RegExp(`\\b${name}\\s*\\(`).test(schemaText)), []);
+check("التوقيع يكفيه «المراسلات» أو «الفرق»", modulesOfMutation("setSignaturePin"), ["messages", "teams"]);
+check("وتوقيع الشهادات كذلك", modulesOfMutation("signTeamCertificates"), ["messages", "teams"]);
+check("وتوقيع الرسالة للمراسلات وحدها", modulesOfMutation("signMessage"), ["messages"]);
+check("وإلغاء الشهادة من «الفرق»", modulesOfMutation("cancelTeamCertificate"), ["teams"]);
+check("والحساب لا قسم له", modulesOfMutation("changePassword"), []);
+check("نادٍ أُطفئت مراسلاته يوقّع ما دامت «الفرق»", isAnyModuleEnabled('["messages"]', ["messages", "teams"]), true);
+check("ونادٍ أُطفئت فرقه يوقّع بالمراسلات", isAnyModuleEnabled('["teams","members"]', ["messages", "teams"]), true);
+check("ويُرفض حين يُطفأ القسمان", isAnyModuleEnabled('["messages","teams","members"]', ["messages", "teams"]), false);
+check("والرسالة تسمّي القسمين", ["المراسلات", "الفرق"].every((word) => modulesDisabledMessage(["messages", "teams"]).includes(word)), true);
+check("ورسالة القسم الواحد كما كانت", modulesDisabledMessage(["news"]), moduleDisabledMessage("news"));
 check("ولكل قسم اسمٌ عربي", CLUB_MODULES.every((m) => m.label && /[؀-ۿ]/.test(m.label)), true);
 
 console.log(fail ? `\n\x1b[31m${fail} فشل\x1b[0m` : `\n\x1b[32mAll passed\x1b[0m (${pass})`);

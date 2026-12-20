@@ -152,7 +152,7 @@ export const assetProblem = ({ kind, filename, size, forUser } = {}) => {
 };
 
 const AUDIT_ACTIONS = [
-    "sign", "sign_minutes", "sign_failed", "pin_locked", "pin_set", "pin_changed", "pin_change_failed",
+    "sign", "sign_minutes", "sign_certificate", "sign_failed", "pin_locked", "pin_set", "pin_changed", "pin_change_failed",
     "asset_uploaded", "asset_removed", "grant_changed",
 ];
 
@@ -178,6 +178,7 @@ export const auditRow = ({
 export const AUDIT_LABELS = {
     sign: "توقيع رسالة",
     sign_minutes: "توقيع محضر اجتماع",
+    sign_certificate: "توقيع شهادة انتساب",
     sign_failed: "رمز خاطئ عند التوقيع",
     pin_locked: "قفل رمز التوقيع",
     pin_set: "تعيين رمز التوقيع",

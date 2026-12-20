@@ -69,6 +69,8 @@ import signatureGrantModel from './SignatureGrant.mjs';
 import signaturePinModel from './SignaturePin.mjs';
 import messageSignatureModel from './MessageSignature.mjs';
 import signatureAuditLogModel from './SignatureAuditLog.mjs';
+import teamCertificateModel from './TeamCertificate.mjs';
+import documentSignatureModel from './DocumentSignature.mjs';
 import meetingTypeModel from './MeetingType.mjs';
 import meetingParticipantModel from './MeetingParticipant.mjs';
 import meetingAgendaItemModel from './MeetingAgendaItem.mjs';
@@ -156,6 +158,8 @@ const SignatureGrant = signatureGrantModel(DB, Sequelize);
 const SignaturePin = signaturePinModel(DB, Sequelize);
 const MessageSignature = messageSignatureModel(DB, Sequelize);
 const SignatureAuditLog = signatureAuditLogModel(DB, Sequelize);
+const TeamCertificate = teamCertificateModel(DB, Sequelize);
+const DocumentSignature = documentSignatureModel(DB, Sequelize);
 const MeetingType = meetingTypeModel(DB, Sequelize);
 const MeetingParticipant = meetingParticipantModel(DB, Sequelize);
 const MeetingAgendaItem = meetingAgendaItemModel(DB, Sequelize);
@@ -643,6 +647,7 @@ export {
     PlayerRelease, ClubFee, RequestPayment, RequestFlow, RequestFlowEvent,
     MessageReceipt, MessageCounter,
     SignatureAsset, SignatureGrant, SignaturePin, MessageSignature, SignatureAuditLog,
+    TeamCertificate, DocumentSignature,
     MeetingType, MeetingParticipant, MeetingAgendaItem, MeetingFile, MeetingAuditLog,
     MeetingMinutes, MeetingMinutesVersion, MeetingMinutesSignature, MeetingMinutesNote, MeetingMinutesSubmission, MeetingTypeSetting,
     MeetingDecision, MeetingDecisionUpdate

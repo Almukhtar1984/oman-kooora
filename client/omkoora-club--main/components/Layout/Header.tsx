@@ -165,6 +165,7 @@ const Header = (props: Props) => {
                 { path: '/players_loan', label: 'الإعارات' },
                 { path: '/releases', label: 'إخلاء الطرف' },
                 { path: '/payments', label: 'المدفوعات' },
+                { path: '/certificates', label: 'شهادات الانتساب' },
                 { path: '/fees', label: 'أسعار الرسوم' },
                 { path: '/member_requirements', label: 'مرفقات تسجيل العضو' },
             ],

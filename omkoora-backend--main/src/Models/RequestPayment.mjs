@@ -72,6 +72,12 @@ export default (db, types) => {
             type: types.UUID,
             allowNull: true
         },
+        // سنة الانتساب التي تسدّدها مطالبة «انتساب فريق للنادي» (العميل، 2026-12-20).
+        // المطالبات القديمة بلا سنة: تُقرأ من بيانها (yearFromNote في clubFees.mjs).
+        year: {
+            type: types.INTEGER,
+            allowNull: true
+        },
     }, {
         tableName: 'request_payments',
         timestamps: true,

@@ -214,3 +214,55 @@ describe("SignatureSettingsModal — images and accounts", () => {
         expect(await screen.findByText("إعدادات التوقيع والختم لحسابات الأندية والفرق")).toBeInTheDocument();
     });
 });
+
+// «الصفة في التوقيع» و«بيانات الشهادة» (العميل، 2026-12-20): شهادة الانتساب تُطبع بصفة موقّعها.
+describe("SignatureSettingsModal — شهادة الانتساب", () => {
+    const renderWith = (certificateInfo?: React.ReactNode) => render(
+        <MantineProvider theme={{ dir: "rtl" }}>
+            <SignatureSettingsModal opened onClose={vi.fn()} certificateInfo={certificateInfo} />
+        </MantineProvider>,
+    );
+
+    it("يحفظ «الصفة في التوقيع» لحسابٍ مخوَّل حين تتغيّر", async () => {
+        h.settingsResult.data = { signatureSettings: settings() };
+        h.grant.mockResolvedValueOnce({ data: { setSignatureGrant: settings() } });
+        renderWith();
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.click(within(dialog).getByRole("tab", { name: /الحسابات المخوّلة/ }));
+        const field = within(dialog).getByLabelText("الصفة في التوقيع لـخالد المدير");
+        fireEvent.change(field, { target: { value: "رئيس النادي" } });
+        fireEvent.blur(field);
+        await waitFor(() => expect(h.grant).toHaveBeenCalledWith({
+            variables: { idUser: "u-1", canSign: true, canStamp: true, signerTitle: "رئيس النادي" },
+        }));
+        expect(within(dialog).getByLabelText("الصفة في التوقيع لـسعيد المشرف")).toBeDisabled();
+    });
+
+    it("ولا يرسل شيئاً حين لا تتغيّر", async () => {
+        h.settingsResult.data = { signatureSettings: settings({ accounts: [{ ...settings().accounts[0], signerTitle: "أمين السر" }] }) };
+        renderWith();
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.click(within(dialog).getByRole("tab", { name: /الحسابات المخوّلة/ }));
+        const field = within(dialog).getByLabelText("الصفة في التوقيع لـخالد المدير") as HTMLInputElement;
+        expect(field.value).toBe("أمين السر");
+        fireEvent.blur(field);
+        expect(h.grant).not.toHaveBeenCalled();
+    });
+
+    it("والفريق لا صفة له في الشهادات ولا بيانات شهادة", async () => {
+        h.settingsResult.data = { signatureSettings: settings({ scope: "team" }) };
+        renderWith(<div>نموذج البيانات</div>);
+        const dialog = await screen.findByRole("dialog");
+        expect(within(dialog).queryByRole("tab", { name: /بيانات الشهادة/ })).toBeNull();
+        fireEvent.click(within(dialog).getByRole("tab", { name: /الحسابات المخوّلة/ }));
+        expect(within(dialog).queryByLabelText("الصفة في التوقيع لـخالد المدير")).toBeNull();
+    });
+
+    it("و«بيانات الشهادة» تبويبٌ لمدير إعدادات النادي", async () => {
+        h.settingsResult.data = { signatureSettings: settings() };
+        renderWith(<div>نموذج البيانات</div>);
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.click(within(dialog).getByRole("tab", { name: /بيانات الشهادة/ }));
+        expect(within(dialog).getByText("نموذج البيانات")).toBeInTheDocument();
+    });
+});

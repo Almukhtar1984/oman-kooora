@@ -217,6 +217,43 @@ export const canSubmitBatchReceipt = (payments, { reference_number, amount } = {
 // (الحذف ناعم، والاستعلام لا يرى المحذوف).
 export const OPEN_CLAIM_STATUSES = [PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED];
 
+// ——— سنة الانتساب (العميل، 2026-12-20: شهادة الانتساب) ———
+//
+// رسوم «انتساب فريق للنادي» سنوية، والشهادة تُصدَر لسنةٍ بعينها. المطالبة الجديدة
+// تحمل سنتها (request_payments.year)، والقديمة كُتبت سنتها في بيانها: «رسوم انتساب
+// الفريق للنادي لعام 2027م».
+
+export const TEAM_REGISTRATION = "team_registration";
+
+/** سنةٌ تُقبل في مطالبة: عددٌ صحيح بين 2000 و2100، وإلا null. */
+export const normalizeClaimYear = (value) => {
+    if (value === null || value === undefined || value === "") return null;
+    const year = Number(toAsciiDigits(String(value)).trim());
+    return Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : null;
+};
+
+/** أول سنةٍ من أربعة أرقام 20xx في البيان — «لعام 2027م» أو «٢٠٢٧» — وإلا null. */
+export const yearFromNote = (note) => {
+    const match = toAsciiDigits(String(note ?? "")).match(/(?<!\d)(20\d{2})(?!\d)/);
+    return match ? Number(match[1]) : null;
+};
+
+/** سنة مطالبة الانتساب: سنتها المخزّنة، وإلا المكتوبة في بيانها، وإلا null. */
+export const claimYearOf = (claim) => {
+    if (!claim || claim.fee_type !== TEAM_REGISTRATION) return null;
+    return normalizeClaimYear(claim.year) ?? yearFromNote(claim.note);
+};
+
+/**
+ * السنة المقترحة في نافذة المطالبة: القادمة في نوفمبر وديسمبر — موسم مطالبات السنة
+ * الجديدة — وإلا الحالية. بتوقيت مسقط.
+ */
+export const defaultClaimYear = (now = new Date()) => {
+    const muscat = new Date(new Date(now).getTime() + 4 * 60 * 60 * 1000);
+    const year = muscat.getUTCFullYear();
+    return muscat.getUTCMonth() >= 10 ? year + 1 : year;
+};
+
 const noteKey = (note) => String(note ?? "").trim();
 const entityKey = (claim) => (claim?.entity_id ? `${claim.entity_type || ""}:${claim.entity_id}` : "");
 
@@ -224,12 +261,19 @@ const entityKey = (claim) => (claim?.entity_id ? `${claim.entity_type || ""}:${c
  * هل هذه مطالبةٌ قائمة بالرسوم نفسها؟ النوع نفسه والبيان نفسه (بلا مسافات الطرفين)،
  * وللطلب نفسه — أو كلتاهما مستقلة. فمطالبة طلبٍ على المسار لا تحجب مطالبةً
  * مستقلة، ولا مطالبةُ لاعبٍ مطالبةَ لاعبٍ آخر.
+ *
+ * ومطالبة انتسابٍ لها سنة: المكررة هي مطالبة الانتساب القائمة للسنة نفسها، أيّاً كان
+ * بيانها — وسنة القديمة من بيانها. فلا يُطالَب فريقٌ برسوم 2027 مرتين لأن البيان
+ * كُتب مرةً بغير ما كُتب في الأخرى.
  */
-export const isSameOpenClaim = (existing, wanted) => Boolean(existing && wanted)
-    && OPEN_CLAIM_STATUSES.includes(existing.status)
-    && existing.fee_type === wanted.fee_type
-    && noteKey(existing.note) === noteKey(wanted.note)
-    && entityKey(existing) === entityKey(wanted);
+export const isSameOpenClaim = (existing, wanted) => {
+    if (!existing || !wanted || !OPEN_CLAIM_STATUSES.includes(existing.status)) return false;
+    if (existing.fee_type !== wanted.fee_type) return false;
+    const year = wanted.fee_type === TEAM_REGISTRATION ? normalizeClaimYear(wanted.year) : null;
+    if (year) return claimYearOf(existing) === year;
+    return noteKey(existing.note) === noteKey(wanted.note)
+        && entityKey(existing) === entityKey(wanted);
+};
 
 /**
  * أيّ الفرق تُطالَب، وأيّها يُتخطّى لأن عليه المطالبة نفسها قائمة.
@@ -259,10 +303,13 @@ export const teamsCount = (n) => {
     return `${n} فريق`;
 };
 
+/** «بالرسوم نفسها والبيان نفسه» — أو «لعام 2027» حين تُقارَن المطالبات بسنتها. */
+export const sameClaimPhrase = ({ year } = {}) => (year ? `بالرسوم نفسها لعام ${year}` : "بالرسوم نفسها والبيان نفسه");
+
 /** ما يُقال للنادي بعد المطالبة: كم طولب، وكم تُخطّي ولماذا. */
-export const billingSummary = (billed, skipped) => {
+export const billingSummary = (billed, skipped, { year = null } = {}) => {
     const why = skipped === 1 ? "عليه مطالبة قائمة" : skipped === 2 ? "عليهما مطالبة قائمة" : "عليها مطالبة قائمة";
-    const same = "بالرسوم نفسها والبيان نفسه";
+    const same = sameClaimPhrase({ year });
     if (!billed && !skipped) return "لم يُطالَب أي فريق";
     if (!billed) {
         return skipped === 1

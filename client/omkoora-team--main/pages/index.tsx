@@ -13,7 +13,7 @@ import "dayjs/locale/ar";
 import { 
     useStatisticsTeam, useAllPlayers, useAllEvents, useAllMembers, 
     useAllTechnicals, useAllAssembly, useTeam,
-    useCreateEvent, useUpdateEvent, useDeleteEvent, useRequestPayments
+    useCreateEvent, useUpdateEvent, useDeleteEvent, useRequestPayments, useTeamCertificates
 } from "../graphql";
 import {
     Users, UserCheck, Clock, Phone, Shield, Activity,
@@ -31,6 +31,7 @@ import { RegisterMemberModal } from "../components/Modal/RegisterMemberModal";
 import { disabledModulesOf, isModuleOn } from "../lib/helpers/clubModules";
 import { RequestReleaseModal } from "../components/Modal/RequestReleaseModal";
 import { FeeNoticeCard } from "../components/TeamDetails/FeeNoticeCard";
+import { CertificateCard } from "../components/TeamDetails/CertificateCard";
 import {
     UpdatePlayersModal, UpdateTechnicalModal, UpdateMembersModal, UpdateAssemblyModal,
     DeletePlayersModal, DeleteTechnicalModal, DeleteMembersModal, DeleteAssemblyModal,
@@ -81,6 +82,8 @@ export default function Home() {
     // «الرجاء سداد الرسوم» (العميل، 2026-12-20): ما لم يُدفع يظهر أعلى الرئيسية، ويُقرأ
     // من الخادم في كل فتح — فيختفي حين يُرفع إيصاله من صفحة المدفوعات.
     const [getOwedPayments, { data: owedData }] = useRequestPayments();
+    // «شهادة الانتساب {السنة}» حين يوقّعها النادي (العميل، 2026-12-20).
+    const [getCertificates, { data: certificatesData }] = useTeamCertificates();
 
     // States
     const [activeTab, setActiveTab] = useState<string | null>("overview");
@@ -153,6 +156,7 @@ export default function Home() {
         }
         if (teamId && seesPayments) {
             getOwedPayments({ variables: { status: "waiting" }, fetchPolicy: "cache-and-network" });
+            getCertificates();
         }
         if (teamId) {
             // The general assembly on the team dashboard must be scoped to THIS
@@ -303,6 +307,7 @@ export default function Home() {
             {/* ─── Content ─── */}
             <Container size="xl" sx={{ marginTop: -40, position: "relative", zIndex: 1 }}>
                 {seesPayments && <FeeNoticeCard claims={owedData?.requestPayments} />}
+                {seesPayments && <CertificateCard certificates={certificatesData?.teamCertificates} />}
                 <Tabs value={activeTab} onTabChange={setActiveTab} variant="pills" radius="md"
                     styles={(t) => ({
                         tabsList: {

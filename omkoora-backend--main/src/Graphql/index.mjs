@@ -42,7 +42,8 @@ import {
     resolversMembership,
     resolversClubFees,
     resolversRequestFlow,
-    resolversSignature
+    resolversSignature,
+    resolversTeamCertificate
 
 } from "./Resolvers/index.mjs"
 
@@ -83,7 +84,8 @@ import {
     typeDefsMembership,
     typeDefsClubFees,
     typeDefsRequestFlow,
-    typeDefsSignature
+    typeDefsSignature,
+    typeDefsTeamCertificate
 
 
 } from "./Schemas/index.mjs"
@@ -184,7 +186,7 @@ let schema = makeExecutableSchema({
         typeDefsForm, typeDefsPermission, typeDefsStadium, typeDefsLeague,typeSanction,typeActionLogs,typeNotification,typeExternal,typeStat,
         typeDefsEvent, typeCommittee, typeMemberPayment, typePortal, typeMobileStats, typeDefsAcademy, typeDefsStore, typeDefsAi,
         typeDefsPlayerRelease, typeDefsPendingRequests, typeDefsMembership, typeDefsClubFees, typeDefsRequestFlow,
-        typeDefsSignature
+        typeDefsSignature, typeDefsTeamCertificate
     ],
     resolvers: [
         resolvers, resolversUser, resolversClub, resolversTeam, resolversMembers, resolversPlayers, resolversTechnicalApparatus, resolversBlog,
@@ -192,7 +194,7 @@ let schema = makeExecutableSchema({
         resolversForm, resolversPermission, resolversStadium, resolversLeague,resolversSanction,resolversActionLogs,resolversNotification,resolversExternal,resolversStat,
         resolversEvent, resolversCommittee, resolversMemberPayment, resolversPortal, resolversMobileStats, resolversAcademy, resolversStore, resolversAi,
         resolversPlayerRelease, resolversPendingRequests, resolversMembership, resolversClubFees, resolversRequestFlow,
-        resolversSignature
+        resolversSignature, resolversTeamCertificate
     ],
 });
  

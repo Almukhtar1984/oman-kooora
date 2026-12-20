@@ -130,6 +130,7 @@ const Header = (props: Props) => {
                 { path: '/players_loan', label: 'الإعارات' },
                 { path: '/players_transfer', label: 'الانتقالات' },
                 { path: '/payments', label: 'المدفوعات' },
+                { path: '/certificates', label: 'شهادات الانتساب' },
                 { path: '/requests', label: 'طلبات اللاعبين' },
             ],
         },

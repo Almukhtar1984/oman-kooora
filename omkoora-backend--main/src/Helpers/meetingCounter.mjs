@@ -6,11 +6,12 @@
 // والإنشاء الذي يفشل يُرجع العدّاد (لا رقم ضائع). LAST_INSERT_ID يُقرأ على الاتصال
 // نفسه: المعاملة تثبّت الاتصال. والفهرس الفريد (scope_key, reference) حارسٌ ثانٍ.
 //
-// kind: «meeting» اليوم؛ «minutes» و«decision» للمرحلتين الثانية والثالثة.
+// kind: «meeting» اليوم؛ «minutes» و«decision» للمرحلتين الثانية والثالثة؛ و«certificate»
+// لأرقام شهادات الانتساب AFF-2027-0001 (scopeKey = النادي، year = سنة الشهادة).
 
 import sequelize from "sequelize";
 
-export const COUNTER_KINDS = ["meeting", "minutes", "decision"];
+export const COUNTER_KINDS = ["meeting", "minutes", "decision", "certificate"];
 
 /**
  * @param {import("sequelize").Sequelize} db

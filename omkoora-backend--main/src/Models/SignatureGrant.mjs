@@ -27,6 +27,9 @@ export default (db, types) => {
             defaultValue: false
         },
         id_granted_by: { type: types.UUID, allowNull: true },
+        // «الصفة في التوقيع»: «رئيس النادي»، «أمين السر»… تُطبع تحت الاسم في شهادة
+        // الانتساب (العميل، 2026-12-20). فارغة: الصفة من دور الحساب (signerTitle).
+        signer_title: { type: types.STRING(100), allowNull: true },
     }, {
         tableName: 'signature_grants',
         timestamps: true,

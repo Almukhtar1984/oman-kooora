@@ -17,7 +17,8 @@ export const typeDefs = gql`
         # kind: signature | stamp. idUser: توقيع حسابٍ بعينه (الختم للجهة وحدها).
         uploadSignatureAsset(kind: String!, file: Upload!, idUser: ID): SignatureSettings @auth(requires: user)
         removeSignatureAsset(kind: String!, idUser: ID): SignatureSettings @auth(requires: user)
-        setSignatureGrant(idUser: ID!, canSign: Boolean!, canStamp: Boolean!): SignatureSettings @auth(requires: user)
+        # signerTitle: «الصفة في التوقيع» (رئيس النادي، أمين السر…) — تُرسل لتُحفظ، و"" يمحوها.
+        setSignatureGrant(idUser: ID!, canSign: Boolean!, canStamp: Boolean!, signerTitle: String): SignatureSettings @auth(requires: user)
         # أول مرة: كلمة مرور الحساب. بعدها: الرمز الحالي أو كلمة المرور.
         setSignaturePin(newPin: String!, currentPin: String, password: String): SignaturePinStatus @auth(requires: user)
         # يتحقق من الرمز، ثم يضع التوقيع (والختم إن طُلب) على الرسالة ويسجّله.
@@ -46,6 +47,8 @@ export const typeDefs = gql`
         title:              String
         canSign:            Boolean
         canStamp:           Boolean
+        # «الصفة في التوقيع» كما حفظها مدير التوقيع — تُطبع في شهادات الانتساب.
+        signerTitle:        String
         hasPin:             Boolean
         isMe:               Boolean
         personalSignature:  SignatureAssetInfo

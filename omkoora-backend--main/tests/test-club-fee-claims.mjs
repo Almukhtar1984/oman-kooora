@@ -113,6 +113,20 @@ check("المطالبة الفردية المكررة تُرفض بسببها",
 const single = await M.createRequestPayment({}, { content: { ...content, note: "رسوم انتساب 2026م — متأخرة", id_team: "t1" } }, director);
 check("وببيانٍ آخر تمرّ", [single.id_team, single.status, single.label], ["t1", "waiting", "انتساب فريق للنادي"]);
 
+// ── سنة الانتساب: المكررة بسنتها لا ببيانها (العميل، 2026-12-20) ──
+reset();
+rows.push({ id: "old27", id_club: CLUB, id_team: "t1", fee_type: "team_registration", note: NOTE, year: null, status: "waiting", entity_id: null });
+const yearly = await M.createRequestPayments({}, { content: { fee_type: "team_registration", amount: 25, note: "بيانٌ آخر", year: 2027 }, idTeams: ["t1", "t2"] }, director);
+await tick();
+check("مطالبة 2027 القديمة (سنتها في بيانها) تحجب ولو اختلف البيان", [yearly.created.map((p) => p.id_team), yearly.skipped.map((t) => t.id)], [["t2"], ["t1"]]);
+check("والجديدة تحمل سنتها", yearly.created.map((p) => p.year), [2027]);
+check("والملخص يقول السنة", yearly.message, "طولب فريق واحد، وتُخطّي فريق واحد عليه مطالبة قائمة بالرسوم نفسها لعام 2027");
+check("والمطالبة الفردية المكررة تقول السنة", await codeOf(() => M.createRequestPayment({}, { content: { fee_type: "team_registration", id_team: "t2", year: 2027 } }, director)), "PAYMENT_DUPLICATE");
+const next = await M.createRequestPayment({}, { content: { fee_type: "team_registration", id_team: "t2", year: 2028, note: NOTE } }, director);
+check("وسنةٌ أخرى تمرّ وإن تطابق البيان", [next.year, next.note], [2028, NOTE]);
+const loanYear = await M.createRequestPayment({}, { content: { fee_type: "loan", id_team: "t3", year: 2027 } }, director);
+check("والسنة لغير الانتساب لا تُحفظ", loanYear.year, null);
+
 // ── سحب المطالبة ──
 reset();
 rows.push(

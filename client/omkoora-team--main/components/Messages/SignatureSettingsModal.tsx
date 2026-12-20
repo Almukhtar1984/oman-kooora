@@ -7,14 +7,16 @@
 // الخادم يقرّر ما يُعرض: مدير الحساب يرى الصور والحسابات والسجل، وغيره يرى
 // رمزه وتوقيعه الخاص إن خُوِّل. والمعاينة مخطّطة مصغّرة عمداً — الصورة النظيفة
 // لا تخرج إلا في خطابٍ موقّع برمزه.
+// «الصفة في التوقيع» لكل حسابٍ مخوَّل، و«بيانات الشهادة» للنادي: شهادة الانتساب
+// (العميل، 2026-12-20) تُطبع بصفة موقّعها — «رئيس النادي» — وبقرار إشهار النادي.
 // الملف نفسه في لوحتَي النادي والفريق.
 
 import React, { useEffect, useState } from "react";
 import {
-    Alert, Badge, Box, Button, Center, FileButton, Group, Image, Loader, Modal, Paper, PasswordInput,
+    Alert, Autocomplete, Badge, Box, Button, Center, FileButton, Group, Image, Loader, Modal, Paper, PasswordInput,
     SegmentedControl, SimpleGrid, Stack, Switch, Table, Tabs, Text,
 } from "@mantine/core";
-import { AlertCircle, CircleCheck, History, Key, RubberStamp, Signature, Trash, Upload, Users } from "tabler-icons-react";
+import { AlertCircle, CircleCheck, FileDescription, History, Key, RubberStamp, Signature, Trash, Upload, Users } from "tabler-icons-react";
 
 import {
     useRemoveSignatureAsset, useSetSignatureGrant, useSetSignaturePin, useSignatureSettings, useUploadSignatureAsset,
@@ -24,6 +26,39 @@ import { assetFileProblem, errorMessage, normalizePin, pinProblem } from "../../
 type Props = {
     opened: boolean;
     onClose: () => void;
+    /** «بيانات الشهادة» — تبويبٌ لمدير إعدادات النادي حين يُمرَّر. */
+    certificateInfo?: React.ReactNode;
+};
+
+/** ما يقترحه حقل «الصفة في التوقيع» — والكتابة الحرّة مقبولة. */
+export const SIGNER_TITLE_SUGGESTIONS = ["رئيس النادي", "نائب رئيس النادي", "أمين السر"];
+
+/** «الصفة في التوقيع» لحساب: تُحفظ حين تتغيّر ويغادرها المؤشّر أو يُختار اقتراح. */
+const SignerTitleField = ({ account, busy, onSave }: {
+    account: any;
+    busy?: boolean;
+    onSave: (title: string) => void;
+}) => {
+    const saved = account.signerTitle || "";
+    const [value, setValue] = useState(saved);
+    useEffect(() => { setValue(saved); }, [saved]);
+    const commit = (next: string) => { if (next.trim() !== saved.trim()) onSave(next.trim()); };
+    return (
+        <Autocomplete
+            aria-label={`الصفة في التوقيع لـ${account.name || ""}`}
+            placeholder={account.title || "رئيس النادي"}
+            data={SIGNER_TITLE_SUGGESTIONS}
+            value={value}
+            onChange={setValue}
+            onItemSubmit={(item) => commit(item.value)}
+            onBlur={() => commit(value)}
+            disabled={busy || !account.canSign}
+            size="xs"
+            maxLength={100}
+            withinPortal
+            sx={{ minWidth: 150 }}
+        />
+    );
 };
 
 type Notice = { color: "green" | "red"; text: string } | null;
@@ -73,7 +108,7 @@ const AssetCard = ({ title, hint, asset, label, busy, onPick, onRemove }: {
     </Paper>
 );
 
-export const SignatureSettingsModal = ({ opened, onClose }: Props) => {
+export const SignatureSettingsModal = ({ opened, onClose, certificateInfo }: Props) => {
     const [load, { data, loading, error }] = useSignatureSettings();
     const [uploadAsset] = useUploadSignatureAsset();
     const [removeAsset] = useRemoveSignatureAsset();
@@ -149,9 +184,10 @@ export const SignatureSettingsModal = ({ opened, onClose }: Props) => {
         run(`${kind}:${idUser || ""}`, "removeSignatureAsset",
             () => removeAsset({ variables: { kind, idUser } }), "حُذفت الصورة");
 
-    const grant = (idUser: string, canSign: boolean, canStamp: boolean) =>
+    const grant = (idUser: string, canSign: boolean, canStamp: boolean, signerTitle?: string) =>
         run(`grant:${idUser}`, "setSignatureGrant",
-            () => setGrant({ variables: { idUser, canSign, canStamp: canSign && canStamp } }), "حُفظ التخويل");
+            () => setGrant({ variables: { idUser, canSign, canStamp: canSign && canStamp, ...(signerTitle === undefined ? {} : { signerTitle }) } }),
+            signerTitle === undefined ? "حُفظ التخويل" : "حُفظت الصفة في التوقيع");
 
     const hasPin = Boolean(settings?.pin?.hasPin);
     const byPassword = !hasPin || verifyBy === "password";
@@ -185,6 +221,9 @@ export const SignatureSettingsModal = ({ opened, onClose }: Props) => {
     const me = settings?.me;
     const manage = Boolean(settings?.canManage);
     const pin = settings?.pin;
+    // الصفة في التوقيع وبيانات الشهادة للنادي: الشهادات يوقّعها النادي.
+    const clubScope = settings?.scope === "club";
+    const showsCertificateInfo = manage && clubScope && Boolean(certificateInfo);
 
     const pinStatus = !pin ? null : pin.locked
         ? <Badge color="red" variant="light">مقفل حتى {pin.lockedUntil}</Badge>
@@ -228,6 +267,7 @@ export const SignatureSettingsModal = ({ opened, onClose }: Props) => {
                         <Text size="sm">حسابك:</Text>
                         <Badge color={me?.canSign ? "blue" : "gray"} variant="light">{me?.canSign ? "مخوَّل بالتوقيع" : "غير مخوَّل بالتوقيع"}</Badge>
                         {me?.canStamp && <Badge color="blue" variant="light">مخوَّل بالختم</Badge>}
+                        {clubScope && me?.canSign && me?.signerTitle && <Badge color="gray" variant="light">الصفة: {me.signerTitle}</Badge>}
                     </Group>
 
                     <Tabs value={tab} onTabChange={setTab}>
@@ -236,6 +276,7 @@ export const SignatureSettingsModal = ({ opened, onClose }: Props) => {
                             {manage && <Tabs.Tab value="images" icon={<RubberStamp size={16} />}>التوقيع والختم</Tabs.Tab>}
                             {manage && <Tabs.Tab value="accounts" icon={<Users size={16} />}>الحسابات المخوّلة</Tabs.Tab>}
                             {!manage && me?.canSign && <Tabs.Tab value="mine" icon={<Signature size={16} />}>توقيعي</Tabs.Tab>}
+                            {showsCertificateInfo && <Tabs.Tab value="certificate" icon={<FileDescription size={16} />}>بيانات الشهادة</Tabs.Tab>}
                             {manage && <Tabs.Tab value="audit" icon={<History size={16} />}>سجل الاستخدام</Tabs.Tab>}
                         </Tabs.List>
 
@@ -335,6 +376,7 @@ export const SignatureSettingsModal = ({ opened, onClose }: Props) => {
                                 <Text size="xs" color="dimmed" mb="sm">
                                     من يوقّع ومن يختم. الختم يمرّ مع التوقيع. ولكل حسابٍ أن يكون له توقيعه الخاص بدل
                                     توقيع الجهة. والرمز يعيّنه صاحب الحساب نفسه.
+                                    {clubScope && " و«الصفة في التوقيع» تُطبع تحت الاسم في شهادات الانتساب، و«النادي» فيها اسم ناديك."}
                                 </Text>
                                 <Box sx={{ overflowX: "auto" }}>
                                     <Table verticalSpacing="sm" striped>
@@ -343,6 +385,7 @@ export const SignatureSettingsModal = ({ opened, onClose }: Props) => {
                                                 <th>الحساب</th>
                                                 <th>يوقّع</th>
                                                 <th>يختم</th>
+                                                {clubScope && <th>الصفة في التوقيع</th>}
                                                 <th>الرمز</th>
                                                 <th>توقيعه الخاص</th>
                                             </tr>
@@ -370,6 +413,15 @@ export const SignatureSettingsModal = ({ opened, onClose }: Props) => {
                                                             onChange={(event) => grant(account.idUser, true, event.currentTarget.checked)}
                                                         />
                                                     </td>
+                                                    {clubScope && (
+                                                        <td>
+                                                            <SignerTitleField
+                                                                account={account}
+                                                                busy={busy === `grant:${account.idUser}`}
+                                                                onSave={(title) => grant(account.idUser, Boolean(account.canSign), Boolean(account.canStamp), title)}
+                                                            />
+                                                        </td>
+                                                    )}
                                                     <td>
                                                         <Badge color={account.hasPin ? "green" : "gray"} variant="light">
                                                             {account.hasPin ? "مُعيَّن" : "بلا رمز"}
@@ -416,6 +468,12 @@ export const SignatureSettingsModal = ({ opened, onClose }: Props) => {
                             </Tabs.Panel>
                         )}
 
+                        {showsCertificateInfo && (
+                            <Tabs.Panel value="certificate" pt="md">
+                                {certificateInfo}
+                            </Tabs.Panel>
+                        )}
+
                         {manage && (
                             <Tabs.Panel value="audit" pt="md">
                                 {(settings.audit || []).length === 0
@@ -434,7 +492,7 @@ export const SignatureSettingsModal = ({ opened, onClose }: Props) => {
                                                                 <Badge
                                                                     size="sm"
                                                                     variant="light"
-                                                                    color={entry.action === "sign" ? "green" : /failed|locked/.test(entry.action) ? "red" : "gray"}
+                                                                    color={/^sign(_|$)/.test(entry.action) && !/failed/.test(entry.action) ? "green" : /failed|locked/.test(entry.action) ? "red" : "gray"}
                                                                 >
                                                                     {entry.label}
                                                                 </Badge>

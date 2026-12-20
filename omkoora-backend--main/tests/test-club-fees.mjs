@@ -5,6 +5,7 @@ import {
     FEE_TYPES, feeLabel, priceLabel, isFeeType, normalizeAmount, ageOn, feeTypeFor, isExternalMove,
     canSubmitReceipt, canSubmitBatchReceipt, paymentDecision,
     OPEN_CLAIM_STATUSES, isSameOpenClaim, splitDuplicateClaims, teamsCount, billingSummary, withdrawVerdict,
+    yearFromNote, claimYearOf, normalizeClaimYear, defaultClaimYear, sameClaimPhrase,
     PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED, PAYMENT_REJECTED, PAYMENT_STATUSES,
 } from "../src/Helpers/clubFees.mjs";
 
@@ -150,6 +151,23 @@ check("جملة النتيجة كما طلبها", billingSummary(18, 3),
 check("وفريقٌ واحد بلا تخطٍّ", billingSummary(1, 0), "تمت مطالبة الفريق — وصله إشعار بالمبلغ");
 check("وحين لا يُطالَب أحد تقول لماذا", billingSummary(0, 2),
     "لم يُطالَب أي فريق: الفرق المختارة كلها عليها مطالبة قائمة بالرسوم نفسها والبيان نفسه");
+
+// ——— سنة الانتساب (العميل، 2026-12-20: شهادة الانتساب) ———
+check("السنة من البيان القديم", yearFromNote("رسوم انتساب الفريق للنادي لعام 2027م"), 2027);
+check("وبالأرقام العربية", yearFromNote("لعام ٢٠٢٧م"), 2027);
+check("ولا سنة في بيانٍ بلا سنة", [yearFromNote("رسوم الانتساب"), yearFromNote(null)], [null, null]);
+check("سنة مطالبة الانتساب: المخزّنة، وإلا من بيانها",
+    [claimYearOf({ fee_type: "team_registration", year: 2028, note: "2027" }), claimYearOf({ fee_type: "team_registration", note: "2027" })], [2028, 2027]);
+check("ولغير الانتساب لا سنة", claimYearOf({ fee_type: "transfer", year: 2027 }), null);
+check("السنة المقبولة", [normalizeClaimYear(2027), normalizeClaimYear("1999"), normalizeClaimYear("x")], [2027, null, null]);
+check("المقترحة: القادمة في نوفمبر وديسمبر، وإلا الحالية",
+    [defaultClaimYear(new Date("2026-12-20T09:00:00Z")), defaultClaimYear(new Date("2026-06-01T09:00:00Z"))], [2027, 2026]);
+const yearly = { fee_type: "team_registration", year: 2027, note: "بيانٌ جديد" };
+check("انتسابٌ له سنة: المكررة للسنة نفسها أيّاً كان البيان", isSameOpenClaim(claim({ year: 2027, note: "بيانٌ قديم" }), yearly), true);
+check("والقديمة بلا سنة تُقرأ من بيانها", isSameOpenClaim(claim({ note: "رسوم انتساب الفريق للنادي لعام 2027م" }), yearly), true);
+check("وسنةٌ أخرى ليست مكررة", isSameOpenClaim(claim({ year: 2026 }), yearly), false);
+check("والملخص يقول السنة", [sameClaimPhrase({ year: 2027 }), billingSummary(2, 1, { year: 2027 })],
+    ["بالرسوم نفسها لعام 2027", "طولب فريقان، وتُخطّي فريق واحد عليه مطالبة قائمة بالرسوم نفسها لعام 2027"]);
 
 // ——— سحب المطالبة ———
 const mine = { role: "2", idClub: "club-a" };

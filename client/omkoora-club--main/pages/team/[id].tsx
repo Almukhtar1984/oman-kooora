@@ -25,6 +25,7 @@ import { EventList } from "../../components/TeamDetails/EventList";
 import { EventForm } from "../../components/TeamDetails/EventForm";
 import { EventCarouselModal } from "../../components/TeamDetails/EventCarouselModal";
 import { MemberSection } from "../../components/TeamDetails/MemberSection";
+import { TeamCertificatesCard } from "../../components/Certificates/TeamCertificatesCard";
 import {
     UpdatePlayerModal, UpdateTechnicalModal, UpdateMemberModal, UpdateAssemblyModal,
     DeletePlayersModal, DeleteTechnicalModal, DeleteMembersModal, DeleteAssemblyModal,
@@ -481,6 +482,10 @@ export default function TeamDetailsPage() {
                                         ))}
                                     </Stack>
                                 </Card>
+                            </Col>
+                            {/* شهادات الانتساب (العميل، 2026-12-20). */}
+                            <Col span={12}>
+                                <TeamCertificatesCard idTeam={typeof id === "string" ? id : null} />
                             </Col>
                         </Grid>
                     </Tabs.Panel>

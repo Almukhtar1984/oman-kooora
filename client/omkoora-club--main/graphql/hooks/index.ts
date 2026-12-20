@@ -31,3 +31,6 @@ export * from "./requestFlow";
 
 // التوقيع والختم الرسمي، والخطاب الرسمي (العميل، 2026-12-08).
 export * from "./signatures";
+
+// شهادة انتساب الفريق للنادي (العميل، 2026-12-20).
+export * from "./certificates";

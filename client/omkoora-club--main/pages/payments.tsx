@@ -1,18 +1,20 @@
 import {
-    Anchor, Badge, Box, Button, Checkbox, Container, Group, MultiSelect, NumberInput, Paper,
+    Alert, Anchor, Badge, Box, Button, Checkbox, Container, Group, MultiSelect, NumberInput, Paper, PasswordInput,
     SegmentedControl, Select, Stack, Text, Textarea, TextInput, Title,
 } from "@mantine/core";
-import { AlertTriangle, Check, Coin, FileText, Plus, Search, Trash, X } from "tabler-icons-react";
+import { AlertCircle, AlertTriangle, Certificate, Check, Coin, FileText, Plus, Search, Trash, X } from "tabler-icons-react";
 import Head from "next/head";
 import Link from "next/link";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Notyf } from "notyf";
 
 import {
-    useAllTeams, useClubFees, useCreateRequestPayments, useDecidePayment, useRequestPayments,
+    useAllTeams, useCertificateSigning, useClubFees, useCreateRequestPayments, useDecidePayment, useRequestPayments,
     useWithdrawRequestPayment,
 } from "../graphql";
 import { getImageUrl } from "../lib/helpers/image";
+import { errorMessage, normalizePin, PIN_LENGTH } from "../lib/helpers/signaturePin";
+import { claimYearOptions, defaultClaimYear } from "../lib/helpers/teamCertificate";
 import { matchesPayment } from "../lib/helpers/paymentSearch";
 import { isRegistrationOver, isTeamActive } from "../lib/helpers/teamRegistration";
 import DataState from "../components/Loading/DataState";
@@ -43,6 +45,12 @@ const STATUS_COLOR: Record<string, string> = {
 const idleNote = (team: any): string | null =>
     isRegistrationOver(team?.registration_end) ? "انتهت مدته" : team?.account_status === false ? "موقوف" : null;
 
+// «انتساب فريق للنادي» رسومٌ سنوية، وشهادة الانتساب تُصدَر لسنتها (العميل، 2026-12-20).
+const TEAM_REGISTRATION = "team_registration";
+
+/** اعتماد إيصال هذه المطالبة يُنشئ شهادة انتساب: انتسابٌ مستقل لا طلبٌ على المسار. */
+export const certifiesOnAccept = (row: any) => row?.fee_type === TEAM_REGISTRATION && !row?.entity_type;
+
 export default function Payments() {
     const userData = useStore((state: any) => state.userData);
 
@@ -61,6 +69,15 @@ export default function Payments() {
     const [teamIds, setTeamIds] = useState<string[]>([]);
     const [amount, setAmount] = useState<number>(0);
     const [note, setNote] = useState("");
+    // «لعام» — لمطالبة الانتساب وحدها: القادمة في نوفمبر وديسمبر، وإلا الحالية.
+    const [claimYear, setClaimYear] = useState<string | null>(String(defaultClaimYear()));
+
+    // نافذة اعتماد إيصال الانتساب: سنة الشهادة إن لم تُعرف، و«وقّع الشهادة الآن» برمز المفوَّض.
+    const [accepting, setAccepting] = useState<any>(null);
+    const [acceptYear, setAcceptYear] = useState<string | null>(null);
+    const [signNow, setSignNow] = useState(true);
+    const [acceptPin, setAcceptPin] = useState("");
+    const [acceptProblem, setAcceptProblem] = useState<string | null>(null);
     // ضغطتان سريعتان على «إرسال المطالبة» كانتا تطالبان الفريق مرتين.
     const sending = useRef(false);
 
@@ -70,6 +87,8 @@ export default function Payments() {
     const [decide, { loading: deciding }] = useDecidePayment();
     const [bill, { loading: billingNow }] = useCreateRequestPayments();
     const [withdraw, { loading: withdrawingNow }] = useWithdrawRequestPayment();
+    const [getSigning, { data: signingData }] = useCertificateSigning();
+    const signing = signingData?.certificateSigning;
 
     const variables = statusFilter === "all" ? {} : { status: statusFilter };
 
@@ -124,18 +143,23 @@ export default function Payments() {
 
     const closeBilling = () => {
         setBilling(false);
-        setFeeType(null); setTeamIds([]); setAmount(0); setNote("");
+        setFeeType(null); setTeamIds([]); setAmount(0); setNote(""); setClaimYear(String(defaultClaimYear()));
     };
+    const billsYear = feeType === TEAM_REGISTRATION;
 
     // المبلغ والنوع والبيان واحدٌ لكل الفرق المختارة. والخادم يتخطّى من عليه
     // المطالبة نفسها قائمةً، ويقول كم طالب وكم تخطّى.
     const onBill = () => {
         if (sending.current || billingNow) return;
         if (!feeType || teamIds.length === 0) { notyf().error("اختر الفرق ونوع الرسوم"); return; }
+        if (billsYear && !claimYear) { notyf().error("اختر سنة الانتساب"); return; }
         sending.current = true;
         bill({
             variables: {
-                content: { fee_type: feeType, amount, note: note.trim() || undefined },
+                content: {
+                    fee_type: feeType, amount, note: note.trim() || undefined,
+                    ...(billsYear ? { year: Number(claimYear) } : {}),
+                },
                 idTeams: teamIds,
             },
             onCompleted: (res: any) => {
@@ -172,11 +196,48 @@ export default function Payments() {
     };
 
     const onAccept = (row: any) => {
+        // إيصال الانتساب يُنشئ شهادةً: نافذةٌ تسأل عن سنتها إن لم تُعرف، وتعرض التوقيع الآن.
+        if (certifiesOnAccept(row)) {
+            setAccepting(row);
+            setAcceptYear(row.certificate_year ? null : String(defaultClaimYear()));
+            setSignNow(true);
+            setAcceptPin("");
+            setAcceptProblem(null);
+            getSigning();
+            return;
+        }
         decide({
             variables: { id: row.id, status: "accepted" },
             onCompleted: () => { notyf().success("تم اعتماد الإيصال"); refresh(); },
             onError: (error) => notyf().error(error?.message || "تعذّر اعتماد الإيصال"),
         });
+    };
+
+    const canSignNow = Boolean(signing?.canSign);
+    const willSign = canSignNow && signNow;
+
+    const onConfirmAccept = async () => {
+        if (!accepting) return;
+        if (!accepting.certificate_year && !acceptYear) { setAcceptProblem("اختر سنة الانتساب التي يسدّدها الإيصال"); return; }
+        if (willSign && normalizePin(acceptPin).length !== PIN_LENGTH) { setAcceptProblem(`أدخل رمز التوقيع (${PIN_LENGTH} أرقام)`); return; }
+        setAcceptProblem(null);
+        try {
+            const result = await decide({
+                variables: {
+                    id: accepting.id,
+                    status: "accepted",
+                    ...(accepting.certificate_year ? {} : { year: Number(acceptYear) }),
+                    ...(willSign ? { pin: acceptPin } : {}),
+                },
+            });
+            notyf().success({ message: result?.data?.decidePayment?.message || "تم اعتماد الإيصال", duration: 8000 });
+            setAccepting(null);
+            refresh();
+        } catch (failure) {
+            // رمزٌ خاطئ لا يعتمد الإيصال: يُمحى الرمز ويُعاد، أو يُعتمد بلا توقيع.
+            setAcceptPin("");
+            setAcceptProblem(errorMessage(failure, "تعذّر اعتماد الإيصال"));
+        }
     };
 
     const onReject = () => {
@@ -258,6 +319,9 @@ export default function Payments() {
                                             <Badge color="blue" variant="light">
                                                 {Number(row.amount).toLocaleString("en-US")} ر.ع
                                             </Badge>
+                                            {row.fee_type === TEAM_REGISTRATION && row.certificate_year && (
+                                                <Badge color="gray" variant="light">لعام {row.certificate_year}م</Badge>
+                                            )}
                                             <Badge color={STATUS_COLOR[row.status] || "gray"} variant="light">
                                                 {STATUS_LABEL[row.status] || row.status}
                                             </Badge>
@@ -377,6 +441,17 @@ export default function Payments() {
                             withAsterisk
                             description={feeOptions.length === 0 ? "لم تسعّر أي خدمة بعد — اضبط الأسعار أولاً" : undefined}
                         />
+                        {billsYear && (
+                            <Select
+                                label="لعام"
+                                description="السنة التي تُدفع عنها رسوم الانتساب — وشهادة الانتساب تُصدَر لها. ولا يُطالَب فريقٌ مرتين بالسنة نفسها."
+                                data={claimYearOptions()}
+                                value={claimYear}
+                                onChange={setClaimYear}
+                                withAsterisk
+                                withinPortal
+                            />
+                        )}
                         <NumberInput
                             label="المبلغ"
                             description="سعر ناديك، ويمكن تعديله لهذا الطلب وحده"
@@ -390,7 +465,9 @@ export default function Payments() {
                         <Textarea
                             label="بيان الطلب"
                             placeholder="مثال: تسجيل اللاعب فلان — طلب رقم ١٢"
-                            description="يصل مع الإشعار، فيعرف الفريق أيّ طلب يسدّد — ولا يُطالَب فريقٌ مرتين بالنوع والبيان نفسيهما"
+                            description={billsYear
+                                ? "يصل مع الإشعار، فيعرف الفريق ما يسدّد"
+                                : "يصل مع الإشعار، فيعرف الفريق أيّ طلب يسدّد — ولا يُطالَب فريقٌ مرتين بالنوع والبيان نفسيهما"}
                             minRows={2}
                             maxLength={255}
                             value={note}
@@ -430,6 +507,72 @@ export default function Payments() {
                         value={withdrawReason}
                         onChange={(event) => setWithdrawReason(event.currentTarget.value)}
                     />
+                </Box>
+            </Modal>
+
+            <Modal
+                title="اعتماد إيصال الانتساب"
+                opened={Boolean(accepting)}
+                onClose={() => setAccepting(null)}
+                footer={
+                    <Box py={16} px={20} bg="slate.0">
+                        <Group position="right" spacing="xs">
+                            <Button variant="outline" bg="white" onClick={() => setAccepting(null)}>إلغاء</Button>
+                            <Button color="teal" leftIcon={<Check size={16} />} loading={deciding} onClick={onConfirmAccept}>
+                                {willSign ? "اعتماد الإيصال وتوقيع الشهادة" : "اعتماد الإيصال"}
+                            </Button>
+                        </Group>
+                    </Box>
+                }
+            >
+                <Box p={20}>
+                    <Stack spacing="sm">
+                        <Group spacing={8} noWrap align="flex-start">
+                            <Certificate size={18} color="#1E3A8A" />
+                            <Text size="sm" color="gray.7">
+                                يُعتمد إيصال «{accepting?.label}» ({Number(accepting?.amount || 0).toLocaleString("en-US")} ر.ع) من{" "}
+                                {accepting?.team?.name || "الفريق"}، وتُنشأ شهادة انتساب الفريق
+                                {accepting?.certificate_year ? ` لعام ${accepting.certificate_year}م` : ""}.
+                            </Text>
+                        </Group>
+                        {accepting && !accepting.certificate_year && (
+                            <Select
+                                label="لعام"
+                                description="لم تُذكر السنة في المطالبة — اختر السنة التي يسدّدها الإيصال، وتُصدَر الشهادة لها"
+                                data={claimYearOptions()}
+                                value={acceptYear}
+                                onChange={setAcceptYear}
+                                withAsterisk
+                                withinPortal
+                            />
+                        )}
+                        {canSignNow ? (
+                            <>
+                                <Checkbox
+                                    label={signing?.withStamp ? "وقّع الشهادة الآن (مع ختم النادي)" : "وقّع الشهادة الآن"}
+                                    checked={signNow}
+                                    onChange={(event) => setSignNow(event.currentTarget.checked)}
+                                />
+                                {signNow && (
+                                    <PasswordInput
+                                        label="رمز التوقيع"
+                                        description="تصدر الشهادة موقّعة ويُبلَّغ الفريق. والرمز الخاطئ لا يعتمد الإيصال."
+                                        inputMode="numeric"
+                                        maxLength={PIN_LENGTH}
+                                        autoComplete="off"
+                                        value={acceptPin}
+                                        onChange={(event) => setAcceptPin(event.currentTarget.value)}
+                                    />
+                                )}
+                            </>
+                        ) : (
+                            <Alert color="gray" icon={<AlertCircle size={16} />}>
+                                تُنشأ الشهادة «بانتظار التوقيع»، ويوقّعها المفوَّض من «شهادات الانتساب».
+                                {(signing?.dataProblem || signing?.blocker) ? ` (${signing?.dataProblem || signing?.blocker})` : ""}
+                            </Alert>
+                        )}
+                        {acceptProblem && <Alert color="red" icon={<AlertCircle size={16} />}>{acceptProblem}</Alert>}
+                    </Stack>
                 </Box>
             </Modal>
 

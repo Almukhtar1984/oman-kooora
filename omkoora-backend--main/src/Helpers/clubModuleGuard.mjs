@@ -11,7 +11,8 @@ import { ApolloError } from "apollo-server-express";
 import { Club } from "../Models/index.mjs";
 import { callerClubId } from "./clubScope.mjs";
 import {
-    isModuleEnabled, moduleOfMutation, MODULE_DISABLED_CODE, moduleDisabledMessage,
+    isAnyModuleEnabled, isModuleEnabled, MODULE_DISABLED_CODE, moduleDisabledMessage, modulesDisabledMessage,
+    modulesOfMutation,
 } from "./clubModules.mjs";
 
 // حساب النادي وحساب الفريق. السوبر أدمن ومدير المسابقات وأصحاب الوحدات لا
@@ -40,15 +41,24 @@ export const assertModuleEnabled = async (context, key) => {
     }
 };
 
+/** @throws ApolloError MODULE_DISABLED حين تكون الأقسام كلها مُطفأة — ويكفي أحدها. */
+export const assertAnyModuleEnabled = async (context, keys) => {
+    if (!keys?.length || !context?.isAuth || !GUARDED_ROLES.includes(context?.user?.role)) return;
+    const disabled = await disabledForCaller(context);
+    if (!isAnyModuleEnabled(disabled, keys)) {
+        throw new ApolloError(modulesDisabledMessage(keys), MODULE_DISABLED_CODE, { module: keys[0], modules: keys });
+    }
+};
+
 export const clubModuleGuardTransformer = (schema) => mapSchema(schema, {
     [MapperKind.MUTATION_ROOT_FIELD]: (fieldConfig, fieldName) => {
-        const key = moduleOfMutation(fieldName);
-        if (!key) return fieldConfig;
+        const keys = modulesOfMutation(fieldName);
+        if (!keys.length) return fieldConfig;
         const { resolve = defaultFieldResolver } = fieldConfig;
         return {
             ...fieldConfig,
             resolve: async (source, args, context, info) => {
-                await assertModuleEnabled(context, key);
+                await assertAnyModuleEnabled(context, keys);
                 return resolve(source, args, context, info);
             },
         };

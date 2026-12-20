@@ -10,9 +10,17 @@ import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import {
     FEE_TYPES, feeLabel, priceLabel, isFeeType, normalizeAmount,
     canSubmitReceipt, canSubmitBatchReceipt, paymentDecision,
-    OPEN_CLAIM_STATUSES, splitDuplicateClaims, billingSummary, withdrawVerdict,
+    OPEN_CLAIM_STATUSES, splitDuplicateClaims, billingSummary, withdrawVerdict, sameClaimPhrase,
+    TEAM_REGISTRATION, claimYearOf, normalizeClaimYear,
     PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
 } from "../../Helpers/clubFees.mjs";
+import {
+    announceIssued, createPendingCertificate, issueCertificates, logCertificateAction,
+} from "../../Helpers/certificateIssuer.mjs";
+import {
+    CERTIFICATE_ISSUED, CERTIFICATE_PENDING, DATA_MISSING_CODE, certificateDataProblem,
+} from "../../Helpers/teamCertificate.mjs";
+import { prepareCertificateSign, recordCertificateSign } from "./Signature.mjs";
 
 const CLUB_ADMIN_ROLE = "2";
 const SUPER_ADMIN_ROLE = "1";
@@ -98,6 +106,14 @@ const billTeams = async (context, content, idTeams, { entity_type = null, entity
     const note = String(content.note ?? "").trim() || null;
     const entity = entity_id ? { entity_type: entity_type || null, entity_id } : { entity_type: null, entity_id: null };
 
+    // سنة الانتساب (العميل، 2026-12-20): تُحفظ لمطالبة «انتساب فريق للنادي» وحدها، وبها
+    // تُعرف المكررة — المطالبة القائمة للسنة نفسها، أيّاً كان بيانها.
+    let year = null;
+    if (fee_type === TEAM_REGISTRATION && content.year !== null && content.year !== undefined && content.year !== "") {
+        year = normalizeClaimYear(content.year);
+        if (!year) throw new ApolloError("سنة الانتساب غير صحيحة", "YEAR_INVALID");
+    }
+
     const result = await DB.transaction(async (transaction) => {
         // قفل صفوف الفرق يجعل مطالبتين متزامنتين للفرق نفسها — ضغطتين على «إرسال»
         // — تمرّان واحدةً بعد الأخرى، فترى الثانية ما أنشأته الأولى وتتخطّاه.
@@ -112,10 +128,10 @@ const billTeams = async (context, content, idTeams, { entity_type = null, entity
 
         const existing = await RequestPayment.findAll({
             where: { id_team: ids, fee_type, status: OPEN_CLAIM_STATUSES },
-            attributes: ["id", "id_team", "fee_type", "note", "status", "entity_type", "entity_id"],
+            attributes: ["id", "id_team", "fee_type", "note", "year", "status", "entity_type", "entity_id"],
             transaction,
         });
-        const { bill, skipped } = splitDuplicateClaims(ids, existing, { fee_type, note, ...entity });
+        const { bill, skipped } = splitDuplicateClaims(ids, existing, { fee_type, note, year, ...entity });
 
         const created = [];
         for (const id_team of bill) {
@@ -124,13 +140,14 @@ const billTeams = async (context, content, idTeams, { entity_type = null, entity
                 amount,
                 ...entity,
                 note,
+                year,
                 status: PAYMENT_WAITING,
                 id_club: idClub,
                 id_team,
                 id_requested_by: context?.user?.id || null,
             }, { transaction }));
         }
-        return { created, skipped: skipped.map((id) => byId.get(id)) };
+        return { created, skipped: skipped.map((id) => byId.get(id)), year };
     });
 
     // The team is told what it owes and for what — a fee nobody announced is a
@@ -138,10 +155,22 @@ const billTeams = async (context, content, idTeams, { entity_type = null, entity
     for (const payment of result.created) {
         void CreateDirectNotification({
             id_team: payment.id_team,
-            body: (`رسوم ${feeLabel(fee_type)}: مطلوب دفع ${amount} ر.ع` + (note ? ` — ${note}` : "")).slice(0, NOTICE_MAX),
+            body: (`رسوم ${feeLabel(fee_type)}: مطلوب دفع ${amount} ر.ع`
+                + (note ? ` — ${note}` : year ? ` — لعام ${year}م` : "")).slice(0, NOTICE_MAX),
         });
     }
     return result;
+};
+
+/** ما يُقال للنادي عن شهادة الانتساب بعد اعتماد الإيصال. */
+const certificateMessage = ({ certificate, created, issued }) => {
+    if (!certificate) return null;
+    const year = certificate.year;
+    if (issued.length) return `اعتُمد الإيصال، وصدرت شهادة انتساب الفريق لعام ${year} (${issued[0].serial}) — وأُبلغ الفريق`;
+    if (certificate.status === CERTIFICATE_ISSUED) return `اعتُمد الإيصال — وللفريق شهادة انتساب لعام ${year} صادرة من قبل`;
+    return created
+        ? `اعتُمد الإيصال — وشهادة انتساب الفريق لعام ${year} بانتظار التوقيع في «شهادات الانتساب»`
+        : `اعتُمد الإيصال — وشهادة انتساب الفريق لعام ${year} ما تزال بانتظار التوقيع في «شهادات الانتساب»`;
 };
 
 /** سطرٌ في سجل عمليات النادي — وفشله لا يُفشل العملية نفسها. */
@@ -248,8 +277,11 @@ export const resolvers = {
                     entity_id: content?.entity_id,
                 });
                 if (!created.length) {
+                    const year = content?.fee_type === TEAM_REGISTRATION ? normalizeClaimYear(content?.year) : null;
                     throw new ApolloError(
-                        "على هذا الفريق مطالبة قائمة بالرسوم نفسها والبيان نفسه — إن كانت مطالبةً أخرى فاكتب لها بياناً يميّزها",
+                        year
+                            ? `على هذا الفريق مطالبة قائمة ${sameClaimPhrase({ year })}`
+                            : "على هذا الفريق مطالبة قائمة بالرسوم نفسها والبيان نفسه — إن كانت مطالبةً أخرى فاكتب لها بياناً يميّزها",
                         "PAYMENT_DUPLICATE"
                     );
                 }
@@ -263,11 +295,11 @@ export const resolvers = {
 
         createRequestPayments: async (obj, { content, idTeams }, context) => {
             try {
-                const { created, skipped } = await billTeams(context, content, idTeams);
+                const { created, skipped, year } = await billTeams(context, content, idTeams);
                 return {
                     created: created.map(withLabel),
                     skipped,
-                    message: billingSummary(created.length, skipped.length),
+                    message: billingSummary(created.length, skipped.length, { year }),
                 };
             } catch (error) {
                 if (error instanceof ApolloError) throw error;
@@ -410,7 +442,7 @@ export const resolvers = {
             }
         },
 
-        decidePayment: async (obj, { id, status, note }, context) => {
+        decidePayment: async (obj, { id, status, note, year, pin }, context) => {
             try {
                 const payment = await RequestPayment.findByPk(id);
                 if (!payment) throw new ApolloError("طلب الدفع غير موجود", "PAYMENT_NOT_FOUND");
@@ -432,7 +464,7 @@ export const resolvers = {
                     );
                 }
 
-                await payment.update({
+                const changes = {
                     status: decision.status,
                     decision_note: note || null,
                     decided_at: new Date(),
@@ -440,7 +472,43 @@ export const resolvers = {
                     // A rejected receipt leaves the payment owed, and the
                     // previous receipt is cleared so the team sends a new one.
                     ...(decision.rejected ? { receipt: null, reference_number: null, paid_at: null } : {}),
-                });
+                };
+
+                // شهادة الانتساب (العميل، 2026-12-20): إيصال مطالبةٍ مستقلة بـ«انتساب فريق للنادي»
+                // يُعتمد فتُنشأ شهادة السنة «بانتظار التوقيع» — وتُوقَّع الآن إن أرسل المعتمِد رمزه.
+                // ومطالبة طلبٍ على المسار تُنشئ شهادتها عند الاعتماد النهائي (requestFlowRunner).
+                const certifies = payment.fee_type === TEAM_REGISTRATION && !payment.entity_id
+                    && decision.status === PAYMENT_ACCEPTED && !decision.rejected;
+                let cert = { certificate: null, created: false, issued: [] };
+                if (certifies) {
+                    // سنتها المخزّنة، وإلا المكتوبة في بيانها، وإلا ما اختاره المعتمِد.
+                    const certYear = claimYearOf(payment) ?? normalizeClaimYear(year);
+                    if (!certYear) {
+                        throw new ApolloError("حدّد سنة الانتساب التي يسدّدها هذا الإيصال — تُصدَر الشهادة لها", "CERTIFICATE_YEAR_REQUIRED");
+                    }
+                    // الرمز وبيانات الإشهار قبل أن يُكتب شيء: إمّا إيصالٌ معتمد وشهادةٌ موقّعة، وإمّا لا شيء.
+                    let signer = null;
+                    if (pin) {
+                        const problem = certificateDataProblem(await Club.findByPk(payment.id_club));
+                        if (problem) throw new ApolloError(problem, DATA_MISSING_CODE);
+                        signer = await prepareCertificateSign(context, { pin });
+                    }
+                    await DB.transaction(async (transaction) => {
+                        await payment.update({ ...changes, year: certYear }, { transaction });
+                        const made = await createPendingCertificate({
+                            id_club: payment.id_club, id_team: payment.id_team, year: certYear, source: "payment",
+                            id_payment: payment.id, id_user: context?.user?.id || null,
+                        }, { transaction });
+                        let issued = [];
+                        if (signer && made.certificate.status === CERTIFICATE_PENDING) {
+                            issued = await issueCertificates({ signer, ids: [made.certificate.id], id_club: payment.id_club }, transaction);
+                            if (issued.length) await recordCertificateSign(context, signer, issued, transaction);
+                        }
+                        cert = { ...made, issued };
+                    });
+                } else {
+                    await payment.update(changes);
+                }
 
                 if (decision.rejected) {
                     await onReceiptRejected(payment, {
@@ -458,7 +526,12 @@ export const resolvers = {
                         : `تم اعتماد إيصال رسوم ${feeLabel(payment.fee_type)} (${Number(payment.amount)} ر.ع)`,
                 });
 
-                return { status: true };
+                if (cert.created) {
+                    await logCertificateAction(context, cert.certificate, { action_name: "createTeamCertificate", action_type: "Create" });
+                }
+                if (cert.issued.length) await announceIssued(context, cert.issued);
+
+                return { status: true, message: certificateMessage(cert) };
             } catch (error) {
                 if (error instanceof ApolloError) throw error;
                 logger.error(`ClubFees.decidePayment: ${error?.message || error}`);
@@ -476,5 +549,7 @@ export const resolvers = {
         team: async ({ id_team }) => (id_team ? await Team.findByPk(id_team) : null),
         club: async ({ id_club }) => (id_club ? await Club.findByPk(id_club) : null),
         label: ({ fee_type, label }) => label || feeLabel(fee_type),
+        // سنة الشهادة لمطالبة الانتساب: سنتها، وإلا المكتوبة في بيانها — وإلا تسأل نافذة الاعتماد.
+        certificate_year: (payment) => claimYearOf(payment),
     },
 };

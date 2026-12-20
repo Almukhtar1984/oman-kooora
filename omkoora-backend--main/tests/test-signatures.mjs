@@ -22,7 +22,7 @@ import {
     messageParty, normalizeGrant, personName, scopeOf, scopeWhere, signBlocker, signerTitle,
 } from "../src/Helpers/signatureAccess.mjs";
 import { buildOfficialLetter, muscatDay, recipientOf, transactionRefOf } from "../src/Helpers/officialLetter.mjs";
-import { MODULE_MUTATIONS } from "../src/Helpers/clubModules.mjs";
+import { MODULE_MUTATIONS, SHARED_MODULE_MUTATIONS, modulesOfMutation } from "../src/Helpers/clubModules.mjs";
 import { UPLOADS_DIR } from "../src/Helpers/Upload.mjs";
 
 let pass = 0, fail = 0;
@@ -257,8 +257,14 @@ check("كل استعلامٍ وعمليةٍ للتوقيع يحتاج حسابا
 check("وعددها 2 + 5", [rootsOf("Query").length, rootsOf("Mutation").length], [2, 5]);
 check("صورتا التوقيع والختم والمعاينة @pii", ["signatureImage:  String @pii", "stampImage:      String @pii", "preview:    String @pii"]
     .every((field) => schemaText.includes(field)), true);
-const SIGN_MUTATIONS = ["uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin", "signMessage"];
-check("عمليات التوقيع في قسم المراسلات", SIGN_MUTATIONS.every((name) => MODULE_MUTATIONS.messages.includes(name)), true);
+// توقيع الرسالة في «المراسلات» وحدها؛ وإعدادات التوقيع تخدم شهادات الانتساب أيضاً
+// (العميل، 2026-12-20)، فيكفيها «المراسلات» أو «الفرق».
+check("توقيع الرسالة في قسم المراسلات", MODULE_MUTATIONS.messages.includes("signMessage"), true);
+const SETTINGS_MUTATIONS = ["uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin"];
+check("وإعدادات التوقيع يكفيها «المراسلات» أو «الفرق»",
+    SETTINGS_MUTATIONS.map((name) => modulesOfMutation(name)), SETTINGS_MUTATIONS.map(() => ["messages", "teams"]));
+check("ولا تتبع قسماً واحداً", SETTINGS_MUTATIONS.some((name) => Object.values(MODULE_MUTATIONS).flat().includes(name)), false);
+check("وكذلك توقيع الشهادات", SHARED_MODULE_MUTATIONS[0].names.includes("signTeamCertificates"), true);
 
 const appSource = fs.readFileSync(path.join(backend, "src/app.mjs"), "utf8");
 check("/images لا يخدم الخزنة", /private_uploads|SIGNATURES_DIR/.test(appSource), false);
@@ -278,11 +284,14 @@ check("الترحيل إضافي: لا حذف ولا تعديل صفوف", /\b(D
 check("ولا يمسّ جدول messages", /ALTER\s+TABLE\s+messages/i.test(sql), false);
 
 const db = new Sequelize("mysql://u:p@127.0.0.1:1/x", { logging: false });
+// أعمدةٌ أضافتها ترحيلاتٌ لاحقة: «الصفة في التوقيع» (2026-12-20_team_certificates.sql).
+const certificatesSql = fs.readFileSync(path.join(backend, "deploy/sql/2026-12-20_team_certificates.sql"), "utf8");
+const addedTo = (table) => [...certificatesSql.matchAll(new RegExp(`ALTER TABLE ${table} ADD COLUMN (\\w+)`, "g"))].map((m) => m[1]);
 const columnsOf = (table) => {
     const body = sql.match(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\(([\\s\\S]*?)\\) ENGINE`))?.[1] || "";
     return body.split("\n").map((line) => line.trim())
         .filter((line) => line && !line.startsWith("--") && !/^(PRIMARY|UNIQUE|KEY)\b/.test(line))
-        .map((line) => line.split(/\s+/)[0]).sort();
+        .map((line) => line.split(/\s+/)[0]).concat(addedTo(table)).sort();
 };
 for (const [file, table] of [
     ["SignatureAsset", "signature_assets"], ["SignatureGrant", "signature_grants"], ["SignaturePin", "signature_pins"],

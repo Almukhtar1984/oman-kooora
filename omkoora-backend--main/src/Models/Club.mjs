@@ -45,6 +45,26 @@ export default (db, types) => {
             type: types.TEXT,
             allowNull: true
         },
+        // بيانات شهادة الانتساب (العميل، 2026-12-20) — Helpers/teamCertificate.mjs.
+        // قرار الإشهار الوزاري: «218 / 2022م».
+        decree_number: {
+            type: types.STRING(30),
+            allowNull: true
+        },
+        decree_year: {
+            type: types.INTEGER,
+            allowNull: true
+        },
+        // اسم النادي بالإنجليزية لترويسة الشهادة اليسرى.
+        name_en: {
+            type: types.STRING(255),
+            allowNull: true
+        },
+        // «إدارة الثقافة والرياضة والشباب بمحافظة …» كما يكتبها النادي؛ null: من المحافظة.
+        directorate_ar: {
+            type: types.STRING(255),
+            allowNull: true
+        },
         mohafada: {
             type: types.ENUM,
             values: [ "ظفار",
