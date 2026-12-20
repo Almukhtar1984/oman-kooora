@@ -13,7 +13,7 @@ import "dayjs/locale/ar";
 import { 
     useStatisticsTeam, useAllPlayers, useAllEvents, useAllMembers, 
     useAllTechnicals, useAllAssembly, useTeam,
-    useCreateEvent, useUpdateEvent, useDeleteEvent
+    useCreateEvent, useUpdateEvent, useDeleteEvent, useRequestPayments
 } from "../graphql";
 import {
     Users, UserCheck, Clock, Phone, Shield, Activity,
@@ -30,6 +30,7 @@ import { MemberSection } from "../components/TeamDetails/MemberSection";
 import { RegisterMemberModal } from "../components/Modal/RegisterMemberModal";
 import { disabledModulesOf, isModuleOn } from "../lib/helpers/clubModules";
 import { RequestReleaseModal } from "../components/Modal/RequestReleaseModal";
+import { FeeNoticeCard } from "../components/TeamDetails/FeeNoticeCard";
 import {
     UpdatePlayersModal, UpdateTechnicalModal, UpdateMembersModal, UpdateAssemblyModal,
     DeletePlayersModal, DeleteTechnicalModal, DeleteMembersModal, DeleteAssemblyModal,
@@ -77,6 +78,9 @@ export default function Home() {
     const [getAllMembers, { data: membersData, loading: membersLoading }] = useAllMembers();
     const [getAllTechnical, { data: techData, loading: techLoading }] = useAllTechnicals();
     const [getAllAssembly, { data: assemblyData, loading: assemblyLoading }] = useAllAssembly();
+    // «الرجاء سداد الرسوم» (العميل، 2026-12-20): ما لم يُدفع يظهر أعلى الرئيسية، ويُقرأ
+    // من الخادم في كل فتح — فيختفي حين يُرفع إيصاله من صفحة المدفوعات.
+    const [getOwedPayments, { data: owedData }] = useRequestPayments();
 
     // States
     const [activeTab, setActiveTab] = useState<string | null>("overview");
@@ -85,6 +89,8 @@ export default function Home() {
     const [openRegisterMember, setOpenRegisterMember] = useState(false);
     // والباب نفسه يُغلق حين يُطفئ السوبر أدمن «الأعضاء» لنادي الفريق.
     const canRegisterMember = isModuleOn(disabledModulesOf(userData), "members");
+    // والمدفوعات من قسم «الفرق»: قسمٌ مُطفأ لا يُطالَب فيه أحد.
+    const seesPayments = isModuleOn(disabledModulesOf(userData), "teams");
     // طلب استقالة لاعب (اجتماع 2026-11-16).
     const [releasePlayer, setReleasePlayer] = useState<any>(null);
     const [editData, setEditData] = useState<any>(null);
@@ -144,6 +150,9 @@ export default function Home() {
             getAllPlayers({ variables: { idTeam: teamId } });
             getAllMembers({ variables: { idTeam: teamId } });
             getAllTechnical({ variables: { idTeam: teamId } });
+        }
+        if (teamId && seesPayments) {
+            getOwedPayments({ variables: { status: "waiting" }, fetchPolicy: "cache-and-network" });
         }
         if (teamId) {
             // The general assembly on the team dashboard must be scoped to THIS
@@ -293,6 +302,7 @@ export default function Home() {
 
             {/* ─── Content ─── */}
             <Container size="xl" sx={{ marginTop: -40, position: "relative", zIndex: 1 }}>
+                {seesPayments && <FeeNoticeCard claims={owedData?.requestPayments} />}
                 <Tabs value={activeTab} onTabChange={setActiveTab} variant="pills" radius="md"
                     styles={(t) => ({
                         tabsList: {

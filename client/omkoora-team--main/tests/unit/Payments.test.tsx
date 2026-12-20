@@ -15,7 +15,10 @@ const h = vi.hoisted(() => ({
     submitBatch: vi.fn(),
     notyfSuccess: vi.fn(),
     notyfError: vi.fn(),
+    query: {} as Record<string, string>,
 }));
+
+vi.mock("next/router", () => ({ useRouter: () => ({ query: h.query, push: vi.fn() }) }));
 
 vi.mock("../../graphql", () => ({
     useRequestPayments: () => [h.getPayments, h.paymentsResult],
@@ -58,6 +61,7 @@ const openDialog = async () =>
 
 beforeEach(() => {
     vi.clearAllMocks();
+    h.query = {};
     h.paymentsResult = { data: { requestPayments: [payment()] }, loading: false };
 });
 
@@ -192,5 +196,32 @@ describe("صفحة المدفوعات (الفريق)", () => {
             ids: ["pay-a", "pay-b"], reference_number: "TR-COMP-9", amount: 50,
         });
         await waitFor(() => expect(h.notyfSuccess).toHaveBeenCalledWith("سُدّدت 2 مطالبات بإيصال واحد (50 ر.ع)"));
+    });
+
+    it("«ادفع الآن» من الرئيسية يفتح نافذة الرفع على مطالبته", async () => {
+        h.query = { pay: "pay-2" };
+        h.paymentsResult = {
+            data: {
+                requestPayments: [
+                    payment(),
+                    payment({ id: "pay-2", fee_type: "team_registration", label: "انتساب فريق للنادي", amount: 100, note: "رسوم انتساب الفريق للنادي لعام 2027م" }),
+                ],
+            },
+            loading: false,
+        };
+        renderPage();
+
+        const notice = await screen.findByText(/والإيصال الذي يقلّ عن المبلغ يُرفض/);
+        expect(notice.textContent).toMatch(/100 ر.ع/);
+        expect(notice.textContent).toMatch(/انتساب فريق للنادي/);
+    });
+
+    it("ولا يفتح شيئاً لمطالبة سُدّدت", async () => {
+        h.query = { pay: "pay-1" };
+        h.paymentsResult = { data: { requestPayments: [payment({ status: "submitted" })] }, loading: false };
+        renderPage();
+
+        expect(await screen.findByText("بانتظار اعتماد النادي")).toBeInTheDocument();
+        expect(screen.queryByText(/والإيصال الذي يقلّ عن المبلغ يُرفض/)).not.toBeInTheDocument();
     });
 });

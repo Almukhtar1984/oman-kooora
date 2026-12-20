@@ -4,7 +4,8 @@ import {
 } from "@mantine/core";
 import { AlertCircle, Coin, FileText, Search, Upload } from "tabler-icons-react";
 import Head from "next/head";
-import React, { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/router";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Notyf } from "notyf";
 
 import { useRequestPayments, useSubmitPaymentReceipt, useSubmitPaymentsReceipt } from "../graphql";
@@ -37,6 +38,7 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 export default function Payments() {
+    const router = useRouter();
     const [statusFilter, setStatusFilter] = useState("all");
     const [search, setSearch] = useState("");
     const [paying, setPaying] = useState<any>(null);
@@ -57,6 +59,18 @@ export default function Payments() {
 
     const all = data?.requestPayments || [];
     const rows = all.filter((row: any) => matchesPayment(row, search));
+
+    // «ادفع الآن» في الرئيسية يفتح الصفحة على مطالبته: /payments?pay=<id> — مرةً
+    // واحدة، فإغلاق النافذة لا يعيدها.
+    const payTarget = typeof router?.query?.pay === "string" ? router.query.pay : null;
+    const openedTarget = useRef<string | null>(null);
+    useEffect(() => {
+        if (!payTarget || openedTarget.current === payTarget) return;
+        const row = all.find((item: any) => item.id === payTarget);
+        if (!row) return;
+        openedTarget.current = payTarget;
+        if (row.status === "waiting") { setPaying(row); setReference(""); setReceipt(null); }
+    }, [payTarget, all]);
 
     // ما على الفريق الآن — مجموع ما لم يُدفع بعد.
     const due = useMemo(() => all
