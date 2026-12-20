@@ -113,6 +113,7 @@ export const MODULE_MUTATIONS = {
         "createRequest", "updateRequest", "deleteRequest", "createRequestExternal",
         "createPlayerRelease", "decidePlayerRelease",
         "saveClubFee", "createRequestPayment", "submitPaymentReceipt", "submitPaymentsReceipt", "decidePayment",
+        "createRequestPayments", "withdrawRequestPayment",
         "advanceRequestFlow",
     ],
     members: [

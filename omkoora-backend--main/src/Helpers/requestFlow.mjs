@@ -140,7 +140,8 @@ export const REQUEST_TYPES = [
     // «تسجيل الفريق» عدّه العميل مع الأربعة: لا يُسجَّل فريق إلا بموافقة النادي
     // ورسومه. والحساب يعمل من أول يوم — كي يسدّد — لكن إضافة اللاعبين تُفتح عند
     // الاعتماد النهائي.
-    { type: "team_registration",   label: "تسجيل فريق",       entity: "team",           fee: "team_registration",   resubmit: true },
+    // واسمه «انتساب فريق للنادي» (العميل، 2026-12-20)، والمفتاح باقٍ.
+    { type: "team_registration",   label: "انتساب فريق للنادي", entity: "team",         fee: "team_registration",   resubmit: true },
     // «تسجيل عضو جديد» — بابٌ واحد بدل ثلاثة (العميل، 2026-11-08): يدخل العضو
     // العضوية وينتظر النادي، ورسومه رسوم العضوية السنوية. والتصنيف بعد الاعتماد.
     { type: "member_registration", label: "تسجيل عضو جديد",   entity: "assembly",       fee: "member_registration", resubmit: true },

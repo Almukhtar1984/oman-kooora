@@ -70,3 +70,25 @@ export const DecidePayment = gql`
         }
     }
 `;
+
+// النادي يطالب عدّة فرق بالرسوم نفسها دفعةً واحدة («تحديد الكل»). ويعود بما أُنشئ،
+// والفرق التي تُخطّيت لأن عليها المطالبة نفسها قائمة، وجملةٍ تقولهما.
+export const CreateRequestPayments = gql`
+    mutation CreateRequestPayments($content: contentRequestPayments!, $idTeams: [ID!]!) {
+        createRequestPayments(content: $content, idTeams: $idTeams) {
+            created { id status amount label team { id name } }
+            skipped { id name }
+            message
+        }
+    }
+`;
+
+// النادي يسحب مطالبةً لم تُدفع بعد (مكررة أو خاطئة).
+export const WithdrawRequestPayment = gql`
+    mutation WithdrawRequestPayment($id: ID!, $reason: String) {
+        withdrawRequestPayment(id: $id, reason: $reason) {
+            status
+            message
+        }
+    }
+`;

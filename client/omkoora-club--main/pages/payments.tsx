@@ -1,18 +1,20 @@
 import {
-    Anchor, Badge, Box, Button, Container, Group, NumberInput, Paper,
+    Anchor, Badge, Box, Button, Checkbox, Container, Group, MultiSelect, NumberInput, Paper,
     SegmentedControl, Select, Stack, Text, Textarea, TextInput, Title,
 } from "@mantine/core";
-import { AlertTriangle, Check, Coin, FileText, Plus, Search, X } from "tabler-icons-react";
+import { AlertTriangle, Check, Coin, FileText, Plus, Search, Trash, X } from "tabler-icons-react";
 import Head from "next/head";
 import Link from "next/link";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Notyf } from "notyf";
 
 import {
-    useAllTeams, useClubFees, useCreateRequestPayment, useDecidePayment, useRequestPayments,
+    useAllTeams, useClubFees, useCreateRequestPayments, useDecidePayment, useRequestPayments,
+    useWithdrawRequestPayment,
 } from "../graphql";
 import { getImageUrl } from "../lib/helpers/image";
 import { matchesPayment } from "../lib/helpers/paymentSearch";
+import { isRegistrationOver, isTeamActive } from "../lib/helpers/teamRegistration";
 import DataState from "../components/Loading/DataState";
 import Modal from "../components/Modal/Modal";
 import useStore from "../store/useStore";
@@ -36,6 +38,11 @@ const STATUS_COLOR: Record<string, string> = {
     rejected: "red",
 };
 
+// فريقٌ موقوف أو انتهت مدته لا يدخل في «تحديد الكل»، ويُختار باليد — ويُعلَّم في
+// القائمة حتى يعرف النادي ما يختار.
+const idleNote = (team: any): string | null =>
+    isRegistrationOver(team?.registration_end) ? "انتهت مدته" : team?.account_status === false ? "موقوف" : null;
+
 export default function Payments() {
     const userData = useStore((state: any) => state.userData);
 
@@ -45,16 +52,24 @@ export default function Payments() {
     const [rejecting, setRejecting] = useState<any>(null);
     const [rejectNote, setRejectNote] = useState("");
 
+    // المطالبة تبقى بعد الإغلاق حتى تنتهي حركة النافذة، فلا تومض فارغة وهي تختفي.
+    const [withdrawing, setWithdrawing] = useState<any>(null);
+    const [withdrawOpen, setWithdrawOpen] = useState(false);
+    const [withdrawReason, setWithdrawReason] = useState("");
+
     const [feeType, setFeeType] = useState<string | null>(null);
-    const [teamId, setTeamId] = useState<string | null>(null);
+    const [teamIds, setTeamIds] = useState<string[]>([]);
     const [amount, setAmount] = useState<number>(0);
     const [note, setNote] = useState("");
+    // ضغطتان سريعتان على «إرسال المطالبة» كانتا تطالبان الفريق مرتين.
+    const sending = useRef(false);
 
     const [getPayments, { data, loading }] = useRequestPayments();
     const [getFees, { data: feesData }] = useClubFees();
     const [getTeams, { data: teamsData }] = useAllTeams();
     const [decide, { loading: deciding }] = useDecidePayment();
-    const [bill, { loading: billingNow }] = useCreateRequestPayment();
+    const [bill, { loading: billingNow }] = useCreateRequestPayments();
+    const [withdraw, { loading: withdrawingNow }] = useWithdrawRequestPayment();
 
     const variables = statusFilter === "all" ? {} : { status: statusFilter };
 
@@ -80,8 +95,22 @@ export default function Payments() {
             label: `${fee.label} — ${Number(fee.amount).toLocaleString("en-US")} ر.ع`,
         })), [fees]);
 
-    const teamOptions = useMemo(() => teams
-        .map((team: any) => ({ value: team.id, label: team.name })), [teams]);
+    const teamOptions = useMemo(() => teams.map((team: any) => {
+        const idle = idleNote(team);
+        return { value: team.id, label: idle ? `${team.name} (${idle})` : team.name };
+    }), [teams]);
+
+    // «تحديد الكل» يحدّد الفرق العاملة وحدها.
+    const activeTeamIds: string[] = useMemo(() => teams
+        .filter((team: any) => isTeamActive(team))
+        .map((team: any) => team.id), [teams]);
+    const idleCount = teams.length - activeTeamIds.length;
+    const allActivePicked = activeTeamIds.length > 0 && activeTeamIds.every((id) => teamIds.includes(id));
+    const someActivePicked = activeTeamIds.some((id) => teamIds.includes(id));
+
+    const onPickAll = (checked: boolean) => setTeamIds(checked
+        ? Array.from(new Set([...teamIds, ...activeTeamIds]))
+        : teamIds.filter((id) => !activeTeamIds.includes(id)));
 
     const notyf = () => new Notyf({ position: { x: "right", y: "bottom" } });
     const refresh = () => getPayments({ variables, fetchPolicy: "network-only" });
@@ -93,17 +122,52 @@ export default function Payments() {
         setAmount(Number(fee?.amount) || 0);
     };
 
+    const closeBilling = () => {
+        setBilling(false);
+        setFeeType(null); setTeamIds([]); setAmount(0); setNote("");
+    };
+
+    // المبلغ والنوع والبيان واحدٌ لكل الفرق المختارة. والخادم يتخطّى من عليه
+    // المطالبة نفسها قائمةً، ويقول كم طالب وكم تخطّى.
     const onBill = () => {
-        if (!feeType || !teamId) { notyf().error("اختر الفريق ونوع الرسوم"); return; }
+        if (sending.current || billingNow) return;
+        if (!feeType || teamIds.length === 0) { notyf().error("اختر الفرق ونوع الرسوم"); return; }
+        sending.current = true;
         bill({
-            variables: { content: { fee_type: feeType, id_team: teamId, amount, note: note.trim() || undefined } },
-            onCompleted: () => {
-                notyf().success("تمت مطالبة الفريق — وصله إشعار بالمبلغ");
-                setBilling(false);
-                setFeeType(null); setTeamId(null); setAmount(0); setNote("");
+            variables: {
+                content: { fee_type: feeType, amount, note: note.trim() || undefined },
+                idTeams: teamIds,
+            },
+            onCompleted: (res: any) => {
+                sending.current = false;
+                const result = res?.createRequestPayments;
+                const message = result?.message || "تمت المطالبة";
+                if (result?.created?.length) {
+                    notyf().success({ message, duration: 7000 });
+                    closeBilling();
+                    refresh();
+                } else {
+                    // لم يُطالَب أحد: تبقى النافذة ليغيّر النادي اختياره أو البيان.
+                    notyf().error({ message, duration: 7000 });
+                }
+            },
+            onError: (error) => {
+                sending.current = false;
+                notyf().error(error?.message || "تعذّرت المطالبة");
+            },
+        });
+    };
+
+    const onWithdraw = () => {
+        if (!withdrawing) return;
+        withdraw({
+            variables: { id: withdrawing.id, reason: withdrawReason.trim() || undefined },
+            onCompleted: (res: any) => {
+                notyf().success(res?.withdrawRequestPayment?.message || "حُذفت المطالبة");
+                setWithdrawOpen(false);
                 refresh();
             },
-            onError: (error) => notyf().error(error?.message || "تعذّرت المطالبة"),
+            onError: (error) => notyf().error(error?.message || "تعذّر حذف المطالبة"),
         });
     };
 
@@ -221,6 +285,21 @@ export default function Payments() {
                                         )}
                                     </Box>
 
+                                    {/* مطالبةٌ لم تُدفع تُسحب من هنا، إلا مطالبة طلبٍ على المسار:
+                                        تُسحب بإلغاء طلبها، وإلا بقي الطلب عالقاً بلا مطالبة. */}
+                                    {row.status === "waiting" && (row.entity_type ? (
+                                        <Text size="xs" color="gray.6" maw={220}>
+                                            مرتبطة بطلب — تُسحب بإلغائه من «مسار الطلبات»
+                                        </Text>
+                                    ) : (
+                                        <Button
+                                            size="xs" variant="outline" color="red" leftIcon={<Trash size={14} />}
+                                            onClick={() => { setWithdrawing(row); setWithdrawReason(""); setWithdrawOpen(true); }}
+                                        >
+                                            حذف
+                                        </Button>
+                                    ))}
+
                                     {row.status === "submitted" && (
                                         <Group spacing="xs" noWrap>
                                             <Button
@@ -254,21 +333,40 @@ export default function Payments() {
                     <Box py={16} px={20} bg="slate.0">
                         <Group position="right" spacing="xs">
                             <Button variant="outline" bg="white" onClick={() => setBilling(false)}>إلغاء</Button>
-                            <Button loading={billingNow} onClick={onBill}>إرسال المطالبة</Button>
+                            <Button loading={billingNow} disabled={billingNow} onClick={onBill}>
+                                {teamIds.length > 1 ? `إرسال المطالبة (${teamIds.length})` : "إرسال المطالبة"}
+                            </Button>
                         </Group>
                     </Box>
                 }
             >
                 <Box p={20}>
                     <Stack spacing="sm">
-                        <Select
-                            label="الفريق"
-                            placeholder="اختر الفريق"
+                        <Checkbox
+                            label={`تحديد كل الفرق (${activeTeamIds.length})`}
+                            description={idleCount > 0
+                                ? `الفرق العاملة فقط؛ الموقوفة والمنتهية مدتها (${idleCount}) تُختار باليد إن أردت`
+                                : undefined}
+                            checked={allActivePicked}
+                            indeterminate={someActivePicked && !allActivePicked}
+                            disabled={activeTeamIds.length === 0}
+                            onChange={(event) => onPickAll(event.currentTarget.checked)}
+                        />
+                        <MultiSelect
+                            label="الفرق"
+                            placeholder={teamIds.length ? undefined : "اختر فريقاً أو أكثر"}
+                            description={teamIds.length > 1 ? `المختار: ${teamIds.length} — المبلغ والبيان واحد للجميع` : undefined}
                             data={teamOptions}
-                            value={teamId}
-                            onChange={setTeamId}
+                            value={teamIds}
+                            onChange={setTeamIds}
                             searchable
+                            clearable
+                            nothingFound="لا فريق بهذا الاسم"
+                            maxDropdownHeight={260}
+                            withinPortal
                             withAsterisk
+                            // ستة وثلاثون فريقاً مختاراً لا تمدّ النافذة إلى ما لا نهاية.
+                            styles={{ values: { maxHeight: 132, overflowY: "auto" } }}
                         />
                         <Select
                             label="نوع الرسوم"
@@ -292,12 +390,46 @@ export default function Payments() {
                         <Textarea
                             label="بيان الطلب"
                             placeholder="مثال: تسجيل اللاعب فلان — طلب رقم ١٢"
-                            description="يصل مع الإشعار، فيعرف الفريق أيّ طلب يسدّد"
+                            description="يصل مع الإشعار، فيعرف الفريق أيّ طلب يسدّد — ولا يُطالَب فريقٌ مرتين بالنوع والبيان نفسيهما"
                             minRows={2}
+                            maxLength={255}
                             value={note}
                             onChange={(event) => setNote(event.currentTarget.value)}
                         />
                     </Stack>
+                </Box>
+            </Modal>
+
+            <Modal
+                title="حذف المطالبة"
+                opened={withdrawOpen}
+                onClose={() => setWithdrawOpen(false)}
+                footer={
+                    <Box py={16} px={20} bg="slate.0">
+                        <Group position="right" spacing="xs">
+                            <Button variant="outline" bg="white" onClick={() => setWithdrawOpen(false)}>إلغاء</Button>
+                            <Button color="red" loading={withdrawingNow} onClick={onWithdraw}>تأكيد الحذف</Button>
+                        </Group>
+                    </Box>
+                }
+            >
+                <Box p={20}>
+                    <Group spacing={8} mb={10} noWrap align="flex-start">
+                        <AlertTriangle size={16} color="#e03131" />
+                        <Text size="sm" color="gray.7">
+                            تُحذف مطالبة «{withdrawing?.label || withdrawing?.fee_type}»
+                            {" "}({Number(withdrawing?.amount || 0).toLocaleString("en-US")} ر.ع) على {withdrawing?.team?.name || "الفريق"}
+                            {withdrawing?.note ? ` — ${withdrawing.note}` : ""}، ويصل الفريقَ إشعارٌ بسحبها.
+                        </Text>
+                    </Group>
+                    <Textarea
+                        label="سبب الحذف (اختياري)"
+                        placeholder="مثال: مطالبة مكررة"
+                        description="يصل مع الإشعار إلى الفريق"
+                        minRows={2}
+                        value={withdrawReason}
+                        onChange={(event) => setWithdrawReason(event.currentTarget.value)}
+                    />
                 </Box>
             </Modal>
 

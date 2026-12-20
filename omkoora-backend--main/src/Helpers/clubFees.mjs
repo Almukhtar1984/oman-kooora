@@ -29,7 +29,10 @@ export const FEE_TYPES = [
     { type: "transfer_external",           label: "انتقال لاعب — خارجي",     bill: "انتقال لاعب خارجي" },
     { type: "loan",                        label: "إعارة لاعب — داخلية",     bill: "إعارة لاعب" },
     { type: "loan_external",               label: "إعارة لاعب — خارجية",     bill: "إعارة لاعب خارجية" },
-    { type: "team_registration",           label: "تسجيل فريق" },
+    // «انتساب فريق للنادي» لا «تسجيل فريق» (العميل، 2026-12-20): رسومٌ يدفعها الفريق
+    // لناديه كل سنة. تغيّر الاسم وحده، والمفتاح باقٍ؛ فالمطالبات القديمة تُسمّى به
+    // تلقائياً لأن الاسم يُحسب ولا يُخزَّن.
+    { type: "team_registration",           label: "انتساب فريق للنادي" },
     { type: "player_release",              label: "استقالة لاعب" },
     { type: "competition_registration",    label: "تسجيل في المسابقات" },
     // «هذا العضو يدفع سنوياً للنادي» (العميل، 2026-11-08) — يُطلب مع «تسجيل عضو جديد».
@@ -203,4 +206,112 @@ export const canSubmitBatchReceipt = (payments, { reference_number, amount } = {
         };
     }
     return { ok: true, total };
+};
+
+// ——— مطالبة عدّة فرق دفعةً واحدة، وسحب المطالبة (العميل، 2026-12-20) ———
+//
+// نادٍ يطالب فرقه كلها برسوم «انتساب فريق للنادي» لعام قادم كان يكرر النافذة
+// فريقاً فريقاً، فضغط مرتين على فريقٍ فطالبه مرتين، ولم يجد ما يحذف به المكررة.
+
+// المطالبة «القائمة»: تنتظر الدفع، أو رُفع إيصالها، أو اعتُمد. والمحذوفة لا تُعدّ
+// (الحذف ناعم، والاستعلام لا يرى المحذوف).
+export const OPEN_CLAIM_STATUSES = [PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED];
+
+const noteKey = (note) => String(note ?? "").trim();
+const entityKey = (claim) => (claim?.entity_id ? `${claim.entity_type || ""}:${claim.entity_id}` : "");
+
+/**
+ * هل هذه مطالبةٌ قائمة بالرسوم نفسها؟ النوع نفسه والبيان نفسه (بلا مسافات الطرفين)،
+ * وللطلب نفسه — أو كلتاهما مستقلة. فمطالبة طلبٍ على المسار لا تحجب مطالبةً
+ * مستقلة، ولا مطالبةُ لاعبٍ مطالبةَ لاعبٍ آخر.
+ */
+export const isSameOpenClaim = (existing, wanted) => Boolean(existing && wanted)
+    && OPEN_CLAIM_STATUSES.includes(existing.status)
+    && existing.fee_type === wanted.fee_type
+    && noteKey(existing.note) === noteKey(wanted.note)
+    && entityKey(existing) === entityKey(wanted);
+
+/**
+ * أيّ الفرق تُطالَب، وأيّها يُتخطّى لأن عليه المطالبة نفسها قائمة.
+ * الفريق المكرر في القائمة يُطالَب مرة واحدة، والترتيب كما اختاره النادي.
+ */
+export const splitDuplicateClaims = (idTeams, existing, wanted) => {
+    const owing = new Set((existing || [])
+        .filter((claim) => isSameOpenClaim(claim, wanted))
+        .map((claim) => String(claim.id_team)));
+    const bill = [], skipped = [], seen = new Set();
+    for (const id of idTeams || []) {
+        const key = String(id ?? "").trim();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        (owing.has(key) ? skipped : bill).push(key);
+    }
+    return { bill, skipped };
+};
+
+/** «فريق واحد، فريقان، ٣ فرق، ١٨ فريقاً» — العدد مع معدوده. */
+export const teamsCount = (n) => {
+    if (n === 1) return "فريق واحد";
+    if (n === 2) return "فريقان";
+    const tail = n % 100;
+    if (tail >= 3 && tail <= 10) return `${n} فرق`;
+    if (tail >= 11) return `${n} فريقاً`;
+    return `${n} فريق`;
+};
+
+/** ما يُقال للنادي بعد المطالبة: كم طولب، وكم تُخطّي ولماذا. */
+export const billingSummary = (billed, skipped) => {
+    const why = skipped === 1 ? "عليه مطالبة قائمة" : skipped === 2 ? "عليهما مطالبة قائمة" : "عليها مطالبة قائمة";
+    const same = "بالرسوم نفسها والبيان نفسه";
+    if (!billed && !skipped) return "لم يُطالَب أي فريق";
+    if (!billed) {
+        return skipped === 1
+            ? `لم يُطالَب الفريق: ${why} ${same}`
+            : `لم يُطالَب أي فريق: الفرق المختارة كلها عليها مطالبة قائمة ${same}`;
+    }
+    if (!skipped) {
+        return billed === 1
+            ? "تمت مطالبة الفريق — وصله إشعار بالمبلغ"
+            : `طولب ${teamsCount(billed)} — وصل كلَّ فريق إشعارٌ بالمبلغ`;
+    }
+    return `طولب ${teamsCount(billed)}، وتُخطّي ${teamsCount(skipped)} ${why} ${same}`;
+};
+
+const CLUB_ADMIN = "2";
+const SUPER_ADMIN = "1";
+
+/**
+ * هل يسحب هذا المستدعي هذه المطالبة؟ — { ok } أو { ok:false, code, message }.
+ *
+ * الصلاحية صلاحيةُ اعتماد الإيصال نفسها: النادي صاحب المطالبة، أو السوبر أدمن.
+ * ولا يُسحب إلا ما لم يُدفع: ما رُفع إيصاله يُرفض إيصاله أولاً، والمعتمد سجلٌّ لا
+ * يُمحى. ومطالبة طلبٍ على المسار تُسحب بإلغاء طلبها، وإلا بقي الطلب عالقاً عند
+ * «بانتظار السداد» بلا مطالبة.
+ */
+export const withdrawVerdict = (payment, { role, idClub } = {}) => {
+    if (!payment) {
+        return { ok: false, code: "PAYMENT_NOT_FOUND", message: "المطالبة غير موجودة" };
+    }
+    const owningClub = String(role) === CLUB_ADMIN && Boolean(idClub) && String(idClub) === String(payment.id_club);
+    if (!owningClub && String(role) !== SUPER_ADMIN) {
+        return { ok: false, code: "FORBIDDEN_PAYMENT_WITHDRAW", message: "حذف المطالبة من صلاحية النادي صاحبها" };
+    }
+    if (payment.entity_id) {
+        return {
+            ok: false,
+            code: "PAYMENT_ON_ROAD",
+            message: "هذه المطالبة تخصّ طلباً على المسار — ألغِ الطلب من مسار الطلبات فتُسحب معه",
+        };
+    }
+    if (payment.status === PAYMENT_SUBMITTED) {
+        return {
+            ok: false,
+            code: "PAYMENT_NOT_WAITING",
+            message: "رفع الفريق إيصال هذه المطالبة — ارفض الإيصال أولاً ثم احذفها",
+        };
+    }
+    if (payment.status !== PAYMENT_WAITING) {
+        return { ok: false, code: "PAYMENT_NOT_WAITING", message: "هذه المطالبة سُدّدت واعتُمد إيصالها — لا تُحذف" };
+    }
+    return { ok: true };
 };

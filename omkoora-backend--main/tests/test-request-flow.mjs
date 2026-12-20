@@ -34,6 +34,8 @@ check("المنتهية ثلاث: اعتماد ورفض نهائي وإلغاء"
 check("الأنواع الستة — وآخرها «تسجيل عضو جديد»", REQUEST_TYPES.map((t) => t.type),
     ["player_registration", "transfer", "loan", "player_release", "team_registration", "member_registration"]);
 check("ولكل نوع اسمه", requestTypeLabel("player_release"), "استقالة لاعب");
+// «انتساب فريق للنادي» بدل «تسجيل فريق» (العميل، 2026-12-20) — الاسم وحده، والمفتاح باقٍ.
+check("وتسجيل الفريق اسمه «انتساب فريق للنادي»", requestTypeLabel("team_registration"), "انتساب فريق للنادي");
 check("نوع مجهول يُرفض", isRequestType("friendly_match"), false);
 check("ولكل نوع رسومه",
     REQUEST_TYPES.map((t) => t.fee),

@@ -207,6 +207,8 @@ export const ActionLogsTable = ({ loading, list, setOpenEditModal, setOpenDelete
                 return "حالة عضو فريق"
             case "Sanction":
                 return "عقوبة"
+            case "RequestPayment":
+                return "مطالبات الرسوم"
             
             default:
                 return string

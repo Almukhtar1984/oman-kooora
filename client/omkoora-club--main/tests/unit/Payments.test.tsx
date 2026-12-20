@@ -1,6 +1,7 @@
 import React from "react";
 import { MantineProvider } from "@mantine/core";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // المدفوعات من جانب النادي.
@@ -18,6 +19,7 @@ const h = vi.hoisted(() => ({
     teamsResult: { data: undefined as any },
     decide: vi.fn(),
     bill: vi.fn(),
+    withdraw: vi.fn(),
     notyfSuccess: vi.fn(),
     notyfError: vi.fn(),
 }));
@@ -27,7 +29,8 @@ vi.mock("../../graphql", () => ({
     useClubFees: () => [h.getFees, h.feesResult],
     useAllTeams: () => [h.getTeams, h.teamsResult],
     useDecidePayment: () => [h.decide, { loading: false }],
-    useCreateRequestPayment: () => [h.bill, { loading: false }],
+    useCreateRequestPayments: () => [h.bill, { loading: false }],
+    useWithdrawRequestPayment: () => [h.withdraw, { loading: false }],
 }));
 
 vi.mock("notyf", () => ({
@@ -164,7 +167,7 @@ describe("صفحة المدفوعات (النادي)", () => {
         fireEvent.click(await screen.findByRole("button", { name: /إرسال المطالبة/ }));
 
         expect(h.bill).not.toHaveBeenCalled();
-        expect(h.notyfError).toHaveBeenCalledWith("اختر الفريق ونوع الرسوم");
+        expect(h.notyfError).toHaveBeenCalledWith("اختر الفرق ونوع الرسوم");
     });
 
     it("ترشد النادي لضبط الأسعار قبل المطالبة", async () => {
@@ -175,5 +178,176 @@ describe("صفحة المدفوعات (النادي)", () => {
 
         // لا خدمة مسعّرة، فالقائمة فارغة والرسالة تقول للنادي من أين يبدأ.
         expect(await screen.findByText(/لم تسعّر أي خدمة بعد/)).toBeInTheDocument();
+    });
+});
+
+// ——— «تحديد الكل» وحذف المطالبة (العميل، 2026-12-20) ———
+// نادٍ يطالب فرقه كلها برسوم «انتساب فريق للنادي» كان يكرر النافذة فريقاً
+// فريقاً، فطالب فريقاً مرتين، ولم يجد ما يحذف به المكررة.
+
+const NOTE = "رسوم انتساب الفريق للنادي لعام 2027م";
+
+// القوائم في Mantine v6 تختار على mousedown لا على click، وقائمتها في بوابة
+// يُعلّمها الـfocus trap بـaria-hidden — فتُطلب بـhidden: true.
+const pick = async (input: HTMLElement, label: string) => {
+    await userEvent.click(input);
+    fireEvent.mouseDown(await screen.findByRole("option", { name: label, hidden: true }));
+};
+
+const openBilling = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: /مطالبة فريق برسوم/ }));
+    return screen.findByRole("dialog");
+};
+
+const fillFeeAndNote = async (dialog: HTMLElement) => {
+    await pick(within(dialog).getByRole("searchbox", { name: /نوع الرسوم/ }), "انتساب فريق للنادي — 25 ر.ع");
+    fireEvent.change(within(dialog).getByLabelText(/بيان الطلب/), { target: { value: NOTE } });
+};
+
+describe("مطالبة عدّة فرق دفعةً واحدة", () => {
+    beforeEach(() => {
+        h.feesResult = {
+            data: { clubFees: [{ fee_type: "team_registration", label: "انتساب فريق للنادي", amount: 25, active: true }] },
+        };
+        h.teamsResult = {
+            data: {
+                allTeam: [
+                    { id: "t1", name: "فريق الأمل", account_status: true, registration_end: "2099-12-31" },
+                    { id: "t2", name: "فريق النجم", account_status: true, registration_end: null },
+                    { id: "t3", name: "فريق الموقوف", account_status: false, registration_end: null },
+                    { id: "t4", name: "فريق المنتهي", account_status: true, registration_end: "2020-01-01" },
+                ],
+            },
+        };
+    });
+
+    it("«تحديد الكل» يعدّ الفرق العاملة وحدها ويحدّدها", async () => {
+        h.bill.mockImplementation((opts: any) => opts.onCompleted({
+            createRequestPayments: {
+                created: [{ id: "p1" }, { id: "p2" }],
+                skipped: [],
+                message: "طولب فريقان — وصل كلَّ فريق إشعارٌ بالمبلغ",
+            },
+        }));
+        renderPage();
+        const dialog = await openBilling();
+
+        const all = within(dialog).getByRole("checkbox", { name: "تحديد كل الفرق (2)" });
+        expect(within(dialog).getByText(/الموقوفة والمنتهية مدتها \(2\) تُختار باليد/)).toBeInTheDocument();
+        fireEvent.click(all);
+        await fillFeeAndNote(dialog);
+        fireEvent.click(within(dialog).getByRole("button", { name: "إرسال المطالبة (2)" }));
+
+        await waitFor(() => expect(h.bill).toHaveBeenCalledTimes(1));
+        expect(h.bill.mock.calls[0][0].variables).toEqual({
+            content: { fee_type: "team_registration", amount: 25, note: NOTE },
+            idTeams: ["t1", "t2"],
+        });
+        expect(h.notyfSuccess).toHaveBeenCalledWith(expect.objectContaining({
+            message: "طولب فريقان — وصل كلَّ فريق إشعارٌ بالمبلغ",
+        }));
+    });
+
+    it("الموقوف والمنتهية مدته يُعلَّمان ويُختاران باليد", async () => {
+        renderPage();
+        const dialog = await openBilling();
+
+        await userEvent.click(within(dialog).getByRole("searchbox", { name: /الفرق/ }));
+        expect(await screen.findByRole("option", { name: "فريق الموقوف (موقوف)", hidden: true })).toBeInTheDocument();
+        expect(screen.getByRole("option", { name: "فريق المنتهي (انتهت مدته)", hidden: true })).toBeInTheDocument();
+        fireEvent.mouseDown(screen.getByRole("option", { name: "فريق الموقوف (موقوف)", hidden: true }));
+        await fillFeeAndNote(dialog);
+        fireEvent.click(within(dialog).getByRole("button", { name: "إرسال المطالبة" }));
+
+        await waitFor(() => expect(h.bill).toHaveBeenCalledTimes(1));
+        expect(h.bill.mock.calls[0][0].variables.idTeams).toEqual(["t3"]);
+    });
+
+    it("تقول كم طولب وكم تُخطّي، والنافذة تبقى حين لا يُطالَب أحد", async () => {
+        h.bill.mockImplementation((opts: any) => opts.onCompleted({
+            createRequestPayments: {
+                created: [],
+                skipped: [{ id: "t1", name: "فريق الأمل" }, { id: "t2", name: "فريق النجم" }],
+                message: "لم يُطالَب أي فريق: الفرق المختارة كلها عليها مطالبة قائمة بالرسوم نفسها والبيان نفسه",
+            },
+        }));
+        renderPage();
+        const dialog = await openBilling();
+
+        fireEvent.click(within(dialog).getByRole("checkbox", { name: /تحديد كل الفرق/ }));
+        await fillFeeAndNote(dialog);
+        fireEvent.click(within(dialog).getByRole("button", { name: /إرسال المطالبة/ }));
+
+        await waitFor(() => expect(h.notyfError).toHaveBeenCalledWith(expect.objectContaining({
+            message: "لم يُطالَب أي فريق: الفرق المختارة كلها عليها مطالبة قائمة بالرسوم نفسها والبيان نفسه",
+        })));
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        expect(h.getPayments).toHaveBeenCalledTimes(1);   // لا شيء جديد يُعاد جلبه
+    });
+
+    it("ضغطتان على «إرسال» لا ترسلان مرتين", async () => {
+        h.bill.mockImplementation(() => undefined);   // الطلب ما زال في الطريق
+        renderPage();
+        const dialog = await openBilling();
+
+        fireEvent.click(within(dialog).getByRole("checkbox", { name: /تحديد كل الفرق/ }));
+        await fillFeeAndNote(dialog);
+        const send = within(dialog).getByRole("button", { name: /إرسال المطالبة/ });
+        fireEvent.click(send);
+        fireEvent.click(send);
+
+        expect(h.bill).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("حذف المطالبة", () => {
+    it("زر «حذف» على المطالبة المنتظرة الدفع وحدها، مع تأكيد", async () => {
+        h.withdraw.mockImplementation((opts: any) => opts.onCompleted({
+            withdrawRequestPayment: { status: true, message: "حُذفت المطالبة — وأُبلغ الفريق أنها سُحبت" },
+        }));
+        h.paymentsResult = {
+            data: {
+                requestPayments: [payment({
+                    id: "pay-9", status: "waiting", fee_type: "team_registration", label: "انتساب فريق للنادي",
+                    amount: 25, note: NOTE, reference_number: null, receipt: null, entity_type: null,
+                })],
+            },
+            loading: false,
+        };
+        renderPage();
+
+        fireEvent.click(await screen.findByRole("button", { name: "حذف" }));
+        const dialog = await screen.findByRole("dialog");
+        expect(within(dialog).getByText(/تُحذف مطالبة «انتساب فريق للنادي»/)).toBeInTheDocument();
+        expect(h.withdraw).not.toHaveBeenCalled();   // الضغطة الأولى تسأل فقط
+
+        fireEvent.change(within(dialog).getByLabelText(/سبب الحذف/), { target: { value: "مطالبة مكررة" } });
+        fireEvent.click(within(dialog).getByRole("button", { name: "تأكيد الحذف" }));
+
+        await waitFor(() => expect(h.withdraw).toHaveBeenCalledTimes(1));
+        expect(h.withdraw.mock.calls[0][0].variables).toEqual({ id: "pay-9", reason: "مطالبة مكررة" });
+        expect(h.notyfSuccess).toHaveBeenCalledWith("حُذفت المطالبة — وأُبلغ الفريق أنها سُحبت");
+    });
+
+    it("لا «حذف» لإيصالٍ مرفوع ولا لمعتمد", async () => {
+        h.paymentsResult = {
+            data: { requestPayments: [payment({ id: "a", status: "submitted" }), payment({ id: "b", status: "accepted" })] },
+            loading: false,
+        };
+        renderPage();
+
+        expect(await screen.findByText("معتمد")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "حذف" })).not.toBeInTheDocument();
+    });
+
+    it("ومطالبة طلبٍ على المسار تُسحب بإلغاء طلبها", async () => {
+        h.paymentsResult = {
+            data: { requestPayments: [payment({ status: "waiting", entity_type: "player", receipt: null })] },
+            loading: false,
+        };
+        renderPage();
+
+        expect(await screen.findByText(/تُسحب بإلغائه من «مسار الطلبات»/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "حذف" })).not.toBeInTheDocument();
     });
 });

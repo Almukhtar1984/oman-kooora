@@ -22,6 +22,12 @@ export const isRegistrationOver = (end: unknown, today: string = omanToday()): b
     return Boolean(last && last < today);
 };
 
+/** A team at work: not stopped by the club and its period not over. */
+export const isTeamActive = (
+    team: { account_status?: boolean | null; registration_end?: string | null } | null | undefined,
+    today: string = omanToday(),
+): boolean => Boolean(team) && team?.account_status !== false && !isRegistrationOver(team?.registration_end, today);
+
 /** Days left including today: 1 on the last day, 0 once it is over. */
 export const daysLeft = (end: unknown, today: string = omanToday()): number | null => {
     const last = dayOf(end);

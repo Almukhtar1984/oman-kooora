@@ -1,14 +1,16 @@
 import { ApolloError } from 'apollo-server-express';
 
+import DB from "../../Config/DBContact.mjs";
 import logger from "../../Config/logger.mjs";
 import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
-import { Club, ClubFee, Person, PlayerRelease, Players, RequestPayment, Team, Transfer } from '../../Models/index.mjs';
-import { callerClubId, callerTeamId, clubOfTeam } from "../../Helpers/clubScope.mjs";
+import { ActionLog, Club, ClubFee, Person, PlayerRelease, Players, RequestPayment, Team, Transfer } from '../../Models/index.mjs';
+import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { onReceiptSubmitted, onReceiptRejected } from "../../Helpers/requestFlowRunner.mjs";
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import {
     FEE_TYPES, feeLabel, priceLabel, isFeeType, normalizeAmount,
     canSubmitReceipt, canSubmitBatchReceipt, paymentDecision,
+    OPEN_CLAIM_STATUSES, splitDuplicateClaims, billingSummary, withdrawVerdict,
     PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
 } from "../../Helpers/clubFees.mjs";
 
@@ -58,6 +60,102 @@ const readPaymentPerson = async ({ entity_type, entity_id }) => {
         name: [p.first_name, p.second_name, p.third_name, p.tribe].filter(Boolean).join(" ").trim() || null,
         card: p.card_number || null,
     };
+};
+
+const withLabel = (payment) => ({ ...payment.get({ plain: true }), label: feeLabel(payment.fee_type) });
+
+// نصّ الإشعار عمودٌ من 255 حرفاً: نصٌّ أطول يُسقط الإشعار كله بصمت.
+const NOTICE_MAX = 255;
+
+/**
+ * مطالبة فريقٍ أو عدّة فرق بالرسوم نفسها — الطريق الواحد للمطالبة اليدوية.
+ *
+ * كل فريق يتبع نادي المستدعي، والمطالبات كلها في معاملة واحدة: تُنشأ كلها أو لا
+ * شيء. ومن عليه المطالبة نفسها قائمةً — النوع والبيان نفساهما، ولم تُرفض ولم
+ * تُحذف — يُتخطّى: ضغطتان على «إرسال» لا تُطالبان فريقاً مرتين (العميل، 2026-12-20).
+ *
+ * @returns {{created: object[], skipped: object[]}} المطالبات المنشأة، والفرق المتخطّاة.
+ */
+const billTeams = async (context, content, idTeams, { entity_type = null, entity_id = null } = {}) => {
+    const role = context?.user?.role;
+    const idClub = await callerClubId(context);
+    if (!idClub || (role !== CLUB_ADMIN_ROLE && role !== SUPER_ADMIN_ROLE)) {
+        throw new ApolloError("مطالبة الفريق بالرسوم من صلاحية النادي", "FORBIDDEN_FEES");
+    }
+    const fee_type = content?.fee_type;
+    if (!isFeeType(fee_type)) {
+        throw new ApolloError("نوع رسوم غير معروف", "FEE_TYPE_UNKNOWN");
+    }
+
+    const ids = [...new Set((idTeams || []).map((id) => String(id ?? "").trim()).filter(Boolean))];
+    if (!ids.length) throw new ApolloError("اختر فريقاً واحداً على الأقل", "TEAMS_REQUIRED");
+
+    // The club's own price unless it overrides it for this request.
+    const stored = await ClubFee.findOne({ where: { id_club: idClub, fee_type } });
+    const amount = normalizeAmount(content.amount ?? stored?.amount ?? 0);
+    if (amount === null) throw new ApolloError("المبلغ غير صحيح", "AMOUNT_INVALID");
+
+    const note = String(content.note ?? "").trim() || null;
+    const entity = entity_id ? { entity_type: entity_type || null, entity_id } : { entity_type: null, entity_id: null };
+
+    const result = await DB.transaction(async (transaction) => {
+        // قفل صفوف الفرق يجعل مطالبتين متزامنتين للفرق نفسها — ضغطتين على «إرسال»
+        // — تمرّان واحدةً بعد الأخرى، فترى الثانية ما أنشأته الأولى وتتخطّاه.
+        const teams = await Team.findAll({ where: { id: ids }, transaction, lock: transaction.LOCK.UPDATE });
+        const byId = new Map(teams.map((team) => [String(team.id), team]));
+        if (ids.some((id) => byId.get(id)?.id_club !== idClub)) {
+            throw new ApolloError(
+                ids.length === 1 ? "هذا الفريق لا يتبع ناديك" : "بين المختار فريقٌ لا يتبع ناديك",
+                "TEAM_NOT_IN_CLUB"
+            );
+        }
+
+        const existing = await RequestPayment.findAll({
+            where: { id_team: ids, fee_type, status: OPEN_CLAIM_STATUSES },
+            attributes: ["id", "id_team", "fee_type", "note", "status", "entity_type", "entity_id"],
+            transaction,
+        });
+        const { bill, skipped } = splitDuplicateClaims(ids, existing, { fee_type, note, ...entity });
+
+        const created = [];
+        for (const id_team of bill) {
+            created.push(await RequestPayment.create({
+                fee_type,
+                amount,
+                ...entity,
+                note,
+                status: PAYMENT_WAITING,
+                id_club: idClub,
+                id_team,
+                id_requested_by: context?.user?.id || null,
+            }, { transaction }));
+        }
+        return { created, skipped: skipped.map((id) => byId.get(id)) };
+    });
+
+    // The team is told what it owes and for what — a fee nobody announced is a
+    // fee nobody pays. After the commit: a rolled-back claim announces nothing.
+    for (const payment of result.created) {
+        void CreateDirectNotification({
+            id_team: payment.id_team,
+            body: (`رسوم ${feeLabel(fee_type)}: مطلوب دفع ${amount} ر.ع` + (note ? ` — ${note}` : "")).slice(0, NOTICE_MAX),
+        });
+    }
+    return result;
+};
+
+/** سطرٌ في سجل عمليات النادي — وفشله لا يُفشل العملية نفسها. */
+const logClubAction = async (context, fields) => {
+    try {
+        await ActionLog.create({
+            success: true,
+            id_user: context?.user?.id || null,
+            level: String(context?.user?.role || "4"),
+            ...fields,
+        });
+    } catch (error) {
+        logger.error(`ClubFees action log: ${error?.message || error}`);
+    }
 };
 
 export const resolvers = {
@@ -145,49 +243,77 @@ export const resolvers = {
 
         createRequestPayment: async (obj, { content }, context) => {
             try {
-                const role = context?.user?.role;
-                const idClub = await callerClubId(context);
-                if (!idClub || (role !== CLUB_ADMIN_ROLE && role !== SUPER_ADMIN_ROLE)) {
-                    throw new ApolloError("مطالبة الفريق بالرسوم من صلاحية النادي", "FORBIDDEN_FEES");
-                }
-                if (!isFeeType(content.fee_type)) {
-                    throw new ApolloError("نوع رسوم غير معروف", "FEE_TYPE_UNKNOWN");
-                }
-
-                const teamClub = await clubOfTeam(content.id_team);
-                if (teamClub && teamClub !== idClub) {
-                    throw new ApolloError("هذا الفريق لا يتبع ناديك", "TEAM_NOT_IN_CLUB");
-                }
-
-                // The club's own price unless it overrides it for this request.
-                const stored = await ClubFee.findOne({ where: { id_club: idClub, fee_type: content.fee_type } });
-                const amount = normalizeAmount(content.amount ?? stored?.amount ?? 0);
-                if (amount === null) throw new ApolloError("المبلغ غير صحيح", "AMOUNT_INVALID");
-
-                const payment = await RequestPayment.create({
-                    fee_type: content.fee_type,
-                    amount,
-                    entity_type: content.entity_type || null,
-                    entity_id: content.entity_id || null,
-                    note: content.note || null,
-                    status: PAYMENT_WAITING,
-                    id_club: idClub,
-                    id_team: content.id_team,
-                    id_requested_by: context?.user?.id || null,
+                const { created } = await billTeams(context, content, [content?.id_team], {
+                    entity_type: content?.entity_type,
+                    entity_id: content?.entity_id,
                 });
-
-                // The team is told what it owes and for what — a fee nobody
-                // announced is a fee nobody pays.
-                void CreateDirectNotification({
-                    id_team: payment.id_team,
-                    body: `رسوم ${feeLabel(payment.fee_type)}: مطلوب دفع ${amount} ر.ع`
-                        + (content.note ? ` — ${content.note}` : ""),
-                });
-
-                return { ...payment.get({ plain: true }), label: feeLabel(payment.fee_type) };
+                if (!created.length) {
+                    throw new ApolloError(
+                        "على هذا الفريق مطالبة قائمة بالرسوم نفسها والبيان نفسه — إن كانت مطالبةً أخرى فاكتب لها بياناً يميّزها",
+                        "PAYMENT_DUPLICATE"
+                    );
+                }
+                return withLabel(created[0]);
             } catch (error) {
                 if (error instanceof ApolloError) throw error;
                 logger.error(`ClubFees.createRequestPayment: ${error?.message || error}`);
+                throw new ApolloError(error);
+            }
+        },
+
+        createRequestPayments: async (obj, { content, idTeams }, context) => {
+            try {
+                const { created, skipped } = await billTeams(context, content, idTeams);
+                return {
+                    created: created.map(withLabel),
+                    skipped,
+                    message: billingSummary(created.length, skipped.length),
+                };
+            } catch (error) {
+                if (error instanceof ApolloError) throw error;
+                logger.error(`ClubFees.createRequestPayments: ${error?.message || error}`);
+                throw new ApolloError(error);
+            }
+        },
+
+        // سحب مطالبةٍ لم تُدفع: مكررة أو أُرسلت خطأً. حذفٌ ناعم يُسترجع، والفريق
+        // يُبلَّغ فلا يبحث عن دينٍ اختفى، ويبقى في سجل العمليات من سحبها.
+        withdrawRequestPayment: async (obj, { id, reason }, context) => {
+            try {
+                const payment = await RequestPayment.findByPk(id);
+                const idClub = await callerClubId(context);
+                const verdict = withdrawVerdict(payment, { role: context?.user?.role, idClub });
+                if (!verdict.ok) throw new ApolloError(verdict.message, verdict.code);
+
+                // الشرط في الحذف نفسه: إيصالٌ رُفع بين القراءة والحذف يُبقي المطالبة.
+                const removed = await RequestPayment.destroy({
+                    where: { id: payment.id, status: PAYMENT_WAITING, entity_id: null },
+                });
+                if (!removed) {
+                    throw new ApolloError("تغيّرت حال هذه المطالبة للتوّ — حدّث الصفحة", "PAYMENT_NOT_WAITING");
+                }
+
+                const why = String(reason ?? "").trim() || null;
+                void CreateDirectNotification({
+                    id_team: payment.id_team,
+                    body: (`سُحبت مطالبة رسوم ${feeLabel(payment.fee_type)} (${Number(payment.amount)} ر.ع) فلا يلزمك سدادها`
+                        + (payment.note ? ` — ${payment.note}` : "")
+                        + (why ? ` — السبب: ${why}` : "")).slice(0, NOTICE_MAX),
+                });
+                await logClubAction(context, {
+                    action_name: "withdrawRequestPayment",
+                    action_type: "Delete",
+                    entity_type: "RequestPayment",
+                    entity_id: payment.id,
+                    id_team: payment.id_team,
+                    id_club: payment.id_club,
+                    action_variables: [feeLabel(payment.fee_type), payment.note, why].filter(Boolean).join(" — ").slice(0, 255),
+                });
+
+                return { status: true, message: "حُذفت المطالبة — وأُبلغ الفريق أنها سُحبت" };
+            } catch (error) {
+                if (error instanceof ApolloError) throw error;
+                logger.error(`ClubFees.withdrawRequestPayment: ${error?.message || error}`);
                 throw new ApolloError(error);
             }
         },

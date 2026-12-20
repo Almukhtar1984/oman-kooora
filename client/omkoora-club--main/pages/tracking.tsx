@@ -42,7 +42,7 @@ const TYPES = [
     { value: "transfer", label: "انتقال لاعب" },
     { value: "loan", label: "إعارة لاعب" },
     { value: "player_release", label: "استقالة لاعب" },
-    { value: "team_registration", label: "تسجيل فريق" },
+    { value: "team_registration", label: "انتساب فريق للنادي" },
     { value: "member_registration", label: "تسجيل عضو جديد" },
 ];
 

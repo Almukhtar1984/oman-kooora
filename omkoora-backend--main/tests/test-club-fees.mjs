@@ -4,6 +4,7 @@
 import {
     FEE_TYPES, feeLabel, priceLabel, isFeeType, normalizeAmount, ageOn, feeTypeFor, isExternalMove,
     canSubmitReceipt, canSubmitBatchReceipt, paymentDecision,
+    OPEN_CLAIM_STATUSES, isSameOpenClaim, splitDuplicateClaims, teamsCount, billingSummary, withdrawVerdict,
     PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED, PAYMENT_REJECTED, PAYMENT_STATUSES,
 } from "../src/Helpers/clubFees.mjs";
 
@@ -24,7 +25,7 @@ check("نوع مجهول يُرفض", isFeeType("donation"), false);
 check("السعر يُسمّى في القائمة بحالته", priceLabel("loan_external"), "إعارة لاعب — خارجية");
 check("والمطالبة القديمة لا تُنسب إلى ما لم تكنه", feeLabel("loan"), "إعارة لاعب");
 check("والمطالبة الجديدة تقول حالتها", feeLabel("player_registration_under18"), "تسجيل لاعب تحت 18 سنة");
-check("وما لا حالة له اسمه واحد", [priceLabel("team_registration"), feeLabel("team_registration")], ["تسجيل فريق", "تسجيل فريق"]);
+check("وما لا حالة له اسمه واحد", [priceLabel("team_registration"), feeLabel("team_registration")], ["انتساب فريق للنادي", "انتساب فريق للنادي"]);
 
 const today = new Date(2026, 10, 5);   // 5 نوفمبر 2026
 check("العمر من التاريخ المخزَّن", ageOn("2010-01-15", today), 16);
@@ -110,6 +111,62 @@ check("ولا يجمع إيصالٌ فريقين",
     canSubmitBatchReceipt([loanA, { ...loanB, id_team: "t2" }], { reference_number: "x" }).code, "PAYMENTS_MIXED");
 check("والمرفوض إيصالُه سابقاً عاد قائماً فيُسدَّد",
     canSubmitBatchReceipt([{ ...loanA, status: PAYMENT_WAITING }], { reference_number: "x", amount: 20 }).ok, true);
+
+// ——— «تحديد الكل» ومنع التكرار (العميل، 2026-12-20) ———
+// نادٍ يطالب فرقه كلها برسوم الانتساب، وفريقٌ طولب مرتين بضغطتين.
+const annual = { fee_type: "team_registration", note: "رسوم انتساب الفريق للنادي لعام 2027م", entity_type: null, entity_id: null };
+const claim = (over) => ({ id: "x", fee_type: "team_registration", note: annual.note, status: PAYMENT_WAITING, entity_type: null, entity_id: null, ...over });
+check("المطالبة القائمة: تنتظر الدفع أو رُفع إيصالها أو اعتُمد", OPEN_CLAIM_STATUSES, ["waiting", "submitted", "accepted"]);
+check("النوع والبيان نفساهما مطالبةٌ قائمة", isSameOpenClaim(claim({}), annual), true);
+check("والبيان يُقارن بلا مسافات الطرفين", isSameOpenClaim(claim({ note: `  ${annual.note} ` }), annual), true);
+check("وبيانٌ آخر مطالبةٌ أخرى", isSameOpenClaim(claim({ note: "رسوم انتساب لعام 2026م" }), annual), false);
+check("ونوعٌ آخر كذلك", isSameOpenClaim(claim({ fee_type: "competition_registration" }), annual), false);
+check("والبيان الفارغ يساوي الغائب", isSameOpenClaim(claim({ note: "" }), { ...annual, note: null }), true);
+check("ومطالبة طلبٍ على المسار لا تحجب المستقلة",
+    isSameOpenClaim(claim({ entity_type: "team", entity_id: "t2" }), annual), false);
+check("ومطالبة لاعبٍ لا تحجب مطالبة لاعبٍ آخر",
+    isSameOpenClaim(claim({ entity_type: "player", entity_id: "p1" }), { ...annual, entity_type: "player", entity_id: "p2" }), false);
+check("ما رُفع إيصاله أو اعتُمد قائمٌ أيضاً",
+    [PAYMENT_SUBMITTED, PAYMENT_ACCEPTED].map((status) => isSameOpenClaim(claim({ status }), annual)), [true, true]);
+check("والمرفوض لا يحجب", isSameOpenClaim(claim({ status: PAYMENT_REJECTED }), annual), false);
+
+const owing = [
+    claim({ id: "c2", id_team: "t2" }),                                          // مطالبة قائمة
+    claim({ id: "c3", id_team: "t3", note: "رسوم انتساب لعام 2026م" }),          // سنة أخرى
+    claim({ id: "c4", id_team: "t4", entity_type: "team", entity_id: "t4" }),    // على المسار
+];
+check("المطالبة الجماعية تتخطّى من عليه المطالبة نفسها فقط",
+    splitDuplicateClaims(["t1", "t2", "t3", "t4"], owing, annual), { bill: ["t1", "t3", "t4"], skipped: ["t2"] });
+check("والفريق المكرر في الاختيار يُطالَب مرة",
+    splitDuplicateClaims(["t1", "t1", " t5 ", "", null], [], annual), { bill: ["t1", "t5"], skipped: [] });
+check("وإعادة الإرسال بعد نجاحه لا تُطالب أحداً مرتين",
+    splitDuplicateClaims(["t1", "t2"], [claim({ id_team: "t1" }), claim({ id_team: "t2", status: PAYMENT_ACCEPTED })], annual),
+    { bill: [], skipped: ["t1", "t2"] });
+
+check("العدد ومعدوده", [1, 2, 3, 10, 11, 18, 100, 103].map(teamsCount),
+    ["فريق واحد", "فريقان", "3 فرق", "10 فرق", "11 فريقاً", "18 فريقاً", "100 فريق", "103 فرق"]);
+check("جملة النتيجة كما طلبها", billingSummary(18, 3),
+    "طولب 18 فريقاً، وتُخطّي 3 فرق عليها مطالبة قائمة بالرسوم نفسها والبيان نفسه");
+check("وفريقٌ واحد بلا تخطٍّ", billingSummary(1, 0), "تمت مطالبة الفريق — وصله إشعار بالمبلغ");
+check("وحين لا يُطالَب أحد تقول لماذا", billingSummary(0, 2),
+    "لم يُطالَب أي فريق: الفرق المختارة كلها عليها مطالبة قائمة بالرسوم نفسها والبيان نفسه");
+
+// ——— سحب المطالبة ———
+const mine = { role: "2", idClub: "club-a" };
+const waitingClaim = { id: "p1", id_club: "club-a", id_team: "t1", status: PAYMENT_WAITING, entity_id: null };
+check("النادي يسحب مطالبته المنتظرة", withdrawVerdict(waitingClaim, mine), { ok: true });
+check("والسوبر أدمن كذلك", withdrawVerdict(waitingClaim, { role: "1", idClub: null }).ok, true);
+check("ولا يسحب نادٍ مطالبة نادٍ آخر",
+    withdrawVerdict(waitingClaim, { role: "2", idClub: "club-b" }).code, "FORBIDDEN_PAYMENT_WITHDRAW");
+check("ولا الفريق ولو من النادي نفسه",
+    withdrawVerdict(waitingClaim, { role: "3", idClub: "club-a" }).code, "FORBIDDEN_PAYMENT_WITHDRAW");
+check("ومطالبة طلبٍ على المسار تُسحب بإلغاء طلبها",
+    withdrawVerdict({ ...waitingClaim, entity_type: "team", entity_id: "t1" }, mine).message.includes("ألغِ الطلب من مسار الطلبات"), true);
+check("وما رُفع إيصاله يُرفض إيصاله أولاً",
+    withdrawVerdict({ ...waitingClaim, status: PAYMENT_SUBMITTED }, mine),
+    { ok: false, code: "PAYMENT_NOT_WAITING", message: "رفع الفريق إيصال هذه المطالبة — ارفض الإيصال أولاً ثم احذفها" });
+check("والمعتمد لا يُحذف", withdrawVerdict({ ...waitingClaim, status: PAYMENT_ACCEPTED }, mine).code, "PAYMENT_NOT_WAITING");
+check("ولا شيء يُسحب مما لا يوجد", withdrawVerdict(null, mine).code, "PAYMENT_NOT_FOUND");
 
 console.log(fail ? `\n\x1b[31m${fail} فشل\x1b[0m` : `\n\x1b[32mAll passed\x1b[0m (${pass})`);
 process.exit(fail ? 1 : 0);

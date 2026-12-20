@@ -17,6 +17,12 @@ export const typeDefs = gql`
         saveClubFee(fee_type: String!, amount: Float, active: Boolean): ClubFee! @auth(requires: user)
         # النادي يطالب فريقاً بدفع رسوم طلب بعينه.
         createRequestPayment(content: contentRequestPayment!): RequestPayment! @auth(requires: user)
+        # النادي يطالب عدّة فرق بالرسوم نفسها دفعةً واحدة — «تحديد الكل». ومن عليه
+        # المطالبة نفسها قائمةً (النوع والبيان نفساهما) يُتخطّى ولا يُطالَب مرتين.
+        createRequestPayments(content: contentRequestPayments!, idTeams: [ID!]!): RequestPaymentsBill! @auth(requires: user)
+        # النادي يسحب مطالبةً لم تُدفع بعد (مكررة أو خاطئة) — حذفٌ ناعم، ويُبلَّغ الفريق.
+        # ومطالبة طلبٍ على المسار تُسحب بإلغاء طلبها لا من هنا.
+        withdrawRequestPayment(id: ID!, reason: String): statusUpdate @auth(requires: user)
         # الفريق يرفع الإيصال ورقمه المرجعي بعد الدفع.
         submitPaymentReceipt(id: ID!, reference_number: String!, receipt: Upload, amount: Float): statusUpdate @auth(requires: user)
         # الفريق يسدّد عدّة مطالبات بتحويلٍ واحد — موسم المسابقات: ثلاث إعارات
@@ -34,6 +40,20 @@ export const typeDefs = gql`
         entity_type: String
         entity_id:   ID
         note:        String
+    }
+
+    # مطالبة عدّة فرق: المبلغ والنوع والبيان واحد للجميع.
+    input contentRequestPayments {
+        fee_type: String!
+        amount:   Float
+        note:     String
+    }
+
+    # ما أُنشئ، والفرق التي تُخطّيت لأن عليها المطالبة نفسها قائمة، وجملةٌ تقولهما.
+    type RequestPaymentsBill {
+        created: [RequestPayment!]!
+        skipped: [Team!]!
+        message: String
     }
 
     type ClubFee {
