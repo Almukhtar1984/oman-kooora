@@ -40,7 +40,7 @@
     "test:mail": "node tests/test-mail.mjs",
     "test:private-files": "node tests/test-private-files.mjs",
     "test:signatures": "node tests/test-signatures.mjs",
-    "test:meetings": "node tests/test-meetings.mjs && node tests/test-meeting-minutes.mjs && node tests/test-meeting-decisions.mjs && node tests/test-team-minutes.mjs"
+    "test:meetings": "node tests/test-meetings.mjs && node tests/test-meeting-minutes.mjs && node tests/test-meeting-decisions.mjs && node tests/test-team-minutes.mjs && node tests/test-minutes-stamp.mjs"
   },
   "keywords": [],
   "author": "",

@@ -5,6 +5,7 @@
 //
 // ما لم يُعتمد يُطبع وعليه «مسودة — غير معتمد». وتوقيعات المنصة داخلية: يُكتب ذلك أسفل
 // المحضر (القسم 11: «الفصل بين الاعتماد الداخلي والتوقيع الإلكتروني المعتمد قانونياً»).
+// وبجانب توقيع رئيس الاجتماع — معتمِده — ختم النادي أو الفريق إن خُوِّله (العميل، 2026-12-20).
 //
 // الملف نفسه في لوحتي النادي والفريق.
 
@@ -52,6 +53,11 @@ const decisionsTable = (decisions: any[]) => {
         rows.map((cells, r) => `<tr>${cells.map((cell, i) => `<td data-label="${head[i]}"${(i === 2 && !decisions[r].responsible) || (i === 3 && !decisions[r].dueDate) ? ' class="blank"' : ""}>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 };
 
+/** ختم الجهة بجانب توقيع معتمِد المحضر (رئيس الاجتماع) — يضعه الخادم ساعة توقيعه. */
+export const showsMinutesStamp = (signer: any, approved: boolean) =>
+    Boolean(approved && signer?.signed && signer?.stamped && isImageDataUrl(signer?.stampImage));
+
+// من الأعلى: الختم، ثم التوقيع، ثم الاسم، ثم الصفة — كما في الخطاب (العميل، 2026-12-10).
 const signatureBox = (signer: any, approved: boolean) => {
     const image = approved && signer.signed && isImageDataUrl(signer.signatureImage);
     const mark = image
@@ -59,8 +65,10 @@ const signatureBox = (signer: any, approved: boolean) => {
         : approved && signer.signed
             ? `<div class="stamp-text">وُقّع داخل المنصة</div>`
             : `<div class="line"></div>`;
+    const stamp = showsMinutesStamp(signer, approved) ? `<img class="stamp" src="${signer.stampImage}" alt="الختم الرسمي">` : "";
     return `<div class="sign">
         <div class="role">${escapeHtml(signer.roleLabel || "")}</div>
+        ${stamp}
         ${mark}
         <div class="name">${escapeHtml(signer.name)}</div>
         ${signer.title ? `<div class="title">${escapeHtml(signer.title)}</div>` : ""}
@@ -148,8 +156,10 @@ export const minutesHtml = (doc: any, options: MinutesPrintOptions = {}) => {
     .body blockquote { margin: 8px 0; padding-inline-start: 12px; border-inline-start: 3px solid #bfdbfe; color: #374151; }
     .ended { margin-top: 16px; }
     .signs { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 18px 14px; margin-top: 8px; }
-    .sign { text-align: center; page-break-inside: avoid; break-inside: avoid; }
-    .sign .role { font-size: 12.5px; color: #4b5563; }
+    /* الصفة أعلى الخانة، والتوقيع والاسم أسفلها: خانةٌ بختمٍ أطول، فتبقى الأسماء على سطرٍ واحد. */
+    .sign { text-align: center; page-break-inside: avoid; break-inside: avoid; display: flex; flex-direction: column; }
+    .sign .role { font-size: 12.5px; color: #4b5563; margin-bottom: auto; }
+    .sign .stamp { display: block; width: 104px; height: 104px; margin: 4px auto 0; object-fit: contain; }
     .sign .signature { display: block; max-width: 180px; max-height: 74px; margin: 4px auto; object-fit: contain; }
     .sign .line { border-bottom: 1px dotted #6b7280; height: 56px; margin: 0 22px 6px; }
     .sign .stamp-text { height: 56px; display: flex; align-items: center; justify-content: center; color: #047857; font-size: 13px; }

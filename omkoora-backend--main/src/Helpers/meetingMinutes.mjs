@@ -10,6 +10,7 @@ import crypto from "crypto";
 
 import * as M from "./meetings.mjs";
 import { richTextToPlain } from "./safeHtml.mjs";
+import { grantInScope } from "./signatureAccess.mjs";
 import { toWesternDigits } from "./PortalIdentity.mjs";
 
 const text = (value) => String(value ?? "").trim();
@@ -202,6 +203,33 @@ export const signProblem = ({ version, signer, signed = false, isLatest = true }
     if (signed) return "وقّعت هذه النسخة من قبل";
     return null;
 };
+
+// ───────────────────────── الختم الرسمي (العميل، 2026-12-20) ─────────────────────────
+//
+// «التوقيع الإلكتروني والختم» على المحضر كما في المراسلات: ختمٌ واحد للنسخة، بجانب توقيع
+// معتمِدها. والمعتمِد بين الموقّعين هو رئيس الاجتماع: هو من يراجع ويعتمد (canApproveMinutes)،
+// وإليه يُرسل المحضر للاعتماد (notifyApprovers). غيره يوقّع كما كان، بلا ختم.
+
+/** يُختم بجانب توقيع هذا الموقّع؟ رئيس الاجتماع وحده. */
+export const isApprovingSigner = (signer) => signer?.role === "chair";
+
+/**
+ * نطاق الجهة صاحبة الاجتماع، بشكل signatureAccess.scopeOf: ختم النادي لاجتماع النادي،
+ * وختم الفريق لاجتماع الفريق — ولو كان الرئيس حساباً من نطاقٍ آخر.
+ */
+export const stampScopeOf = (meeting) => {
+    const scope = M.parseScopeKey(M.meetingScopeKey(meeting));
+    if (scope?.type === "team") return { kind: "team", id_club: null, id_team: scope.id };
+    if (scope?.type === "club") return { kind: "club", id_club: scope.id, id_team: null };
+    return null;
+};
+
+/**
+ * يحمل التوقيعُ الختم: خوّلته الجهة صاحبة الاجتماع نفسها «الختم» (لا جهةٌ أخرى انتقل منها)،
+ * ولها ختمٌ مرفوع. وإلا يوقّع بلا ختم — لا يُرفض توقيعه.
+ */
+export const stampAllowed = ({ grant, scope, hasStamp } = {}) =>
+    Boolean(scope && grantInScope(grant, scope) && grant.can_stamp && hasStamp);
 
 // ───────────────────────── وثيقة المحضر (القسم 7) ─────────────────────────
 

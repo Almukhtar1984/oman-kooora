@@ -110,6 +110,8 @@ export const typeDefs = gql`
         canDelete:  Boolean!
         canComment: Boolean!
         canSign:    Boolean!
+        "توقيع المستدعي يحمل ختم الجهة صاحبة الاجتماع: رئيس الاجتماع المخوَّل الختمَ فيها، ولها ختم."
+        signsWithStamp: Boolean!
     }
 
     type MinutesVersion {
@@ -193,6 +195,10 @@ export const typeDefs = gql`
         signedAt:       String
         "data URL لتوقيعه على هذه النسخة — لمن يرى المحضر وحده."
         signatureImage: String @pii
+        "وُضع بجانب توقيعه ختم الجهة صاحبة الاجتماع (رئيس الاجتماع وحده)."
+        stamped:        Boolean!
+        "data URL للختم كما كان ساعة التوقيع — لمن يرى المحضر وحده."
+        stampImage:     String @pii
     }
 
     type MinutesDocument {

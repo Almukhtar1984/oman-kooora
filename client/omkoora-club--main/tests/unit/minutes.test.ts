@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
     draftFrom, isBlankHtml, isDirty, isMinutesTab, isStaleError, signaturesSummary, stepIndex, submitProblemOf, toMinutesInput, waitingMinutesText,
 } from "../../lib/helpers/minutes";
-import { minutesFileTitle, minutesHtml } from "../../lib/helpers/minutesPrint";
+import { minutesFileTitle, minutesHtml, showsMinutesStamp } from "../../lib/helpers/minutesPrint";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 const doc = (extra: Record<string, unknown> = {}) => ({
@@ -89,4 +89,33 @@ describe("الورقة الرسمية", () => {
         expect(minutesFileTitle(doc())).toBe("محضر MIN-2026-0003 - مجلس الإدارة");
         expect(minutesFileTitle(doc({ version: 2 }))).toBe("محضر MIN-2026-0003 - نسخة 2 - مجلس الإدارة");
     });
+});
+
+describe("الختم الرسمي بجانب توقيع رئيس الاجتماع (2026-12-20)", () => {
+    const STAMP = "data:image/png;base64,c3RhbXA=";
+    const chair = { role: "chair", roleLabel: "رئيس الاجتماع", name: "سالم", title: "مدير النادي", signed: true, signedAt: "2026-12-20 09:00", signatureImage: PNG, stamped: true, stampImage: STAMP };
+    const secretary = { role: "secretary", roleLabel: "مقرر الاجتماع", name: "ناصر", signed: true, signedAt: "2026-12-20 09:05", signatureImage: PNG };
+    const html = minutesHtml(doc({ signers: [chair, secretary] }));
+    it("ختمٌ واحد، في خانة الرئيس", () => {
+        expect(occurrences(html, 'class="stamp"')).toBe(1);
+        expect(occurrences(html, `src="${STAMP}"`)).toBe(1);
+        const boxes = html.split('<div class="sign">').slice(1);
+        expect(boxes.map((box) => box.includes(STAMP))).toEqual([true, false]);
+    });
+    it("من الأعلى: الختم، ثم التوقيع، ثم الاسم، ثم الصفة", () => {
+        const box = html.split('<div class="sign">')[1];
+        const at = [`src="${STAMP}"`, `src="${PNG}"`, '<div class="name">سالم', '<div class="title">مدير النادي'].map((part) => box.indexOf(part));
+        expect(at.every((index) => index >= 0)).toBe(true);
+        expect([...at].sort((a, b) => a - b)).toEqual(at);
+    });
+    it("ولا ختم على مسودة، ولا لمن لم يوقّع، ولا بصورةٍ غير صالحة، ولا بلا علامة الخادم", () => {
+        expect(showsMinutesStamp(chair, false)).toBe(false);
+        expect(showsMinutesStamp({ ...chair, signed: false }, true)).toBe(false);
+        expect(showsMinutesStamp({ ...chair, stampImage: 'x" onerror="alert(1)' }, true)).toBe(false);
+        expect(showsMinutesStamp({ ...chair, stamped: false }, true)).toBe(false);
+        expect(showsMinutesStamp(chair, true)).toBe(true);
+        expect(minutesHtml(doc({ status: "review", idVersion: null, signers: [chair] }))).not.toContain(STAMP);
+    });
+    it("والتنبيه القانوني باقٍ كما هو", () =>
+        expect(html).toContain("الاعتماد والتوقيع داخل المنصة إجراءٌ إداري داخلي، وليسا توقيعاً إلكترونياً صادراً عن جهةٍ معتمدة."));
 });

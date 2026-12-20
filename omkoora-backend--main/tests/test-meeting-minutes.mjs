@@ -3,6 +3,9 @@
 //
 //   node tests/test-meeting-minutes.mjs        (بلا قاعدة بيانات)
 
+import { readFileSync } from "fs";
+import Sequelize from "sequelize";
+
 import * as M from "../src/Helpers/meetings.mjs";
 import * as MM from "../src/Helpers/meetingMinutes.mjs";
 import { richTextToPlain, safeHref, sanitizeRichText } from "../src/Helpers/safeHtml.mjs";
@@ -153,6 +156,34 @@ const source = typeDefs.loc?.source?.body || "";
 const declared = [...(source.split("extend type Mutation {")[1]?.split("\n    }")[0] || "").matchAll(/^\s{8}(\w+)\(/gm)].map((m) => m[1]);
 check("كل عمليات المحضر في قسم الاجتماعات", [declared.length, declared.filter((name) => !MODULE_MUTATIONS.meetings.includes(name))], [11, []]);
 check("توقيع المحضر في سجل استخدام التوقيع", [Boolean(AUDIT_LABELS.sign_minutes), auditRow({ action: "sign_minutes", actor: "u" }).action], [true, "sign_minutes"]);
+
+// ── الختم الرسمي (العميل، 2026-12-20) — المسار كاملاً في test-minutes-stamp.mjs ──
+check("يُختم بجانب توقيع رئيس الاجتماع وحده: هو معتمِد المحضر", ["chair", "secretary", "member", "guest"].map((role) => MM.isApprovingSigner({ role })), [true, false, false, false]);
+check("ورئيس الاجتماع يعتمد، والمقرر لا", [MM.canApproveMinutes(meeting, chairElsewhere, participants), MM.canApproveMinutes(meeting, secretary, participants)], [true, false]);
+const teamScope = { kind: "team", id_club: null, id_team: "T" };
+check("ختم النادي لاجتماع النادي، وختم الفريق لاجتماع الفريق", [MM.stampScopeOf(meeting), MM.stampScopeOf({ scope_key: "team:T" }), MM.stampScopeOf({ id_team: "T", id_club: "A" }), MM.stampScopeOf({})],
+    [{ kind: "club", id_club: "A", id_team: null }, teamScope, teamScope, null]);
+const stamps = (grant, { hasStamp = true, scope = MM.stampScopeOf(meeting) } = {}) => MM.stampAllowed({ grant, scope, hasStamp });
+check("يختم من خوّله النادي الختمَ وللنادي ختمٌ مرفوع", stamps({ id_club: "A", id_team: null, can_sign: true, can_stamp: true }), true);
+check("ولا بلا تخويل الختم، ولا بلا ختمٍ مرفوع، ولا بلا تخويل", [stamps({ id_club: "A", can_sign: true, can_stamp: false }), stamps({ id_club: "A", can_stamp: true }, { hasStamp: false }), stamps(null)], [false, false, false]);
+check("ولا بتخويلٍ من فريقٍ في النادي، ولا من نادٍ آخر", [stamps({ id_club: "A", id_team: "T", can_stamp: true }), stamps({ id_club: "B", can_stamp: true })], [false, false]);
+check("وفي اجتماع الفريق تخويل الفريق نفسه", [stamps({ id_club: "A", id_team: "T", can_stamp: true }, { scope: teamScope }), stamps({ id_club: "A", id_team: "T2", can_stamp: true }, { scope: teamScope }), stamps({ id_club: "A", can_stamp: true }, { scope: teamScope })], [true, false, false]);
+check("ولا ختم لاجتماعٍ بلا صاحب", stamps({ id_club: "A", can_stamp: true }, { scope: null }), false);
+
+const signerType = typeDefs.definitions.find((d) => d.name?.value === "MinutesSigner");
+const fieldOf = (type, name) => type.fields.find((f) => f.name.value === name);
+check("الختم في المخطّط: stamped، وstampImage بحارس @pii كصورة التوقيع",
+    [Boolean(fieldOf(signerType, "stamped")), ["signatureImage", "stampImage"].map((name) => fieldOf(signerType, name)?.directives.map((d) => d.name.value))],
+    [true, [["pii"], ["pii"]]]);
+check("ومن يوقّع يعرف أن توقيعه يحمل الختم", Boolean(fieldOf(typeDefs.definitions.find((d) => d.name?.value === "MinutesPermissions"), "signsWithStamp")), true);
+const stampSql = readFileSync(new URL("../deploy/sql/2026-12-20_minutes_stamp.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+check("الترحيل يضيف العمود وحده، فارغاً، وقابلٌ للإعادة، ولا يمسّ صفّاً",
+    [/ALTER TABLE meeting_minutes_signatures ADD COLUMN id_stamp_asset CHAR\(36\)[^']* NULL/.test(stampSql), /information_schema\.COLUMNS/.test(stampSql), /\b(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b/i.test(stampSql)],
+    [true, true, false]);
+const { default: defineSignature } = await import("../src/Models/MeetingMinutesSignature.mjs");
+const offline = new Sequelize("mysql://u:p@127.0.0.1:1/x", { logging: false });
+check("والنموذج يعرف العمود، فارغاً", defineSignature(offline, Sequelize).rawAttributes.id_stamp_asset?.allowNull, true);
+await offline.close();
 
 console.log(fail ? `\x1b[31m${fail} failed\x1b[0m, ${pass} passed` : `\x1b[32mAll passed\x1b[0m (${pass})`);
 process.exit(fail ? 1 : 0);

@@ -10,6 +10,8 @@ export default (db, types) => {
         signer_title: { type: types.STRING(100), allowNull: true },
         role: { type: types.STRING(20), allowNull: true },
         id_signature_asset: { type: types.UUID, allowNull: true },
+        // ختم الجهة صاحبة الاجتماع بجانب توقيع معتمِد المحضر — مثبَّتٌ ساعة التوقيع (2026-12-20).
+        id_stamp_asset: { type: types.UUID, allowNull: true },
         content_hash: { type: types.STRING(64), allowNull: false },
         method: { type: types.STRING(30), allowNull: false, defaultValue: 'internal_pin' },
         provider_ref: { type: types.STRING(255), allowNull: true },

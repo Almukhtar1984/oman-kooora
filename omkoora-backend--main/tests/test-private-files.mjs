@@ -178,7 +178,7 @@ await check("وما سواها صورٌ عامة أو ليست ملفاً مرف
     "Academy.images", "Academy.logo", "AcademyNews.image", "Assembly.personal_picture", "AttachmentBlog.content",
     "Club.logo", "Event.images", "File.filename", "MeetingReport.clubLogo", "MeetingReport.teamLogo",
     "MemberPayment.receipt_url", "MembershipRow.personal_picture", "MinutesDocument.clubLogo", "MinutesDocument.teamLogo",
-    "MinutesSigner.signatureImage", "OfficialLetter.clubLogo", "OfficialLetter.signatureImage",
+    "MinutesSigner.signatureImage", "MinutesSigner.stampImage", "OfficialLetter.clubLogo", "OfficialLetter.signatureImage",
     "OfficialLetter.stampImage", "OfficialLetter.teamLogo", "Person.personal_picture", "PortalPayment.receipt_url", "Product.images",
     "RequestFile.photo", "Stadium.attachments", "Stadium.images", "Store.images", "Store.logo", "Team.logo",
 ].sort()));

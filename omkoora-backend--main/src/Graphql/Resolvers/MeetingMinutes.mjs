@@ -16,7 +16,7 @@ import {
     rethrow, scopeForList, typesById, viewable,
 } from "./Meeting.mjs";
 import { issueDecisions, notifyIssued } from "./MeetingDecision.mjs";
-import { prepareMinutesSign, recordMinutesSign } from "./Signature.mjs";
+import { minutesStampFor, prepareMinutesSign, recordMinutesSign } from "./Signature.mjs";
 
 const { Op } = sequelize;
 
@@ -344,6 +344,7 @@ export const resolvers = {
             const writer = MM.canWriteMinutes(meeting, caller, participants);
             const approver = MM.canApproveMinutes(meeting, caller, participants);
             const versions = await versionsOf(minutes);
+            const slot = await mySignerSlot(minutes, caller);
             return {
                 canWrite: writer && minutes.status === "draft",
                 canReturn: approver && MM.ACTIONS.return.from.includes(minutes.status),
@@ -352,7 +353,10 @@ export const resolvers = {
                 canReopen: approver && minutes.status === "approved",
                 canDelete: !MM.deleteMinutesProblem(minutes, meeting, caller, { versions: versions.length }),
                 canComment: MM.canCommentMinutes(minutes, meeting, caller, participants),
-                canSign: Boolean(await mySignerSlot(minutes, caller)),
+                canSign: Boolean(slot),
+                // يعرف معتمِد المحضر قبل أن يُدخل رمزه أن توقيعه يحمل ختم الجهة.
+                signsWithStamp: Boolean(slot && MM.isApprovingSigner(slot)
+                    && await minutesStampFor(caller.idUser, MM.stampScopeOf(meeting))),
             };
         },
         pendingAction: async (minutes, args, context) => {
@@ -386,13 +390,9 @@ export const resolvers = {
     MinutesSigner: {
         signed: (signer) => Boolean(signer.__signature),
         signedAt: (signer) => M.muscatStamp(signer.__signature?.signed_at),
-        signatureImage: async (signer) => {
-            const idAsset = signer.__signature?.id_signature_asset;
-            if (!idAsset) return null;
-            // الصورة القديمة تبقى بعد الاستبدال (حذف ليّن): المحضر بتوقيعه يوم وُقّع.
-            const asset = await SignatureAsset.findByPk(idAsset, { paranoid: false });
-            return asset ? assetDataUrl(asset.file) : null;
-        },
+        signatureImage: (signer) => frozenImage(signer.__signature?.id_signature_asset),
+        stamped: (signer) => Boolean(signer.__signature?.id_stamp_asset),
+        stampImage: (signer) => frozenImage(signer.__signature?.id_stamp_asset),
     },
 
     Mutation: {
@@ -589,7 +589,10 @@ export const resolvers = {
                 const problem = MM.signProblem({ version, signer, signed, isLatest: same(versions[0]?.id, idVersion) });
                 if (problem) throw refuse(problem, "INVALID_STATE");
 
-                const proof = await prepareMinutesSign(context, { pin });
+                // معتمِد المحضر يوقّع بختم الجهة صاحبة الاجتماع إن خُوِّله؛ ويُثبَّت الختم هنا.
+                const proof = await prepareMinutesSign(context, {
+                    pin, stampScope: MM.isApprovingSigner(signer) ? MM.stampScopeOf(meeting) : null,
+                });
                 try {
                     await DB.transaction(async (transaction) => {
                         // إعادة الفتح تنتظر هذا القفل: لا توقيع على نسخةٍ فُتحت في اللحظة نفسها.
@@ -600,7 +603,8 @@ export const resolvers = {
                         await MeetingMinutesSignature.create({
                             id_version: version.id, id_participant: signer.id, id_user: caller.idUser,
                             signer_name: signer.name, signer_title: signer.title, role: signer.role,
-                            id_signature_asset: proof.asset?.id || null, content_hash: version.content_hash,
+                            id_signature_asset: proof.asset?.id || null, id_stamp_asset: proof.stamp?.id || null,
+                            content_hash: version.content_hash,
                             method: "internal_pin", signed_at: new Date(),
                         }, { transaction });
                         await recordMinutesSign(context, proof, `${minutes.reference} — النسخة ${version.version}`, transaction);
@@ -609,7 +613,8 @@ export const resolvers = {
                     if (error?.name === "SequelizeUniqueConstraintError") throw refuse("وقّعت هذه النسخة من قبل", "INVALID_STATE");
                     throw error;
                 }
-                await auditMinutes(context, meeting, minutes, "minutes_sign", `توقيع ${signer.name} على ${minutes.reference} — النسخة ${version.version}`);
+                await auditMinutes(context, meeting, minutes, "minutes_sign",
+                    `${proof.stamp ? "توقيع وختم" : "توقيع"} ${signer.name} على ${minutes.reference} — النسخة ${version.version}`);
                 return await reload(context, id);
             } catch (error) { rethrow("signMeetingMinutes", error); }
         },
@@ -637,6 +642,16 @@ export const resolvers = {
         },
     },
 };
+
+/**
+ * صورة التوقيع أو الختم كما كانت ساعة التوقيع، data URL. القديمة تبقى بعد الاستبدال (حذف
+ * ليّن): المحضر بتوقيعه وختمه يوم وُقّع.
+ */
+async function frozenImage(idAsset) {
+    if (!idAsset) return null;
+    const asset = await SignatureAsset.findByPk(idAsset, { paranoid: false });
+    return asset ? assetDataUrl(asset.file) : null;
+}
 
 /** خانة المستدعي في توقيعات نسخة: { signer, signed }. */
 async function signerSlot(version, { caller, participants }) {

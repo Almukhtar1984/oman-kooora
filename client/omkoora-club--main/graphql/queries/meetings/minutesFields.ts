@@ -14,7 +14,7 @@ export const DOCUMENT = `
     decisions { number reference kindLabel text agendaNumber agendaTitle responsible dueDate priority priorityLabel files { id label } }
     bodyHtml closingNotes
     files { id label }
-    signers { role roleLabel name title hasAccount signed signedAt signatureImage }
+    signers { role roleLabel name title hasAccount signed signedAt signatureImage stamped stampImage }
     approverName approvedAt
 `;
 

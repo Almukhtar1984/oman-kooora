@@ -16,6 +16,7 @@ import {
 import {
     afterFailure, afterSuccess, hashPin, lockMessage, lockState, pinProblem, verifyPin, wrongPinMessage,
 } from "../../Helpers/signaturePin.mjs";
+import { stampAllowed } from "../../Helpers/meetingMinutes.mjs";
 import { buildOfficialLetter } from "../../Helpers/officialLetter.mjs";
 import { assetDataUrl, assetPreviewDataUrl, storeAsset } from "../../Helpers/signatureVault.mjs";
 import {
@@ -434,8 +435,25 @@ export const applySignOnSend = async (context, signer, rows, transaction) => {
 // الجهة: فلا يحتاج تخويل «التوقيع على المراسلات»، ويكفيه رمز توقيعه. وصورته توقيعه هو؛
 // وتوقيع الجهة لمدير النادي أو رئيس الفريق وحده — مقررٌ بلا صورة لا يوقّع بتوقيع غيره.
 
-/** يتحقق من الرمز قبل توقيع محضر. @returns الموقِّع — يُمرَّر إلى recordMinutesSign. */
-export const prepareMinutesSign = async (context, { pin } = {}) => {
+/**
+ * ختم الجهة صاحبة المحضر لهذا الحساب، أو null: خوّلته الجهة نفسها الختمَ ولها ختمٌ مرفوع
+ * (MM.stampAllowed). scope: MM.stampScopeOf(meeting).
+ */
+export const minutesStampFor = async (idUser, scope) => {
+    if (!idUser || !scope) return null;
+    const [grant, stamp] = await Promise.all([
+        SignatureGrant.findOne({ where: { id_user: idUser } }),
+        entityAsset(scope, "stamp"),
+    ]);
+    return stampAllowed({ grant, scope, hasStamp: Boolean(stamp) }) ? stamp : null;
+};
+
+/**
+ * يتحقق من الرمز قبل توقيع محضر. stampScope: نطاق الجهة صاحبة الاجتماع حين يوقّع معتمِد
+ * المحضر (MM.isApprovingSigner) — فيحمل توقيعه ختمها إن خُوِّله؛ وإلا لا ختم.
+ * @returns الموقِّع — يُمرَّر إلى recordMinutesSign. stamp: صورة الختم أو null.
+ */
+export const prepareMinutesSign = async (context, { pin, stampScope = null } = {}) => {
     try {
         const caller = await loadCaller(context);
         const scope = requireScope(caller);
@@ -450,16 +468,20 @@ export const prepareMinutesSign = async (context, { pin } = {}) => {
         if (!await verifyPin(pin, pinRow.pin_hash)) {
             throw await recordFailure(context, caller, pinRow, { action: "sign_failed", wrong: wrongPinMessage });
         }
-        return { caller, asset: mine || entity || null, pinRow };
+        // الختم لا يُدرج إلا بعد الرمز الصحيح، كالتوقيع.
+        const stamp = stampScope ? await minutesStampFor(caller.user.id, stampScope) : null;
+        return { caller, asset: mine || entity || null, stamp, pinRow };
     } catch (error) {
         return rethrow("prepareMinutesSign")(error);
     }
 };
 
 /** يصفّر المحاولات ويسجّل الاستخدام — داخل معاملة التوقيع. */
-export const recordMinutesSign = async (context, { caller, pinRow }, detail, transaction) => {
+export const recordMinutesSign = async (context, { caller, pinRow, stamp = null }, detail, transaction) => {
     await pinRow.update(afterSuccess(), { transaction });
-    await audit(context, caller, { action: "sign_minutes", detail }, { transaction });
+    await audit(context, caller, {
+        action: "sign_minutes", withStamp: Boolean(stamp), detail: stamp ? `${detail} — مع الختم` : detail,
+    }, { transaction });
 };
 
 // رموز أخطاء الخزنة (signatureVault.mjs): رسائلها عربية مكتوبة للمستخدم.

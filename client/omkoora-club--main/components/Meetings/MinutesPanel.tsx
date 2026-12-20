@@ -201,7 +201,7 @@ export const MinutesPanel = ({ meeting, onDirtyChange }: Props) => {
                             <Group key={`${signer.role}-${index}`} position="apart" spacing="xs">
                                 <Text size="sm">{signer.name} <Text span size="xs" color="dimmed">({signer.roleLabel})</Text></Text>
                                 {signer.signed
-                                    ? <Badge color="teal" variant="light" radius="sm">وقّع {signer.signedAt}</Badge>
+                                    ? <Badge color="teal" variant="light" radius="sm">{signer.stamped ? "وقّع وختم" : "وقّع"} {signer.signedAt}</Badge>
                                     : <Badge color="gray" variant="light" radius="sm">{signer.hasAccount ? "لم يوقّع بعد" : "بلا حساب: يوقّع على الورق"}</Badge>}
                             </Group>
                         ))}

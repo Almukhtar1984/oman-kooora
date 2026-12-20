@@ -7,7 +7,7 @@ const MINUTES = `
     id idMeeting reference status statusLabel version revision canSeeWorking
     bodyHtml closingNotes endedAt authorName submittedAt submitterName reviewedAt reviewerName
     approvedAt approverName reopenReason updatedAt pendingAction
-    permissions { canWrite canReturn canForward canApprove canReopen canDelete canComment canSign }
+    permissions { canWrite canReturn canForward canApprove canReopen canDelete canComment canSign signsWithStamp }
     versions { id version approvedAt approverName changeReason changes }
     notes { id kind version body userName createdAt }
     canSendToClub
