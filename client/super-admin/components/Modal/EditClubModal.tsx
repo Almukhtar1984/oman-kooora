@@ -7,6 +7,7 @@ import { useForm, Controller } from "react-hook-form";
 import TextInput from "../Input/TextInput";
 import Modal, { Props as ModalProps } from "./Modal";
 import {AllClubs, useClubCertificateInfo, useSaveClubCertificateInfo, useUpdateClub} from "../../graphql";
+import { certificateInfoChanges } from "../../lib/helpers/certificateInfo";
 
 type Props = {
     data?: any;
@@ -64,7 +65,12 @@ export const EditClubModal = ({ data, ...props }: Props) => {
 
     const onSubmit = ({name, phone, decree_number, decree_year, name_en, directorate_ar}: any) => {
         setCertificateError(null)
-        const year = String(decree_year || "").trim()
+        // بيانات الشهادة لا تُرسل إلا لهذا النادي بعد قراءتها، وحين تتغيّر — وسنةٌ خاطئة توقف الحفظ.
+        const certificate = certificateInfoChanges(certificateInfo, { decree_number, decree_year, name_en, directorate_ar }, data?.id)
+        if ("error" in certificate) {
+            setCertificateError(certificate.error)
+            return
+        }
         updateClub({
             variables: {
                 id: data.id,
@@ -77,17 +83,9 @@ export const EditClubModal = ({ data, ...props }: Props) => {
             },
             refetchQueries: [AllClubs]
         })
-        .then(() => saveCertificateInfo({
-            variables: {
-                idClub: data.id,
-                content: {
-                    decree_number: decree_number || "",
-                    decree_year: year ? Number(year) : null,
-                    name_en: name_en || "",
-                    directorate_ar: directorate_ar || "",
-                }
-            }
-        }))
+        .then(() => (certificate.send
+            ? saveCertificateInfo({ variables: { idClub: data.id, content: certificate.content } })
+            : null))
         .then(() => {
             closeModal();
         })

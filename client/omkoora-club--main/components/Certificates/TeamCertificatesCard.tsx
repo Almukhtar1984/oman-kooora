@@ -1,5 +1,5 @@
 // شهادات انتساب الفريق في صفحته عند النادي (العميل، 2026-12-20): كل السنوات وحالها،
-// ومعاينةٌ وطباعة، والتوقيع والإلغاء من «شهادات الانتساب».
+// ومعاينةٌ وطباعة، و«إصدار شهادة» لسنةٍ يستحقها بلا شهادة، والتوقيع والإلغاء من «شهادات الانتساب».
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
@@ -8,6 +8,7 @@ import { Certificate, Eye } from "tabler-icons-react";
 
 import { useTeamCertificates } from "../../graphql";
 import { certificateDate, CERTIFICATE_STATUS_COLORS, CERTIFICATE_STATUS_LABELS } from "../../lib/helpers/teamCertificate";
+import { CertificateCandidates } from "./CertificateCandidates";
 import { CertificatePreviewModal } from "./CertificatePreviewModal";
 
 export const TeamCertificatesCard = ({ idTeam }: { idTeam?: string | null }) => {
@@ -29,6 +30,7 @@ export const TeamCertificatesCard = ({ idTeam }: { idTeam?: string | null }) => 
                     <Button size="xs" variant="subtle" component="span">كل الشهادات</Button>
                 </Link>
             </Group>
+            <CertificateCandidates idTeam={idTeam} onIssued={() => idTeam && load({ variables: { idTeam } })} />
             {rows.length === 0 ? (
                 <Text size="sm" color="dimmed">لا شهادة انتساب لهذا الفريق بعد — تُنشأ حين يُعتمد إيصال «انتساب فريق للنادي».</Text>
             ) : (

@@ -1,7 +1,9 @@
 import { useLazyQuery, useMutation } from "@apollo/client";
 import {
     CancelTeamCertificateMutation,
+    CertificateCandidatesQuery,
     CertificateSigningQuery,
+    IssueTeamCertificateMutation,
     ClubCertificateInfoQuery,
     SaveClubCertificateInfoMutation,
     SignTeamCertificatesMutation,
@@ -18,3 +20,5 @@ export const useClubCertificateInfo = () => useLazyQuery(ClubCertificateInfoQuer
 export const useSaveClubCertificateInfo = () => useMutation(SaveClubCertificateInfoMutation);
 export const useSignTeamCertificates = () => useMutation(SignTeamCertificatesMutation);
 export const useCancelTeamCertificate = () => useMutation(CancelTeamCertificateMutation);
+export const useCertificateCandidates = () => useLazyQuery(CertificateCandidatesQuery, { fetchPolicy: "network-only" });
+export const useIssueTeamCertificate = () => useMutation(IssueTeamCertificateMutation);

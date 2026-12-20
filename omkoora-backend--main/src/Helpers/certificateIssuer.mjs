@@ -56,8 +56,10 @@ export const issueCertificates = async ({ signer, ids, id_club, now = new Date()
     const problem = certificateDataProblem(club);
     if (problem) throw new ApolloError(problem, DATA_MISSING_CODE);
 
+    // الأقفال بترتيبٍ واحد: توقيعان جماعيان متداخلان ينتظر أحدهما الآخر ولا يتعانقان.
+    const ordered = [...new Set(ids.map(String))].sort();
     const issued = [];
-    for (const id of ids) {
+    for (const id of ordered) {
         const certificate = await TeamCertificate.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
         if (!certificate || String(certificate.id_club) !== String(id_club)) {
             throw new ApolloError("بين المختار شهادةٌ لا تخصّ ناديك", "CERTIFICATE_FORBIDDEN");

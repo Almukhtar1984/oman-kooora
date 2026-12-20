@@ -9,6 +9,7 @@
 
 import crypto from "crypto";
 
+import { claimYearOf } from "./clubFees.mjs";
 import { muscatDate } from "./omanTime.mjs";
 
 export const DOC_TYPE = "team_certificate";
@@ -257,3 +258,39 @@ export const issuedNotice = (year) => `صدرت شهادة انتساب فريق
 /** إشعار الفريق بإلغاء شهادته الصادرة. */
 export const cancelledNotice = (year, reason) =>
     `أُلغيت شهادة انتساب فريقك لعام ${year}${trim(reason) ? ` — السبب: ${trim(reason)}` : ""}`.slice(0, 255);
+
+// ——— إصدار شهادةٍ لم تُنشأ أو أُلغيت ———
+//
+// الشهادة تُنشأ عند اعتماد الإيصال أو الاعتماد النهائي، ولا يتكرر أيٌّ منهما: فريقٌ اعتُمد
+// إيصاله قبل وجود الشهادات، أو أُلغيت شهادته الخاطئة، يُصدر له النادي شهادته من هنا —
+// بشرط أن يكون له ما يستحقها لتلك السنة، وألّا تكون له شهادةٌ حيّة فيها.
+
+/**
+ * ما يستحق شهادةً ولا شهادة حيّة له: { id_team, year, source, id_payment, id_flow, fee_waived }.
+ *
+ * @param {object[]} claims  مطالبات «انتساب فريق للنادي» المعتمدة: سنتها من عمودها، وإلا من بيانها.
+ * @param {object[]} flows   انتسابٌ معتمد على المسار: { id, id_team, year, fee_waived, id_payment } (السنة محسوبة).
+ * @param {object[]} live    شهادات الفرق: ما كان حيّاً منها (منتظرة أو صادرة) يُسقط ما يقابله.
+ * @param {number|null} minYear  لا يُقترح ما قبلها (السنوات المنقضية).
+ */
+export const certificateCandidates = ({ claims = [], flows = [], live = [], minYear = null } = {}) => {
+    const taken = new Set((live || [])
+        .filter((row) => LIVE_STATUSES.includes(row.status))
+        .map((row) => `${row.id_team}:${row.year}`));
+    const found = new Map();
+    const add = (entry) => {
+        if (!entry.id_team || !Number.isInteger(entry.year)) return;
+        if (minYear && entry.year < minYear) return;
+        const key = `${entry.id_team}:${entry.year}`;
+        if (taken.has(key) || found.has(key)) return;
+        found.set(key, entry);
+    };
+    for (const claim of claims || []) {
+        if (claim?.status !== "accepted") continue;
+        add({ id_team: String(claim.id_team), year: claimYearOf(claim), source: "payment", id_payment: claim.id, id_flow: null, fee_waived: false });
+    }
+    for (const flow of flows || []) {
+        add({ id_team: String(flow.id_team), year: flow.year, source: "road", id_payment: flow.id_payment || null, id_flow: flow.id, fee_waived: Boolean(flow.fee_waived) });
+    }
+    return [...found.values()].sort((a, b) => b.year - a.year || a.id_team.localeCompare(b.id_team));
+};

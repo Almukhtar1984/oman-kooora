@@ -17,10 +17,9 @@ import {
 } from "../Models/index.mjs";
 import { CreateDirectNotification } from "./Notification.mjs";
 import {
-    feeTypeFor, isExternalMove, normalizeAmount, claimYearOf, PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
+    feeTypeFor, isExternalMove, normalizeAmount, roadCertificateYear, PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
 } from "./clubFees.mjs";
 import { createPendingCertificate } from "./certificateIssuer.mjs";
-import { muscatYear } from "./omanTime.mjs";
 import {
     canAdvance, suggestedFee, legacyStatusFor, legacyDecisionMove, outcomeOf, stageLabelFor,
     requestTypeInfo, requestTypeLabel, drivesFlow, isDone,
@@ -217,7 +216,8 @@ const announce = async (flow, { payment = null } = {}) => {
 /**
  * شهادة انتساب الفريق (العميل، 2026-12-20): الاعتماد النهائي لـ«انتساب فريق للنادي» —
  * بإيصالٍ أو بإعفاءٍ مكتوب — يُنشئ شهادة السنة «بانتظار التوقيع». سنتها سنة مطالبتها إن
- * عُرفت، وإلا سنة الاعتماد. أفضل جهد: تعثّرها لا يُسقط اعتماد الفريق، ويُسجَّل.
+ * عُرفت، وإلا القادمة في نوفمبر وديسمبر والحالية في غيرهما (roadCertificateYear). أفضل
+ * جهد: تعثّرها لا يُسقط اعتماد الفريق، ويُسجَّل.
  */
 const certifyRegistration = async (flow, { payment = null, id_user = null } = {}) => {
     try {
@@ -226,7 +226,7 @@ const certifyRegistration = async (flow, { payment = null, id_user = null } = {}
         return await createPendingCertificate({
             id_club: flow.id_club,
             id_team,
-            year: claimYearOf(payment) ?? muscatYear(),
+            year: roadCertificateYear(payment, new Date()),
             source: "road",
             id_payment: payment?.id || null,
             id_flow: flow.id,

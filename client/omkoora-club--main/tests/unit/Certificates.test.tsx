@@ -16,6 +16,9 @@ const h = vi.hoisted(() => ({
     sign: vi.fn(),
     cancel: vi.fn(),
     getOne: vi.fn(),
+    getCandidates: vi.fn(),
+    candidatesResult: { data: undefined as any },
+    issue: vi.fn(),
     notyfSuccess: vi.fn(),
     notyfError: vi.fn(),
 }));
@@ -27,6 +30,8 @@ vi.mock("../../graphql", () => ({
     useCancelTeamCertificate: () => [h.cancel, { loading: false }],
     useTeamCertificate: () => [h.getOne, { data: undefined, loading: false }],
     useClubCertificateInfo: () => [vi.fn(), { data: undefined, loading: false }],
+    useCertificateCandidates: () => [h.getCandidates, h.candidatesResult],
+    useIssueTeamCertificate: () => [h.issue, { loading: false }],
     useSaveClubCertificateInfo: () => [vi.fn(), { loading: false }],
 }));
 
@@ -61,6 +66,7 @@ beforeEach(() => {
         loading: false,
     };
     h.signingResult = { data: { certificateSigning: { canSign: true, withStamp: true, blocker: null, dataProblem: null } } };
+    h.candidatesResult = { data: { certificateCandidates: [] } };
 });
 
 describe("شهادات الانتساب (النادي)", () => {
@@ -131,5 +137,27 @@ describe("شهادات الانتساب (النادي)", () => {
         fireEvent.change(within(dialog).getByLabelText(/سبب الإلغاء/), { target: { value: "اعتُمد الإيصال خطأً" } });
         fireEvent.click(within(dialog).getByRole("button", { name: "تأكيد الإلغاء" }));
         await waitFor(() => expect(h.cancel).toHaveBeenCalledWith({ variables: { id: "c1", reason: "اعتُمد الإيصال خطأً" } }));
+    });
+
+    it("«إصدار شهادة» لفريقٍ اعتُمد إيصاله قبل الشهادات أو أُلغيت شهادته", async () => {
+        h.candidatesResult = {
+            data: { certificateCandidates: [{ id_team: "t3", teamName: "فريق الشروق", year: 2027, source: "payment", fee_waived: false }] },
+        };
+        h.issue.mockResolvedValue({ data: { issueTeamCertificate: { id: "c9", year: 2027, status: "pending", statusLabel: "بانتظار التوقيع" } } });
+        renderPage();
+
+        expect(screen.getByText("فرقٌ تستحق شهادة انتساب ولا شهادة لها (1)")).toBeInTheDocument();
+        expect(screen.getByText("فريق الشروق")).toBeInTheDocument();
+        expect(screen.getByText("إيصالٌ معتمد")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "إصدار شهادة" }));
+        await waitFor(() => expect(h.issue).toHaveBeenCalledWith({ variables: { idTeam: "t3", year: 2027 } }));
+        await waitFor(() => expect(h.notyfSuccess).toHaveBeenCalledWith("أُنشئت شهادة انتساب فريق الشروق لعام 2027 — بانتظار التوقيع"));
+        // وتُعاد القراءة: المرشّحون، والمنتظرة.
+        expect(h.getCandidates).toHaveBeenCalledTimes(2);
+    });
+
+    it("ولا شيء حين لا فريق يستحق", () => {
+        renderPage();
+        expect(screen.queryByRole("button", { name: "إصدار شهادة" })).not.toBeInTheDocument();
     });
 });

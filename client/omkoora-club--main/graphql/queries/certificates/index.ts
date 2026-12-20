@@ -125,3 +125,27 @@ export const CancelTeamCertificateMutation = gql`
         }
     }
 `;
+
+// فرقٌ تستحق شهادة انتساب ولا شهادة حيّة لها (اعتُمدت قبل الشهادات، أو أُلغيت شهادتها).
+export const CertificateCandidatesQuery = gql`
+    query CertificateCandidates($idTeam: ID) {
+        certificateCandidates(idTeam: $idTeam) {
+            id_team
+            teamName
+            year
+            source
+            fee_waived
+        }
+    }
+`;
+
+export const IssueTeamCertificateMutation = gql`
+    mutation IssueTeamCertificate($idTeam: ID!, $year: Int!) {
+        issueTeamCertificate(idTeam: $idTeam, year: $year) {
+            id
+            year
+            status
+            statusLabel
+        }
+    }
+`;

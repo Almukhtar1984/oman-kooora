@@ -264,7 +264,7 @@ const SETTINGS_MUTATIONS = ["uploadSignatureAsset", "removeSignatureAsset", "set
 check("وإعدادات التوقيع يكفيها «المراسلات» أو «الفرق»",
     SETTINGS_MUTATIONS.map((name) => modulesOfMutation(name)), SETTINGS_MUTATIONS.map(() => ["messages", "teams"]));
 check("ولا تتبع قسماً واحداً", SETTINGS_MUTATIONS.some((name) => Object.values(MODULE_MUTATIONS).flat().includes(name)), false);
-check("وكذلك توقيع الشهادات", SHARED_MODULE_MUTATIONS[0].names.includes("signTeamCertificates"), true);
+check("وتوقيع الشهادات للفرق وحدها (كصفحتها)", [SHARED_MODULE_MUTATIONS[0].names.includes("signTeamCertificates"), MODULE_MUTATIONS.teams.includes("signTeamCertificates")], [false, true]);
 
 const appSource = fs.readFileSync(path.join(backend, "src/app.mjs"), "utf8");
 check("/images لا يخدم الخزنة", /private_uploads|SIGNATURES_DIR/.test(appSource), false);

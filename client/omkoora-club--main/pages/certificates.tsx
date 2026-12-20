@@ -9,6 +9,7 @@ import { Notyf } from "notyf";
 
 import { useCancelTeamCertificate, useCertificateSigning, useTeamCertificates } from "../graphql";
 import DataState from "../components/Loading/DataState";
+import { CertificateCandidates } from "../components/Certificates/CertificateCandidates";
 import { CertificateInfoForm } from "../components/Certificates/CertificateInfoForm";
 import { CertificatePreviewModal } from "../components/Certificates/CertificatePreviewModal";
 import { certificatesLabel, SignCertificatesModal } from "../components/Certificates/SignCertificatesModal";
@@ -20,7 +21,8 @@ import { errorMessage } from "../lib/helpers/signaturePin";
 //
 // تُنشأ «بانتظار التوقيع» حين يُعتمد إيصال «انتساب فريق للنادي» أو يُعتمد انتساب فريقٍ
 // جديد نهائياً، والفريق لا يراها حتى تُوقَّع. المفوَّض بالتوقيع يختار ما ينتظر — أو الكل —
-// ويوقّعه برمزٍ واحد. والصادرة تُلغى بسببٍ مكتوب، وتبقى في السجل.
+// ويوقّعه برمزٍ واحد. والصادرة تُلغى بسببٍ مكتوب، وتبقى في السجل. وما يستحق شهادةً ولا شهادة
+// له (اعتُمد قبل الشهادات، أو أُلغيت شهادته) يُصدر من «إصدار شهادة».
 // وإعدادات التوقيع و«بيانات الشهادة» من هنا أيضاً: نادٍ أُطفئت مراسلاته يوقّع شهاداته.
 
 const FILTERS = [
@@ -39,6 +41,8 @@ export default function Certificates() {
     const [cancelReason, setCancelReason] = useState("");
     const [openInfo, setOpenInfo] = useState(false);
     const [openSettings, setOpenSettings] = useState(false);
+    // يتغيّر بعد كل إلغاء: الفريق الذي أُلغيت شهادته يعود إلى «تستحق شهادة».
+    const [candidatesKey, setCandidatesKey] = useState(0);
 
     const [getCertificates, { data, loading }] = useTeamCertificates();
     const [getSigning, { data: signingData }] = useCertificateSigning();
@@ -66,6 +70,7 @@ export default function Certificates() {
             await cancel({ variables: { id: cancelling.id, reason: cancelReason.trim() } });
             notyf().success("أُلغيت الشهادة — وبقيت في السجل");
             setCancelling(null);
+            setCandidatesKey((key) => key + 1);
             refresh();
         } catch (failure) {
             notyf().error(errorMessage(failure, "تعذّر إلغاء الشهادة"));
@@ -104,6 +109,11 @@ export default function Certificates() {
                         </Group>
                     </Alert>
                 )}
+
+                <CertificateCandidates
+                    refreshKey={candidatesKey}
+                    onIssued={() => { if (filter === "pending") refresh(); else setFilter("pending"); }}
+                />
 
                 <Group position="apart" mb="md">
                     <SegmentedControl value={filter} onChange={setFilter} data={FILTERS} />

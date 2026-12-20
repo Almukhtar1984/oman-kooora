@@ -115,8 +115,9 @@ export const MODULE_MUTATIONS = {
         "saveClubFee", "createRequestPayment", "submitPaymentReceipt", "submitPaymentsReceipt", "decidePayment",
         "createRequestPayments", "withdrawRequestPayment",
         "advanceRequestFlow",
-        // شهادة انتساب الفريق (العميل، 2026-12-20): إلغاؤها من «الفرق».
-        "cancelTeamCertificate",
+        // شهادة انتساب الفريق (العميل، 2026-12-20): توقيعها وإصدارها وإلغاؤها وبياناتها من
+        // «الفرق»، كصفحتها ومدفوعاتها.
+        "signTeamCertificates", "issueTeamCertificate", "cancelTeamCertificate", "saveClubCertificateInfo",
     ],
     members: [
         "createAssembly", "registerMember", "updateAssembly", "deleteMemberAttachment", "removeMemberDocument", "deleteAssembly", "addClubPeopleToAssembly",
@@ -162,16 +163,13 @@ export const MODULE_MUTATIONS = {
     ],
 };
 
-// عملياتٌ يكفيها أحد قسمين (العميل، 2026-12-20): التوقيع والختم يخدمان المراسلات وشهادات
-// الانتساب، والشهادات من «الفرق». فنادٍ أُطفئت مراسلاته يدير توقيعه ويوقّع شهادات فرقه
-// ما دام قسم «الفرق» مُشغَّلاً — ولا تُرفض إلا حين يُطفأ القسمان كلاهما.
+// عملياتٌ يكفيها أحد قسمين (العميل، 2026-12-20): إعدادات التوقيع والختم تخدم المراسلات
+// وشهادات الانتساب (من «الفرق»). فنادٍ أُطفئت مراسلاته يدير توقيعه ما دام قسم «الفرق»
+// مُشغَّلاً — ولا تُرفض إلا حين يُطفأ القسمان كلاهما. وعمليات الشهادة نفسها للفرق وحدها.
 export const SHARED_MODULE_MUTATIONS = [
     {
         modules: ["messages", "teams"],
-        names: [
-            "uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin",
-            "signTeamCertificates", "saveClubCertificateInfo",
-        ],
+        names: ["uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin"],
     },
 ];
 

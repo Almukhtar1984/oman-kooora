@@ -180,7 +180,7 @@ const table = (name) => {
 const T = {
     clubs: table("club"), teams: table("team"), payments: table("pay"), certificates: table("cert"),
     docSigs: table("docsig"), grants: table("grant"), assets: table("asset"), pins: table("pin"),
-    audits: table("audit"), people: table("person"), flows: table("flow"),
+    audits: table("audit"), people: table("person"), flows: table("flow"), events: table("event"),
 };
 let notices = [], logs = [], counters = new Map(), lastSerial = 0, teamLocks = 0;
 
@@ -191,7 +191,11 @@ const bind = (Model, t) => {
 };
 bind(M.Club, T.clubs); bind(M.RequestPayment, T.payments); bind(M.TeamCertificate, T.certificates);
 bind(M.DocumentSignature, T.docSigs); bind(M.SignatureGrant, T.grants); bind(M.SignatureAsset, T.assets);
-bind(M.SignatureAuditLog, T.audits); bind(M.Person, T.people);
+bind(M.SignatureAuditLog, T.audits); bind(M.Person, T.people); bind(M.RequestFlow, T.flows); bind(M.RequestFlowEvent, T.events);
+// أقفال صفوف الشهادات بترتيبها: توقيعان جماعيان متداخلان لا يتعانقان.
+let certLocks = [];
+const certFindByPk = M.TeamCertificate.findByPk;
+M.TeamCertificate.findByPk = async (id, options = {}) => { if (options.lock) certLocks.push(String(id)); return certFindByPk(id, options); };
 M.Team.findAll = T.teams.findAll;
 M.Team.findByPk = async (id, options = {}) => { if (options.lock) teamLocks++; return T.teams.findByPk(id); };
 M.Team.findOne = T.teams.findOne;
@@ -203,7 +207,6 @@ M.ClubFee.findOne = async () => ({ amount: 100 });
 M.Permission.findOne = async () => null;
 M.Notification.create = async (data) => { notices.push(data); return data; };
 M.ActionLog.create = async (data) => { logs.push(data); return data; };
-M.RequestFlowEvent.create = async (data) => data;
 M.ClubManagement.findOne = async ({ where }) => {
     const people = { "director-a": { id_club: "club-a", role: "1" }, "staff-a": { id_club: "club-a", role: "2" }, "director-b": { id_club: "club-b", role: "1" } };
     const row = people[where.id_person];
@@ -279,7 +282,6 @@ const certsOf = (id_team) => T.certificates.rows.filter((row) => row.id_team ===
 // ── المطالبة بسنتها ──
 await seed();
 T.payments.add({ fee_type: "team_registration", amount: 100, status: "waiting", id_club: "club-a", id_team: "t1", note: "رسوم انتساب الفريق للنادي لعام 2027م", year: null });
-M.Team.findAll = async ({ where }) => T.teams.rows.filter((team) => inList(team.id, where.id));
 const billed = await F.createRequestPayments({}, { content: { fee_type: "team_registration", amount: 100, year: 2027 }, idTeams: ["t1", "t2"] }, director());
 await tick();
 check("المطالبة تحفظ سنتها", billed.created.map((p) => [p.id_team, p.year]), [["t2", 2027]]);
@@ -368,11 +370,12 @@ check("والرمز مطلوب", await codeOf(() => C.signTeamCertificates({}, {
 check("والخاطئ يُعدّ", T.pins.rows[0].failed_count, 1);
 check("والمخوَّل يرى أنه يوقّع، وبالختم", await C.certificateSigning({}, {}, director()), { canSign: true, withStamp: true, blocker: null, dataProblem: null });
 check("وغير المخوَّل يرى لماذا", (await C.certificateSigning({}, {}, staff())).blocker.includes("غير مخوّل"), true);
-notices = []; logs = [];
-const signed = await C.signTeamCertificates({}, { ids: pending.map((c) => c.id), pin: PIN }, director());
+notices = []; logs = []; certLocks = [];
+const signed = await C.signTeamCertificates({}, { ids: [...pending.map((c) => c.id)].reverse(), pin: PIN }, director());
 await tick();
 check("الرمز مرةً واحدة يوقّع الكل", [signed.signed, signed.skipped, signed.message], [2, 0, "صدرت شهادتان — وأُبلغت فرقها"]);
 check("بأرقامٍ متتالية لكل نادٍ في كل سنة", T.certificates.rows.map((c) => c.serial).sort(), ["AFF-2027-0001", "AFF-2027-0002"]);
+check("وتُقفل الصفوف بترتيبٍ واحد", certLocks.slice(-2), [...pending.map((c) => String(c.id))].sort());
 check("ولكلٍّ توقيعه في document_signatures بالختم", T.docSigs.rows.map((d) => [d.doc_type, d.with_stamp, d.id_signature_asset, d.id_stamp_asset, d.signer_title]),
     [["team_certificate", true, "asset-sig", "asset-stamp", "رئيس نادي الاختبار الرياضي"], ["team_certificate", true, "asset-sig", "asset-stamp", "رئيس نادي الاختبار الرياضي"]]);
 check("ويُبلَّغ كل فريق", notices.map((n) => n.id_team).sort(), ["t1", "t2"]);
@@ -404,9 +407,11 @@ first.club_name = "نادي الاختبار الرياضي";
 check("الإلغاء بسببٍ مكتوب", await codeOf(() => C.cancelTeamCertificate({}, { id: first.id, reason: " " }, director())), "REASON_REQUIRED");
 check("ولا يلغيها الفريق", await codeOf(() => C.cancelTeamCertificate({}, { id: first.id, reason: "x" }, team1())), "CERTIFICATE_FORBIDDEN");
 notices = []; logs = [];
+certLocks = [];
 const cancelled = await C.cancelTeamCertificate({}, { id: first.id, reason: "اعتُمد الإيصال خطأً" }, staff());
 await tick();
-check("تُلغى ويبقى صفّها", [cancelled.status, cancelled.statusLabel, cancelled.cancelReason, T.certificates.rows.includes(first)], ["cancelled", "ملغاة", "اعتُمد الإيصال خطأً", true]);
+check("والإلغاء يقرأ الصف تحت قفله", certLocks, [String(first.id)]);
+check("تُلغى ويبقى صفّها", [cancelled.status, cancelled.statusLabel, cancelled.cancelReason, T.certificates.rows.some((row) => row.id === first.id)], ["cancelled", "ملغاة", "اعتُمد الإيصال خطأً", true]);
 check("ويُبلَّغ الفريق بسببها", notices.map((n) => n.body), ["أُلغيت شهادة انتساب فريقك لعام 2027 — السبب: اعتُمد الإيصال خطأً"]);
 check("ويُسجَّل الإلغاء", logs.map((l) => l.action_name), ["cancelTeamCertificate"]);
 const teamList = await C.teamCertificates({}, {}, team1());
@@ -425,15 +430,52 @@ const roadClaim = T.payments.add({ fee_type: "team_registration", amount: 100, s
 let flow = flowRow({ id_payment: roadClaim.id });
 let moved = await advanceFlow({ flow, to: "approved", by: "club", id_user: "u-staff" });
 await tick();
-const year = new Date(Date.now() + 4 * 3600 * 1000).getUTCFullYear();
+const year = fees.defaultClaimYear(new Date());
 check("الاعتماد النهائي يمضي", moved.ok, true);
-check("ويُنشئ شهادة سنة الاعتماد بانتظار التوقيع", certsOf("t2").map((c) => [c.year, c.status, c.source, c.id_flow, c.id_payment]), [[year, "pending", "road", flow.id, roadClaim.id]]);
+check("ويُنشئ شهادة السنة المقترحة (القادمة في نوفمبر وديسمبر) بانتظار التوقيع", certsOf("t2").map((c) => [c.year, c.status, c.source, c.id_flow, c.id_payment]), [[year, "pending", "road", flow.id, roadClaim.id]]);
 await seed();
 flow = flowRow({ fee_waived: true, reason: "إعفاء بقرار المجلس" });
 await advanceFlow({ flow, to: "approved", by: "club", id_user: "u-staff" });
 check("والمعتمد بإعفاءٍ مكتوب تُنشأ شهادته كذلك، معلَّمةً به", certsOf("t2").map((c) => [c.status, c.fee_waived]), [["pending", true]]);
 await advanceFlow({ flow: flowRow({}), to: "approved", by: "club" });
 check("ولا تتكرر للسنة نفسها", certsOf("t2").length, 1);
+
+// سنة الطريق: القادمة في نوفمبر وديسمبر — فريقٌ اعتُمد في 28 ديسمبر لا تنتهي شهادته بعد ثلاثة أيام.
+check("سنة الطريق: اعتمادٌ في 28 ديسمبر شهادته للسنة القادمة", fees.roadCertificateYear(null, new Date("2026-12-28T10:00:00Z")), 2027);
+check("وفي يونيو لسنته", fees.roadCertificateYear(null, new Date("2026-06-10T10:00:00Z")), 2026);
+check("وسنة مطالبته تغلب إن عُرفت", fees.roadCertificateYear({ fee_type: "team_registration", note: "لعام 2026م" }, new Date("2026-12-28T10:00:00Z")), 2026);
+
+// ── «إصدار شهادة»: ما اعتُمد قبل الشهادات، أو بعد إلغاء الخاطئة (المراجعة، 2026-12-21) ──
+await seed();
+const oldClaim = T.payments.add({ fee_type: "team_registration", amount: 100, status: "accepted", id_club: "club-a", id_team: "t1", entity_type: null, entity_id: null, note: "رسوم انتساب الفريق للنادي لعام 2027م", year: null });
+T.payments.add({ fee_type: "team_registration", amount: 100, status: "accepted", id_club: "club-a", id_team: "t1", entity_type: null, entity_id: null, note: null, year: 2025 });
+const roadDone = T.flows.add({ request_type: "team_registration", entity_type: "team", entity_id: "t2", id_club: "club-a", id_team: "t2", stage: "approved", fee_waived: true, id_payment: null, updatedAt: new Date("2026-12-28T10:00:00Z") });
+T.events.add({ id_flow: roadDone.id, stage: "approved", createdAt: new Date("2026-12-28T10:00:00Z") });
+const Q = certResolvers.Query;
+let candidates = await Q.certificateCandidates({}, {}, director());
+check("الفرق المستحقة بلا شهادة: إيصالٌ قديم سنته في بيانه، وطريقٌ اعتُمد في ديسمبر",
+    candidates.map((c) => [c.teamName, c.year, c.source, c.fee_waived]), [["فريق النجوم", 2027, "payment", false], ["فريق الأمل", 2027, "road", true]]);
+check("ولا تُقترح السنوات المنقضية", candidates.some((c) => c.year === 2025), false);
+check("ولفريقٍ بعينه", (await Q.certificateCandidates({}, { idTeam: "t2" }, director())).map((c) => c.id_team), ["t2"]);
+check("والفريق لا يرى المرشّحين", (await Q.certificateCandidates({}, {}, team1())).length, 0);
+check("الفريق لا يُصدر", await codeOf(() => C.issueTeamCertificate({}, { idTeam: "t1", year: 2027 }, team1())), "CERTIFICATE_FORBIDDEN");
+check("ولا نادٍ آخر", await codeOf(() => C.issueTeamCertificate({}, { idTeam: "t1", year: 2027 }, otherClub())), "CERTIFICATE_FORBIDDEN");
+check("ولا سنةٌ بلا ما يستحقها", await codeOf(() => C.issueTeamCertificate({}, { idTeam: "t1", year: 2028 }, director())), "CERTIFICATE_NOT_ELIGIBLE");
+logs = []; teamLocks = 0;
+const reissued = await C.issueTeamCertificate({}, { idTeam: "t1", year: 2027 }, staff());
+check("«إصدار شهادة» يُنشئها بانتظار التوقيع، مربوطةً بإيصالها، بالقفل نفسه",
+    [reissued.status, reissued.year, certsOf("t1")[0].source, certsOf("t1")[0].id_payment, teamLocks], ["pending", 2027, "payment", oldClaim.id, 1]);
+check("ويُسجَّل الإصدار", logs.map((l) => [l.action_name, l.action_type]), [["issueTeamCertificate", "Create"]]);
+check("ولا ثانية للسنة نفسها", await codeOf(() => C.issueTeamCertificate({}, { idTeam: "t1", year: 2027 }, director())), "CERTIFICATE_EXISTS");
+check("ولا يبقى في المرشّحين", (await Q.certificateCandidates({}, {}, director())).map((c) => c.id_team), ["t2"]);
+const viaRoad = await C.issueTeamCertificate({}, { idTeam: "t2", year: 2027 }, director());
+check("والطريق المعتمد بإعفاء يُصدر شهادته مربوطةً بمساره", [viaRoad.source, viaRoad.fee_waived, certsOf("t2")[0].id_flow], ["road", true, roadDone.id]);
+await C.cancelTeamCertificate({}, { id: reissued.id, reason: "صدرت لفريقٍ آخر خطأً" }, director());
+check("بعد إلغاء الخاطئة يعود الفريق إلى المرشّحين", (await Q.certificateCandidates({}, { idTeam: "t1" }, director())).map((c) => c.year), [2027]);
+const replacement = await C.issueTeamCertificate({}, { idTeam: "t1", year: 2027 }, director());
+check("فتُصدر له شهادةٌ بديلة، وتبقى الملغاة في السجل", certsOf("t1").map((c) => c.status).sort(), ["cancelled", "pending"]);
+check("والبديلة جديدة", replacement.id !== reissued.id, true);
+check("والسنة غير الصحيحة تُرفض", await codeOf(() => C.issueTeamCertificate({}, { idTeam: "t1", year: 1990 }, director())), "YEAR_INVALID");
 
 // ── «الصفة في التوقيع» في الإعدادات ──
 await seed();
@@ -464,8 +506,8 @@ check("والمدخل الخاطئ يُرفض", await codeOf(() => C.saveClubCer
 
 // ── أقسام النادي: التوقيع يكفيه «المراسلات» أو «الفرق» ──
 const guarded = clubModuleGuardTransformer(makeExecutableSchema({
-    typeDefs: "type Query { ok: Boolean } type Mutation { signTeamCertificates: Boolean setSignaturePin: Boolean signMessage: Boolean cancelTeamCertificate: Boolean }",
-    resolvers: { Mutation: { signTeamCertificates: () => true, setSignaturePin: () => true, signMessage: () => true, cancelTeamCertificate: () => true } },
+    typeDefs: "type Query { ok: Boolean } type Mutation { signTeamCertificates: Boolean setSignaturePin: Boolean signMessage: Boolean cancelTeamCertificate: Boolean issueTeamCertificate: Boolean saveClubCertificateInfo: Boolean }",
+    resolvers: { Mutation: { signTeamCertificates: () => true, setSignaturePin: () => true, signMessage: () => true, cancelTeamCertificate: () => true, issueTeamCertificate: () => true, saveClubCertificateInfo: () => true } },
 }));
 const run = async (field, disabled) => {
     T.clubs.rows[0].disabled_modules = disabled;
@@ -475,7 +517,10 @@ const run = async (field, disabled) => {
 check("المراسلات مُطفأة: التوقيع والشهادات تعمل بـ«الفرق»", [await run("signTeamCertificates", '["messages"]'), await run("setSignaturePin", '["messages"]')], [true, true]);
 check("وتوقيع الرسالة لا", await run("signMessage", '["messages"]'), "MODULE_DISABLED");
 check("الفرق مُطفأة: الإعدادات بالمراسلات، والإلغاء لا", [await run("setSignaturePin", '["teams","members"]'), await run("cancelTeamCertificate", '["teams","members"]')], [true, "MODULE_DISABLED"]);
-check("والقسمان مُطفآن: يُرفض", await run("signTeamCertificates", '["messages","teams","members"]'), "MODULE_DISABLED");
+check("والقسمان مُطفآن: يُرفض", await run("setSignaturePin", '["messages","teams","members"]'), "MODULE_DISABLED");
+check("وعمليات الشهادة نفسها تتبع «الفرق» وحدها، كصفحتها",
+    await Promise.all(["signTeamCertificates", "issueTeamCertificate", "saveClubCertificateInfo"].map((name) => run(name, '["teams","members"]'))),
+    ["MODULE_DISABLED", "MODULE_DISABLED", "MODULE_DISABLED"]);
 
 // ── الترحيل ──
 const here = path.dirname(fileURLToPath(import.meta.url));

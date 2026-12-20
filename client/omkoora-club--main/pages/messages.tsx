@@ -23,6 +23,7 @@ import { CommentDrawer } from "../components/Drawer";
 import { AddCommentModal } from "../components/Modal/AddCommentModal";
 import { SignatureSettingsModal } from "../components/Messages/SignatureSettingsModal";
 import { CertificateInfoForm } from "../components/Certificates/CertificateInfoForm";
+import { disabledModulesOf, isModuleOn } from "../lib/helpers/clubModules";
 import { useMessageTransaction } from "../components/Messages/useMessageTransaction";
 
 // الرسائل — نظام المراسلات (العميل، 2026-12-08): رقم المعاملة وحالتها، والبحث
@@ -275,7 +276,12 @@ export default function Messages() {
             <CommentDrawer data={selectedData} opened={opened} onClose={() => close()} setOpenCommentModal={setOpenCommentModal} />
             {/* يُركَّب حين يُفتح فقط: لا استعلام ولا خطّاف Apollo للإعدادات قبل أن يطلبها أحد. */}
             {openSignatureSettings && (
-                <SignatureSettingsModal opened onClose={() => setOpenSignatureSettings(false)} certificateInfo={<CertificateInfoForm />} />
+                <SignatureSettingsModal
+                    opened
+                    onClose={() => setOpenSignatureSettings(false)}
+                    // «بيانات الشهادة» من قسم «الفرق»: نادٍ أُطفئت فرقه لا شهادات له.
+                    certificateInfo={isModuleOn(disabledModulesOf(userData), "teams") ? <CertificateInfoForm /> : undefined}
+                />
             )}
         </Box>
     );

@@ -71,9 +71,9 @@ check("المشتركة لا تتكرر ولا تتبع قسماً واحداً"
 check("وأقسامها معروفة", SHARED_MODULE_MUTATIONS.every(({ modules }) => modules.length > 1 && modules.every((k) => MODULE_KEYS.includes(k))), true);
 check("وكلها موجودة في المخطط", shared.filter((name) => !new RegExp(`\\b${name}\\s*\\(`).test(schemaText)), []);
 check("التوقيع يكفيه «المراسلات» أو «الفرق»", modulesOfMutation("setSignaturePin"), ["messages", "teams"]);
-check("وتوقيع الشهادات كذلك", modulesOfMutation("signTeamCertificates"), ["messages", "teams"]);
+check("وعمليات الشهادة نفسها للفرق وحدها، كصفحتها", ["signTeamCertificates", "issueTeamCertificate", "cancelTeamCertificate", "saveClubCertificateInfo"]
+    .map((name) => modulesOfMutation(name)), [["teams"], ["teams"], ["teams"], ["teams"]]);
 check("وتوقيع الرسالة للمراسلات وحدها", modulesOfMutation("signMessage"), ["messages"]);
-check("وإلغاء الشهادة من «الفرق»", modulesOfMutation("cancelTeamCertificate"), ["teams"]);
 check("والحساب لا قسم له", modulesOfMutation("changePassword"), []);
 check("نادٍ أُطفئت مراسلاته يوقّع ما دامت «الفرق»", isAnyModuleEnabled('["messages"]', ["messages", "teams"]), true);
 check("ونادٍ أُطفئت فرقه يوقّع بالمراسلات", isAnyModuleEnabled('["teams","members"]', ["messages", "teams"]), true);

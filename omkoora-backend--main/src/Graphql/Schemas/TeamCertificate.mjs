@@ -12,6 +12,9 @@ export const typeDefs = gql`
         teamCertificates(status: String, idTeam: ID): [TeamCertificate!] @auth(requires: user)
         # شهادةٌ واحدة للعرض والطباعة، بصورتي التوقيع والختم.
         teamCertificate(id: ID!): TeamCertificate @auth(requires: user)
+        # فرقٌ تستحق شهادة انتساب (إيصالٌ معتمد أو انتسابٌ معتمد على المسار لتلك السنة) ولا
+        # شهادة حيّة لها — للنادي، ومن هذه السنة فصاعداً. idTeam: فريقٌ بعينه.
+        certificateCandidates(idTeam: ID): [CertificateCandidate!] @auth(requires: user)
         # هل يوقّع المستدعي الشهادات الآن، ولماذا لا — بلا رمز.
         certificateSigning: CertificateSigning @auth(requires: user)
         # بيانات الشهادة: لنادي المستدعي، أو لنادٍ بعينه للسوبر أدمن.
@@ -21,6 +24,9 @@ export const typeDefs = gql`
     extend type Mutation {
         # يتحقق من الرمز مرةً واحدة، ثم يوقّع كل المختار المنتظر (والختم إن خُوِّل به).
         signTeamCertificates(ids: [ID!]!, pin: String!): SignTeamCertificatesResult @auth(requires: user)
+        # «إصدار شهادة» لفريقٍ وسنة يستحقها ولا شهادة حيّة له فيها (اعتُمد قبل الشهادات، أو
+        # أُلغيت شهادته) — تُنشأ بانتظار التوقيع.
+        issueTeamCertificate(idTeam: ID!, year: Int!): TeamCertificate @auth(requires: user)
         # النادي يلغي شهادةً بسببٍ مكتوب — تبقى في السجل، ولا يراها الفريق سارية.
         cancelTeamCertificate(id: ID!, reason: String!): TeamCertificate @auth(requires: user)
         # رقم قرار الإشهار وسنته، والاسم بالإنجليزية، وسطر الإدارة — النادي لنفسه، والسوبر أدمن لأي نادٍ.
@@ -49,6 +55,15 @@ export const typeDefs = gql`
         # «أكمل بيانات الإشهار…» أو null حين تكتمل.
         problem:             String
         canEdit:             Boolean
+    }
+
+    type CertificateCandidate {
+        id_team:     ID
+        teamName:    String
+        year:        Int
+        # payment: إيصال انتسابٍ معتمد | road: انتسابٌ معتمد على المسار
+        source:      String
+        fee_waived:  Boolean
     }
 
     type CertificateSigning {

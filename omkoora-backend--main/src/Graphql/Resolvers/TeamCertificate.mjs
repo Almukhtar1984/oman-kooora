@@ -9,15 +9,19 @@ import DB from "../../Config/DBContact.mjs";
 import logger from "../../Config/logger.mjs";
 import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { CreateDirectNotification } from "../../Helpers/Notification.mjs";
-import { announceIssued, issueCertificates, logCertificateAction } from "../../Helpers/certificateIssuer.mjs";
+import { announceIssued, createPendingCertificate, issueCertificates, logCertificateAction } from "../../Helpers/certificateIssuer.mjs";
+import { normalizeClaimYear, roadCertificateYear } from "../../Helpers/clubFees.mjs";
+import { muscatYear } from "../../Helpers/omanTime.mjs";
 import { assetDataUrl } from "../../Helpers/signatureVault.mjs";
 import {
-    CERTIFICATE_CANCELLED, CERTIFICATE_ISSUED, CERTIFICATE_PENDING, DATA_MISSING_CODE, DOC_TYPE, STATUS_LABELS,
-    canReadCertificate, cancelProblem, cancelledNotice, certificateBody, certificateDataProblem, certificateHash,
-    certificateTitle, decreeTextOf, defaultDirectorateAr, directorateArOf, directorateEnOf, governorateOf,
-    normalizeCertificateInfo,
+    CERTIFICATE_CANCELLED, CERTIFICATE_ISSUED, CERTIFICATE_PENDING, DATA_MISSING_CODE, DOC_TYPE, LIVE_STATUSES,
+    STATUS_LABELS, canReadCertificate, cancelProblem, cancelledNotice, certificateBody, certificateCandidates,
+    certificateDataProblem, certificateHash, certificateTitle, decreeTextOf, defaultDirectorateAr, directorateArOf,
+    directorateEnOf, governorateOf, normalizeCertificateInfo,
 } from "../../Helpers/teamCertificate.mjs";
-import { ActionLog, Club, DocumentSignature, SignatureAsset, Team, TeamCertificate } from "../../Models/index.mjs";
+import {
+    ActionLog, Club, DocumentSignature, RequestFlow, RequestFlowEvent, RequestPayment, SignatureAsset, Team, TeamCertificate,
+} from "../../Models/index.mjs";
 import { certificateSignerState, loadSignatureCaller, prepareCertificateSign, recordCertificateSign } from "./Signature.mjs";
 
 const fail = (message, code, extra) => new ApolloError(message, code, extra);
@@ -131,6 +135,47 @@ const imageOf = (field) => async (view, args, context) => {
     return asset ? assetDataUrl(asset.file) : null;
 };
 
+// ---- ما يستحق شهادةً ولا شهادة له -------------------------------------------------
+
+/**
+ * لكل فريقٍ من فرق النادي (أو فريقٍ بعينه): السنوات التي يستحق فيها شهادة — إيصال انتسابٍ
+ * معتمد سنته تلك، أو انتسابٌ معتمد على المسار سنته تلك — ولا شهادة حيّة له فيها.
+ */
+const candidatesOf = async (idClub, { idTeam = null, minYear = null } = {}) => {
+    const scope = { id_club: idClub, ...(idTeam ? { id_team: idTeam } : {}) };
+    const [claims, flows, live, teams] = await Promise.all([
+        RequestPayment.findAll({ where: { ...scope, fee_type: "team_registration", status: "accepted" } }),
+        RequestFlow.findAll({
+            where: {
+                id_club: idClub, request_type: "team_registration", entity_type: "team", stage: "approved",
+                ...(idTeam ? { entity_id: idTeam } : {}),
+            },
+        }),
+        TeamCertificate.findAll({ where: { ...scope, status: LIVE_STATUSES }, attributes: ["id_team", "year", "status"] }),
+        Team.findAll({ where: { id_club: idClub, ...(idTeam ? { id: idTeam } : {}) }, attributes: ["id", "name"] }),
+    ]);
+    // سنة الطريق: سنة مطالبته، وإلا قاعدة نافذة المطالبة يوم الاعتماد النهائي.
+    const [approvals, payments] = await Promise.all([
+        flows.length ? RequestFlowEvent.findAll({ where: { id_flow: flows.map((flow) => flow.id), stage: "approved" } }) : [],
+        flows.some((flow) => flow.id_payment)
+            ? RequestPayment.findAll({ where: { id: flows.map((flow) => flow.id_payment).filter(Boolean) }, paranoid: false })
+            : [],
+    ]);
+    const roadFlows = flows.map((flow) => {
+        const approvedAt = approvals.find((event) => String(event.id_flow) === String(flow.id))?.createdAt || flow.updatedAt;
+        const payment = payments.find((row) => String(row.id) === String(flow.id_payment)) || null;
+        return {
+            id: flow.id, id_team: flow.entity_id || flow.id_team, fee_waived: flow.fee_waived, id_payment: flow.id_payment,
+            year: roadCertificateYear(payment, approvedAt || new Date()),
+        };
+    });
+    const names = new Map(teams.map((team) => [String(team.id), team.name]));
+    return certificateCandidates({ claims, flows: roadFlows, live, minYear })
+        // فريقٌ حُذف أو انتقل إلى نادٍ آخر لا يُصدر له هذا النادي شهادة.
+        .filter((entry) => names.has(entry.id_team))
+        .map((entry) => ({ ...entry, teamName: names.get(entry.id_team) }));
+};
+
 // ---- بيانات النادي -----------------------------------------------------------------
 
 const infoOf = (club, canEdit) => ({
@@ -201,6 +246,17 @@ export const resolvers = {
                 return (await viewsOf([row]))[0];
             } catch (error) {
                 return rethrow("teamCertificate")(error);
+            }
+        },
+
+        // فرقٌ تستحق شهادة انتساب ولا شهادة حيّة لها — للنادي وحده، ومن هذه السنة فصاعداً.
+        certificateCandidates: async (obj, { idTeam }, context) => {
+            try {
+                const who = await whoAsks(context);
+                if (who.role !== CLUB || !who.clubId) return [];
+                return await candidatesOf(who.clubId, { idTeam: idTeam || null, minYear: muscatYear() });
+            } catch (error) {
+                return rethrow("certificateCandidates")(error);
             }
         },
 
@@ -304,27 +360,65 @@ export const resolvers = {
             }
         },
 
+        // «إصدار شهادة» لفريقٍ وسنة: فريقٌ اعتُمد إيصاله قبل وجود الشهادات، أو أُلغيت شهادته
+        // الخاطئة. بشرط ما يستحقها لتلك السنة، وألّا تكون له شهادةٌ حيّة فيها — والقفل نفسه.
+        issueTeamCertificate: async (obj, { idTeam, year }, context) => {
+            try {
+                const who = await whoAsks(context);
+                const team = await Team.findByPk(idTeam, { attributes: ["id", "id_club", "name"] });
+                const owning = who.role === CLUB && team && String(team.id_club) === String(who.clubId);
+                if (!owning && who.role !== SUPER_ADMIN) {
+                    throw fail("إصدار الشهادة من صلاحية نادي الفريق", "CERTIFICATE_FORBIDDEN");
+                }
+                if (!team) throw fail("الفريق غير موجود", "TEAM_NOT_FOUND");
+                const wanted = normalizeClaimYear(year);
+                if (!wanted) throw fail("سنة الانتساب غير صحيحة", "YEAR_INVALID");
+
+                const live = await TeamCertificate.findOne({ where: { id_team: team.id, year: wanted, status: LIVE_STATUSES } });
+                if (live) {
+                    throw fail(`لـ${team.name || "هذا الفريق"} شهادة انتساب لعام ${wanted} ${STATUS_LABELS[live.status]} — ألغِها أولاً إن كانت خطأً`, "CERTIFICATE_EXISTS");
+                }
+                const entry = (await candidatesOf(team.id_club, { idTeam: team.id })).find((row) => row.year === wanted);
+                if (!entry) {
+                    throw fail(`لا إيصال انتسابٍ معتمد ولا انتساب معتمد على المسار لـ${team.name || "هذا الفريق"} لعام ${wanted}`, "CERTIFICATE_NOT_ELIGIBLE");
+                }
+
+                const made = await createPendingCertificate({
+                    id_club: team.id_club, id_team: team.id, year: wanted, source: entry.source,
+                    id_payment: entry.id_payment, id_flow: entry.id_flow, fee_waived: entry.fee_waived,
+                    id_user: context?.user?.id || null,
+                });
+                if (!made.created) throw fail(`لهذا الفريق شهادة انتساب لعام ${wanted} أُنشئت للتوّ`, "CERTIFICATE_EXISTS");
+                await logCertificateAction(context, made.certificate, { action_name: "issueTeamCertificate", action_type: "Create" });
+                return (await viewsOf([made.certificate]))[0];
+            } catch (error) {
+                return rethrow("issueTeamCertificate")(error);
+            }
+        },
+
         cancelTeamCertificate: async (obj, { id, reason }, context) => {
             try {
                 const who = await whoAsks(context);
-                const row = await TeamCertificate.findByPk(id);
-                const owning = who.role === CLUB && row && String(row.id_club) === String(who.clubId);
-                if (row && !owning && who.role !== SUPER_ADMIN) {
-                    throw fail("إلغاء الشهادة من صلاحية النادي صاحبها", "CERTIFICATE_FORBIDDEN");
-                }
-                const problem = cancelProblem(row, reason);
-                if (problem) throw fail(problem.message, problem.code);
-
-                const why = String(reason).trim().slice(0, 255);
-                const wasIssued = row.status === CERTIFICATE_ISSUED;
-                const [changed] = await TeamCertificate.update({
-                    status: CERTIFICATE_CANCELLED,
-                    cancelled_at: new Date(),
-                    cancel_reason: why,
-                    id_cancelled_by: context?.user?.id || null,
-                }, { where: { id: row.id, status: [CERTIFICATE_PENDING, CERTIFICATE_ISSUED] } });
-                if (!changed) throw fail("الشهادة ملغاة من قبل", "CERTIFICATE_CANCELLED");
-                await row.reload();
+                const why = String(reason ?? "").trim().slice(0, 255);
+                // يُقرأ الصف ويُلغى تحت قفله: توقيعٌ يجري في اللحظة نفسها ينتظر، فيُبلَّغ الفريق
+                // بحسب ما كانت عليه الشهادة فعلاً ساعة إلغائها.
+                const { row, wasIssued } = await DB.transaction(async (transaction) => {
+                    const locked = await TeamCertificate.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+                    const owning = who.role === CLUB && locked && String(locked.id_club) === String(who.clubId);
+                    if (locked && !owning && who.role !== SUPER_ADMIN) {
+                        throw fail("إلغاء الشهادة من صلاحية النادي صاحبها", "CERTIFICATE_FORBIDDEN");
+                    }
+                    const problem = cancelProblem(locked, reason);
+                    if (problem) throw fail(problem.message, problem.code);
+                    const issued = locked.status === CERTIFICATE_ISSUED;
+                    await locked.update({
+                        status: CERTIFICATE_CANCELLED,
+                        cancelled_at: new Date(),
+                        cancel_reason: why,
+                        id_cancelled_by: context?.user?.id || null,
+                    }, { transaction });
+                    return { row: locked, wasIssued: issued };
+                });
 
                 // الفريق لم يرَ شهادةً لم تُوقَّع، فلا يُبلَّغ بإلغائها.
                 if (wasIssued) void CreateDirectNotification({ id_team: row.id_team, body: cancelledNotice(row.year, why) });

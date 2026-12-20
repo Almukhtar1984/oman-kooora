@@ -254,6 +254,14 @@ export const defaultClaimYear = (now = new Date()) => {
     return muscat.getUTCMonth() >= 10 ? year + 1 : year;
 };
 
+/**
+ * سنة شهادة الانتساب المعتمد على المسار: سنة مطالبته إن عُرفت، وإلا القاعدة نفسها التي
+ * تقترحها نافذة المطالبة يوم الاعتماد — فريقٌ اعتُمد في 28 ديسمبر شهادته للسنة القادمة،
+ * لا لثلاثة أيام باقية من سنته.
+ */
+export const roadCertificateYear = (payment, approvedAt = new Date()) =>
+    claimYearOf(payment) ?? defaultClaimYear(approvedAt);
+
 const noteKey = (note) => String(note ?? "").trim();
 const entityKey = (claim) => (claim?.entity_id ? `${claim.entity_type || ""}:${claim.entity_id}` : "");
 
