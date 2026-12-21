@@ -1,6 +1,6 @@
 import {createStyles, Navbar, ScrollArea, Image, Tooltip, Box} from '@mantine/core';
 import { useRouter } from 'next/router';
-import { IconHome, IconChartBar, IconRobot, IconArticle, IconFilePencil, IconMail } from "@tabler/icons";
+import { IconHome, IconChartBar, IconRobot, IconArticle, IconFilePencil, IconMail, IconCreditCard } from "@tabler/icons";
 interface _params {
     language: string;
 }
@@ -195,6 +195,21 @@ const Sidebar = ({hidden, toggleSideBar, language}: Props) => {
                         }}
                     >
                         <IconChartBar color={theme.colors.cyan[5]} />
+                    </a>
+                </Tooltip>
+
+                <Tooltip withArrow label={"الدفع الإلكتروني"} position={"left"} zIndex={100}>
+                    <a
+                        className={cx(classes.link, { [classes.linkActive]: "/payment-gateway" === router.pathname })}
+                        href={"/payment-gateway"}
+                        key={"الدفع الإلكتروني"}
+                        onClick={(event) => {
+                            event.preventDefault()
+                            router.push("/payment-gateway")
+                            toggleSideBar()
+                        }}
+                    >
+                        <IconCreditCard color={theme.colors.cyan[5]} />
                     </a>
                 </Tooltip>
 
