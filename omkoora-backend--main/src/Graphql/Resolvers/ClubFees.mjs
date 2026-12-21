@@ -11,7 +11,7 @@ import {
     FINE, PRICED_TYPES, claimName, claimNote, feeLabel, fineProblem, priceLabel, isFeeType, normalizeAmount,
     canSubmitReceipt, canSubmitBatchReceipt, paymentDecision,
     OPEN_CLAIM_STATUSES, splitDuplicateClaims, billingSummary, withdrawVerdict, sameClaimPhrase,
-    TEAM_REGISTRATION, claimYearOf, normalizeClaimYear,
+    TEAM_REGISTRATION, claimYearOf, normalizeClaimYear, isPaidOnline, paidOnlineRefusal,
     PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
 } from "../../Helpers/clubFees.mjs";
 import {
@@ -403,6 +403,9 @@ export const resolvers = {
                     paid_at: new Date(),
                     // The previous rejection is answered by this receipt.
                     decision_note: null,
+                    // وإيصالٌ حقيقي يحلّ محلّ دفعةٍ تجريبية.
+                    payment_method: null,
+                    gateway_txn_id: null,
                 });
 
                 const team = payment.id_team ? await Team.findByPk(payment.id_team) : null;
@@ -491,6 +494,11 @@ export const resolvers = {
                         "PAYMENT_DECISION_INVALID"
                     );
                 }
+                // ما دُفع عبر البوابة وصل مالُه: ردّه يعيد المطالبة فيدفعها الفريق مرتين.
+                if (decision.rejected && isPaidOnline(payment)) {
+                    const refusal = paidOnlineRefusal(payment);
+                    throw new ApolloError(refusal.message, refusal.code);
+                }
 
                 const changes = {
                     status: decision.status,
@@ -499,7 +507,9 @@ export const resolvers = {
                     id_decided_by: context?.user?.id || null,
                     // A rejected receipt leaves the payment owed, and the
                     // previous receipt is cleared so the team sends a new one.
-                    ...(decision.rejected ? { receipt: null, reference_number: null, paid_at: null } : {}),
+                    ...(decision.rejected ? {
+                        receipt: null, reference_number: null, paid_at: null, payment_method: null, gateway_txn_id: null,
+                    } : {}),
                 };
 
                 // شهادة الانتساب (العميل، 2026-12-20): إيصال مطالبةٍ مستقلة بـ«انتساب فريق للنادي»

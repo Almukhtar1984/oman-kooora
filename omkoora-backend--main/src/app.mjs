@@ -27,6 +27,7 @@ import { buildLoaders } from './Helpers/loaders.mjs'
 import { FILE_ROUTE as MEETING_FILE_ROUTE, meetingFileHandler } from './Helpers/meetingFiles.mjs'
 import { signedFileHandler } from './Helpers/privateFiles.mjs'
 import { resizedImage } from './Helpers/resizedImage.mjs'
+import { mountPaymobWebhook } from './Helpers/paymobWebhook.mjs'
 import { MeetingFile } from './Models/index.mjs'
 import { numberUnnumberedMembers } from './Helpers/membershipNumber.mjs'
 import {
@@ -137,6 +138,8 @@ let socket = null;
         app.get('/health', (req, res) => {
             res.status(200).json({ status: 'ok' });
         });
+        // إشعار بوابة الدفع: قبل وسيط الدخول، فتوقيعه هو الإذن لا رمز الدخول.
+        mountPaymobWebhook(app);
 
         app.use(express.urlencoded({
             extended: true,

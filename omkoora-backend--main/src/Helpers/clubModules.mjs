@@ -114,6 +114,8 @@ export const MODULE_MUTATIONS = {
         "createPlayerRelease", "decidePlayerRelease",
         "saveClubFee", "createRequestPayment", "submitPaymentReceipt", "submitPaymentsReceipt", "decidePayment",
         "createRequestPayments", "withdrawRequestPayment",
+        // الدفع الإلكتروني (2026-12-21): يسدّد المطالبة نفسها التي يسدّدها الإيصال.
+        "startOnlinePayment", "refreshOnlinePayment",
         "advanceRequestFlow",
         // شهادة انتساب الفريق (العميل، 2026-12-20): توقيعها وإصدارها وإلغاؤها وبياناتها من
         // «الفرق»، كصفحتها ومدفوعاتها.

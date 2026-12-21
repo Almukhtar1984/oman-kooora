@@ -15,7 +15,7 @@ import {
     SUBMITTED, CLUB_PROCESSING, CANCELLED,
 } from "../../Helpers/requestFlow.mjs";
 import { pendingApprover } from "../../Helpers/transferFlow.mjs";
-import { feeLabel, feeTypeFor } from "../../Helpers/clubFees.mjs";
+import { feeLabel, feeTypeFor, isPaidOnline } from "../../Helpers/clubFees.mjs";
 import { memberFile, playerFile, releaseFile, teamFile, transferFile } from "../../Helpers/requestFile.mjs";
 import { parseRequirements } from "../../Helpers/memberRegistration.mjs";
 
@@ -231,7 +231,10 @@ const withLabels = (flow, { side = null, transfer = null, idClub = null, suggest
 const actionsFor = (flow, side, transfer, idClub, sendingFee = null) => {
     if (side === "chain") return chainActions(transfer, idClub, sendingFee);
     if (side !== "team" && side !== "club") return [];
-    const list = availableActions(flow, side).map((action) => ({ ...action, needsTeam: false, feeOptional: false }));
+    const list = availableActions(flow, side)
+        // ما دُفع إلكترونياً لا إيصال فيه يُردّ (requestFlowRunner يرفضه أيضاً).
+        .filter((action) => !(action.kind === "return_receipt" && isPaidOnline(flow.payment)))
+        .map((action) => ({ ...action, needsTeam: false, feeOptional: false }));
     // الانتقال في مراجعته المبدئية يمضي بسلسلة الناديين، لا بزرّ «قبول مبدئي»
     // يتخطّاها — يبقى منه الإلغاء وحده.
     if (flow.entity_type === "transfer" && flow.stage === SUBMITTED) {

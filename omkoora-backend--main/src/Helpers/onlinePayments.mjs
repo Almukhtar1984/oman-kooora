@@ -1,0 +1,306 @@
+// تشغيل الدفع الإلكتروني: من ضغطة «ادفع إلكترونياً» إلى «مدفوعة بانتظار اعتماد النادي».
+//
+// القرارات المحضة في paymob.mjs وclubFees.mjs، والشبكة في Config/paymob.mjs، وهذا
+// الملف يجمعها على قاعدة البيانات. وللسداد طريقٌ واحد: settle — يدخله إشعار البوابة
+// بعد التحقق من توقيعه، ويدخله ردّ الاستعلام الذي سألناه نحن. ولا يدخله شيء من رابط
+// العودة: ما في رابط المتصفح يُعرض ولا يُصدَّق.
+
+import crypto from "crypto";
+import { ApolloError } from "apollo-server-express";
+
+import DB from "../Config/DBContact.mjs";
+import logger from "../Config/logger.mjs";
+import { appUrl } from "../Config/runtime.mjs";
+import { createIntention, inquireByOrder } from "../Config/paymob.mjs";
+import {
+    Club, PaymentGatewayAccount, PaymentGatewayEvent, PaymentTransaction, RequestPayment, Team, User,
+} from "../Models/index.mjs";
+import { CreateDirectNotification } from "./Notification.mjs";
+import { onGatewayPaid } from "./requestFlowRunner.mjs";
+import { decryptSecret } from "./Secrets.mjs";
+import {
+    canPayOnline, feeLabel, METHOD_ONLINE, METHOD_ONLINE_TEST, PAYMENT_SUBMITTED, PAYMENT_WAITING,
+} from "./clubFees.mjs";
+import {
+    checkoutUrl, CURRENCY, intentionBody, matchProblem, PROVIDER, readTransaction, toMinorUnits, verifyHmac,
+} from "./paymob.mjs";
+
+export const TX_PENDING = "pending";
+export const TX_PAID = "paid";
+export const TX_FAILED = "failed";
+
+// بين استعلامين عن المعاملة نفسها: صفحة النتيجة تُحدَّث مراراً، ولا يُسأل Paymob كل مرة.
+const INQUIRY_GAP_MS = 15000;
+
+export const WEBHOOK_ROUTE = "/webhooks/paymob";
+export const webhookUrl = () =>
+    `${(process.env.PUBLIC_API_URL || "https://api.omkooora.com").replace(/\/+$/, "")}${WEBHOOK_ROUTE}`;
+export const redirectionUrl = (origin) => `${appUrl("team", origin)}/payment/result`;
+
+// ——— الحساب ———
+
+/** مفاتيح الحساب مفكوكةً — لا تخرج من الخادم. */
+export const accountKeys = (account) => ({
+    secretKey: decryptSecret(account?.secret_key),
+    publicKey: account?.public_key || null,
+    hmacSecret: decryptSecret(account?.hmac_secret),
+    apiKey: decryptSecret(account?.api_key),
+    integrationIds: [account?.integration_card, account?.integration_omannet].filter(Boolean),
+});
+
+/** ما ينقص الحساب ليُدفع به — أسماءٌ تُعرض للسوبر أدمن. */
+export const missingKeys = (account) => {
+    const keys = accountKeys(account);
+    return [
+        !keys.secretKey && "المفتاح السري",
+        !keys.publicKey && "المفتاح العام",
+        !keys.hmacSecret && "سرّ HMAC",
+        !keys.integrationIds.length && "رقم التكامل",
+    ].filter(Boolean);
+};
+
+/** الحساب المفعّل المكتمل لفرق هذا النادي، أو null: لا زرّ ولا دفع. */
+export const activeAccount = async (idClub) => {
+    const account = await PaymentGatewayAccount.findOne({ where: { provider: PROVIDER, active: true } });
+    if (!account || missingKeys(account).length) return null;
+    return !account.id_club || String(account.id_club) === String(idClub) ? account : null;
+};
+
+// ——— السجلّ ———
+
+export const recordEvent = async ({ source, verified, payload, facts = null, type = null, ip = null }) =>
+    PaymentGatewayEvent.create({
+        provider: PROVIDER, source, verified, payload,
+        event_type: type ? String(type).slice(0, 40) : null,
+        gateway_txn_id: facts?.txnId?.slice(0, 40) || null,
+        gateway_order_id: facts?.orderId?.slice(0, 40) || null,
+        special_reference: facts?.reference?.slice(0, 64) || null,
+        ip: ip ? String(ip).slice(0, 64) : null,
+    });
+
+/** الحسابات التي يصحّ بسرّها توقيع هذا الإشعار — فارغةٌ حين لا يصحّ بأيّها. */
+export const signingAccounts = async (obj, hmac) => {
+    const accounts = await PaymentGatewayAccount.findAll({ where: { provider: PROVIDER } });
+    return accounts
+        .filter((account) => verifyHmac(obj, hmac, decryptSecret(account.hmac_secret)))
+        .map((account) => account.id);
+};
+
+// ——— التسوية ———
+
+/**
+ * يحتسب عمليةً موثوقة على معاملتها ومطالبتها — مرةً واحدة مهما تكرر الإشعار.
+ *
+ * قفلُ صفّ المعاملة يجعل إشعارين متزامنين يمرّان واحداً بعد الآخر، ورقمُ العملية فريدٌ
+ * في الجدول. والمال الذي وصل لا يضيع: مطالبةٌ لم تعد تنتظر الدفع (رُفع إيصالها، أو
+ * سُحبت، أو دُفعت من نافذةٍ أخرى) تبقى كما هي، وتُعلَّم المعاملة ويُبلَّغ النادي.
+ *
+ * @returns {{outcome: string, tx?: object, claim?: object}}
+ */
+export const settle = async (facts, { accountIds }) => {
+    let result;
+    try {
+        result = await DB.transaction(async (transaction) => {
+            const locked = { transaction, lock: transaction.LOCK.UPDATE };
+            const tx = facts.orderId
+                ? await PaymentTransaction.findOne({ where: { provider: PROVIDER, gateway_order_id: facts.orderId }, ...locked })
+                : null;
+            if (!tx) return { outcome: "unknown_order" };
+
+            const problem = matchProblem(tx, facts, accountIds);
+            if (problem) {
+                if (tx.status !== TX_PAID) await tx.update({ attention: problem }, { transaction });
+                return { outcome: problem, tx };
+            }
+            if (tx.status === TX_PAID) {
+                // بعد السداد: استرجاعٌ من لوحة Paymob، أو عمليةٌ ثانية ناجحة على الطلب نفسه.
+                // كلاهما يُعلَّم مرةً ليُنظر فيه، ولا يمسّ المطالبة.
+                const flag = facts.outcome === "reversed" ? "reversed"
+                    : facts.outcome === "success" && tx.gateway_txn_id !== facts.txnId ? "second_charge" : null;
+                if (!flag || tx.attention === flag) return { outcome: "duplicate", tx };
+                await tx.update({ attention: flag }, { transaction });
+                return { outcome: flag, tx };
+            }
+            if (facts.outcome === "failure") {
+                // محاولةٌ فشلت، وللدافع أن يعيد في الصفحة نفسها: نجاحٌ بعدها يُحتسب.
+                await tx.update({ status: TX_FAILED, failure_reason: facts.reason }, { transaction });
+                return { outcome: "failed", tx };
+            }
+            if (facts.outcome !== "success") return { outcome: facts.outcome, tx };
+
+            const claim = await RequestPayment.findByPk(tx.id_payment, { paranoid: false, ...locked });
+            const paidAt = new Date();
+            const open = Boolean(claim) && !claim.deletedAt && claim.status === PAYMENT_WAITING
+                && toMinorUnits(claim.amount) === Number(tx.amount_minor);
+
+            await tx.update({
+                status: TX_PAID, gateway_txn_id: facts.txnId, paid_at: paidAt, failure_reason: null,
+                attention: open ? null : "claim_not_waiting",
+            }, { transaction });
+            if (open) {
+                await claim.update({
+                    status: PAYMENT_SUBMITTED,
+                    payment_method: tx.mode === "live" ? METHOD_ONLINE : METHOD_ONLINE_TEST,
+                    gateway_txn_id: facts.txnId,
+                    // به يبحث النادي في «المدفوعات» كما يبحث برقم التحويل.
+                    reference_number: facts.txnId,
+                    receipt: null,
+                    paid_at: paidAt,
+                    decision_note: null,
+                }, { transaction });
+            }
+            return { outcome: open ? "paid" : "paid_unapplied", tx, claim };
+        });
+    } catch (error) {
+        // رقم العملية احتُسب على معاملةٍ أخرى: القاعدة ترفضه ثانيةً.
+        if (error?.name !== "SequelizeUniqueConstraintError") throw error;
+        result = { outcome: "duplicate" };
+    }
+
+    await afterSettle(result, facts);
+    return result;
+};
+
+// إشعارٌ مكرر بعد السداد بهذه المدة يُكمل مساراً توقّف. وقبلها قد يكون الأول ما زال
+// يحرّكه: إشعاران في لحظةٍ واحدة كانا يكتبان الحدث في الخط مرتين.
+const RESUME_AFTER_MS = 60000;
+
+const QUIET = ["paid", "duplicate", "failed", "pending"];
+
+/** ما بعد حفظ التسوية: الطريق والإشعارات. وتعثّرها لا يُضيع دفعةً حُفظت. */
+const afterSettle = async ({ outcome, tx, claim }, facts) => {
+    if (!QUIET.includes(outcome)) {
+        logger.warn(`paymob: ${outcome} — order ${facts.orderId}, transaction ${facts.txnId}`);
+    }
+    try {
+        if (outcome === "duplicate" && tx) {
+            // إشعارٌ مكرر: لا أثر له — إلا طلباً دُفع ولم ينتقل على مساره، فيُنقل الآن.
+            if (Date.now() - new Date(tx.paid_at).getTime() < RESUME_AFTER_MS) return;
+            const paid = await RequestPayment.findByPk(tx.id_payment);
+            if (paid?.status === PAYMENT_SUBMITTED && paid.gateway_txn_id === tx.gateway_txn_id) await onGatewayPaid(paid);
+            return;
+        }
+        if (outcome !== "paid" && outcome !== "paid_unapplied" && outcome !== "second_charge") return;
+
+        const team = await Team.findByPk(tx.id_team);
+        const what = claim ? `رسوم ${feeLabel(claim.fee_type)}` : "رسوم";
+        const sum = `${Number(tx.amount)} ر.ع`;
+        void CreateDirectNotification({
+            id_club: tx.id_club,
+            body: ((tx.mode === "live" ? "" : "[تجريبي — بلا مال] ") + (outcome === "paid"
+                ? `${team?.name || "فريق"} دفع ${what} إلكترونياً (${sum}) — رقم العملية ${facts.txnId} — بانتظار اعتمادك`
+                : `وصلت دفعة إلكترونية من ${team?.name || "فريق"} (${sum}) على مطالبةٍ سُدّدت أو سُحبت — رقم العملية ${facts.txnId} — راجع إدارة المنصة`)
+            ).slice(0, 255),
+        });
+        if (outcome === "paid") await onGatewayPaid(claim);
+    } catch (error) {
+        logger.error(`paymob afterSettle(${tx?.id}): ${error?.message || error}`);
+    }
+};
+
+/**
+ * يسأل Paymob عن معاملةٍ لم يصل إشعارها، ويسوّيها بالطريق نفسه. ولا يرمي: بلا مفتاح
+ * API، أو قبل مضيّ المهلة، أو بلا ردّ — يبقى الحال كما هو.
+ */
+export const inquire = async (tx, { now = Date.now() } = {}) => {
+    try {
+        if (!tx || tx.status === TX_PAID || !tx.gateway_order_id) return null;
+        if (tx.inquired_at && now - new Date(tx.inquired_at).getTime() < INQUIRY_GAP_MS) return null;
+        const account = await PaymentGatewayAccount.findByPk(tx.id_account);
+        const { apiKey } = accountKeys(account);
+        if (!apiKey) return null;
+
+        await tx.update({ inquired_at: new Date(now) });
+        const obj = await inquireByOrder(apiKey, tx.gateway_order_id);
+        if (!obj) return null;
+        const facts = readTransaction(obj);
+        await recordEvent({ source: "inquiry", verified: true, payload: JSON.stringify(obj), facts, type: "TRANSACTION" });
+        return await settle(facts, { accountIds: [account.id] });
+    } catch (error) {
+        logger.error(`paymob inquire(${tx?.id}): ${error?.message || error}`);
+        return null;
+    }
+};
+
+// ——— البدء ———
+
+const refuse = (verdict) => { throw new ApolloError(verdict.message, verdict.code); };
+
+/**
+ * يفتح دفعةً لمطالبةٍ واحدة: معاملةٌ برقمها، ثم طلب الدفع عند Paymob، ثم رابط صفحتها.
+ * المبلغ من المطالبة في القاعدة، ولا يأخذ من الواجهة إلا رقمها.
+ */
+export const startPayment = async ({ idPayment, idTeam, idUser, origin }) => {
+    const wanted = await RequestPayment.findByPk(idPayment);
+    const seen = canPayOnline(wanted, { idTeam });
+    if (!seen.ok) refuse(seen);
+
+    const account = await activeAccount(wanted.id_club);
+    if (!account) refuse({ code: "ONLINE_PAYMENT_OFF", message: "الدفع الإلكتروني غير متاح الآن — ارفع إيصال التحويل" });
+
+    // محاولةٌ سابقة قد تكون نجحت ولم يصل إشعارها: يُسأل عنها قبل أن يدفع الفريق ثانية.
+    const previous = await PaymentTransaction.findOne({
+        where: { id_payment: idPayment, status: [TX_PENDING, TX_FAILED] }, order: [["createdAt", "DESC"]],
+    });
+    if (previous) await inquire(previous);
+
+    const { tx, claim } = await DB.transaction(async (transaction) => {
+        const row = await RequestPayment.findByPk(idPayment, { transaction, lock: transaction.LOCK.UPDATE });
+        const verdict = canPayOnline(row, { idTeam });
+        if (!verdict.ok) refuse(verdict);
+        const id = crypto.randomUUID();
+        const created = await PaymentTransaction.create({
+            id,
+            id_payment: row.id,
+            id_team: row.id_team,
+            id_club: row.id_club,
+            id_user: idUser || null,
+            id_account: account.id,
+            provider: PROVIDER,
+            mode: account.mode,
+            amount: row.amount,
+            amount_minor: toMinorUnits(row.amount),
+            currency: CURRENCY,
+            special_reference: `omk-${id}`,
+            status: TX_PENDING,
+        }, { transaction });
+        return { tx: created, claim: row };
+    });
+
+    const keys = accountKeys(account);
+    try {
+        const [team, club, user] = await Promise.all([
+            Team.findByPk(claim.id_team), Club.findByPk(claim.id_club), idUser ? User.findByPk(idUser) : null,
+        ]);
+        const intention = await createIntention(keys.secretKey, intentionBody({
+            amountMinor: tx.amount_minor,
+            integrationIds: keys.integrationIds,
+            reference: tx.special_reference,
+            label: `رسوم ${feeLabel(claim.fee_type)}`,
+            teamName: team?.name,
+            clubName: club?.name,
+            email: user?.email,
+            phone: team?.phone,
+            notificationUrl: webhookUrl(),
+            // في المسار لا في الاستعلام: Paymob تُلحق معطياتها بعد «?».
+            redirectionUrl: `${redirectionUrl(origin)}/${tx.id}`,
+        }));
+        await tx.update({ intention_id: intention.id, gateway_order_id: intention.orderId });
+        return { id: tx.id, checkout_url: checkoutUrl({ publicKey: keys.publicKey, clientSecret: intention.clientSecret }) };
+    } catch (error) {
+        logger.error(`paymob startPayment(${tx.id}): ${error?.message || error}`);
+        await tx.update({ status: TX_FAILED, failure_reason: String(error?.message || "intention failed").slice(0, 255) });
+        throw new ApolloError("تعذّر فتح صفحة الدفع الآن — حاول بعد قليل، أو ارفع إيصال التحويل", "GATEWAY_UNAVAILABLE");
+    }
+};
+
+/** معاملة هذا الفريق برقمها عندنا، أو برقمنا عند Paymob، أو برقم طلبها — وإلا null. */
+export const findTeamTransaction = async (ref, idTeam) => {
+    const value = String(ref ?? "").trim();
+    if (!value || value.length > 64 || !idTeam) return null;
+    for (const key of ["id", "special_reference", "gateway_order_id"]) {
+        const tx = await PaymentTransaction.findOne({ where: { [key]: value, id_team: idTeam } });
+        if (tx) return tx;
+    }
+    return null;
+};
