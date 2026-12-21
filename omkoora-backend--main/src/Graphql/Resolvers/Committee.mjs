@@ -1,6 +1,18 @@
 import { ApolloError, AuthenticationError } from 'apollo-server-express';
 import logger from "../../Config/logger.mjs";
 import { Committee, CommitteeMember, Club, ClubManagement } from '../../Models/index.mjs';
+import { assertClubScope, clubForNewRecord, forbid } from "../../Helpers/accessScope.mjs";
+
+// اللجان ولجانها للنادي: يُفحص نادي اللجنة نفسها، لا ما في الطلب.
+const assertCommittee = async (context, idCommittee) => {
+    const committee = idCommittee ? await Committee.findByPk(idCommittee) : null;
+    await assertClubScope(context, committee?.id_club, "هذه اللجنة ليست من لجان ناديك");
+};
+const assertCommitteeMember = async (context, id) => {
+    const member = id ? await CommitteeMember.findByPk(id) : null;
+    if (!member) await assertClubScope(context, null);
+    else await assertCommittee(context, member.id_committee);
+};
 
 // Resolve the club a request may write to: a club admin (role "2") is always
 // scoped to their own club; a super-admin (role "1") may pass any idClub.
@@ -75,6 +87,8 @@ export const resolvers = {
 
     Mutation: {
         createCommittee: async (obj, { idClub, name }, context, info) => {
+            idClub = await clubForNewRecord(context, idClub);
+
             try {
                 const { user, isAuth } = context;
                 if (!isAuth || !user) return new AuthenticationError("Authentication required");
@@ -87,6 +101,8 @@ export const resolvers = {
             }
         },
         updateCommittee: async (obj, { id, name }, context, info) => {
+            await assertCommittee(context, id);
+
             try {
                 const result = await Committee.update({ name }, { where: { id } });
                 return { status: result[0] === 1 };
@@ -96,6 +112,8 @@ export const resolvers = {
             }
         },
         deleteCommittee: async (obj, { id }, context, info) => {
+            await assertCommittee(context, id);
+
             try {
                 // remove members first (defensive; FK cascade also covers this)
                 await CommitteeMember.destroy({ where: { id_committee: id } });
@@ -108,6 +126,8 @@ export const resolvers = {
         },
 
         createCommitteeMember: async (obj, { idCommittee, name, phone }, context, info) => {
+            await assertCommittee(context, idCommittee);
+
             try {
                 const { user, isAuth } = context;
                 if (!isAuth || !user) return new AuthenticationError("Authentication required");
@@ -118,6 +138,9 @@ export const resolvers = {
             }
         },
         updateCommitteeMember: async (obj, { id, name, phone, idCommittee }, context, info) => {
+            await assertCommitteeMember(context, id);
+            if (idCommittee) await assertCommittee(context, idCommittee);
+
             try {
                 const payload = {};
                 if (name !== undefined) payload.name = name;
@@ -131,6 +154,8 @@ export const resolvers = {
             }
         },
         deleteCommitteeMember: async (obj, { id }, context, info) => {
+            await assertCommitteeMember(context, id);
+
             try {
                 const result = await CommitteeMember.destroy({ where: { id } });
                 return { status: result === 1 };

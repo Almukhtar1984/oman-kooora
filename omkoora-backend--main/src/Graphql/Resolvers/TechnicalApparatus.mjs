@@ -5,7 +5,9 @@ import dotenv from 'dotenv'
 import logger from "../../Config/logger.mjs";
 
 import {Members, Person, Players, Team, TechnicalApparatus, AttachmentPerson} from '../../Models/index.mjs';
-import { isLockedForCaller, LOCKED_MESSAGE, LOCKED_CODE } from "../../Helpers/memberLock.mjs";
+import {
+    assertMayRegisterInto, assertRecordScope, assertRecordsScope, assertStatusByCaller, keepTeam,
+} from "../../Helpers/accessScope.mjs";
 import { removeFile, savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 
 dotenv.config();
@@ -13,16 +15,6 @@ dotenv.config();
 const {Op, col} = sequelize;
 
 
-// A record the club has approved is out of the team's hands.
-const assertNotLocked = async (context, find, id) => {
-    const role = context?.user?.role;
-    if (role !== "3") return;                       // only a team account is limited
-    const row = await find(id);
-    if (!row) return;
-    if (isLockedForCaller(role, row.status)) {
-        throw new ApolloError(LOCKED_MESSAGE, LOCKED_CODE);
-    }
-};
 
 export const resolvers = {
     Query: {
@@ -109,7 +101,10 @@ export const resolvers = {
     },
 
     Mutation: {
+        // عامّ: نموذج التسجيل في الموقع، وإضافة عضو جهازٍ فني من اللوحتين.
         createTechnicalApparatus: async (obj, {content}, context, info) =>  {
+            await assertMayRegisterInto(context, content?.id_team);
+
             try {
                 const onePerson = await Person.findOne({ where: {card_number: content.person.card_number, phone: content.person.phone} })
                 if (onePerson) {
@@ -151,9 +146,13 @@ export const resolvers = {
             }
         },
 
-        updateTechnicalApparatus: async (obj, {id, idPerson, content}, context, info) =>  {
+        updateTechnicalApparatus: async (obj, {id, idPerson: asked, content}, context, info) =>  {
+            const row = await TechnicalApparatus.findByPk(id);
+            await assertRecordScope(context, row);
+            keepTeam(context, content, row);
+            const idPerson = row ? row.id_person : asked;
+
             try {
-                await assertNotLocked(context, (x) => TechnicalApparatus.findByPk(x), id);
 
                 let person = null
                 if (content.person) {
@@ -188,6 +187,9 @@ export const resolvers = {
         },
 
         changeStatusTechnicalApparatus: async (obj, {id, status, note}, context, info) =>  {
+            await assertRecordScope(context, await TechnicalApparatus.findByPk(id));
+            assertStatusByCaller(context, status);
+
             try {
 
                 let result = await TechnicalApparatus.update({status, note}, { where: { id } })
@@ -202,6 +204,9 @@ export const resolvers = {
         },
 
         changeStatusTechnicalApparatusBulk: async (obj, {ids, status, note}, context, info) =>  {
+            assertStatusByCaller(context, status)
+            await assertRecordsScope(context, await TechnicalApparatus.findAll({ where: { id: { [Op.in]: ids || [] } } }))
+
             try {
                 if (!ids || ids.length === 0) {
                     return { success: 0, total: 0 }
@@ -219,6 +224,9 @@ export const resolvers = {
 
         // Bulk-assign the same classification (الصفة/الدور) to many rows.
         changeClassificationTechnicalApparatusBulk: async (obj, {ids, classification}, context, info) =>  {
+            // الصفة تنظيمٌ لا اعتماد: تُغيَّر بعد الاعتماد أيضاً، في النطاق.
+            await assertRecordsScope(context, await TechnicalApparatus.findAll({ where: { id: { [Op.in]: ids || [] } } }), { lock: false })
+
             try {
                 if (!ids || ids.length === 0) {
                     return { success: 0, total: 0 }
@@ -240,10 +248,10 @@ export const resolvers = {
         },
 
         deleteTechnicalApparatus: async (obj, {id}, context, info) =>  {
-            try {
-                await assertNotLocked(context, (x) => TechnicalApparatus.findByPk(x), id);
+            const technicalApparatus = await TechnicalApparatus.findByPk(id)
+            await assertRecordScope(context, technicalApparatus)
 
-                const technicalApparatus = await TechnicalApparatus.findByPk(id)
+            try {
                 const result = await TechnicalApparatus.destroy({ where: { id } })
 
                 if (result === 1) {
@@ -262,6 +270,8 @@ export const resolvers = {
         // Attachments for a technical-staff member — same storage + safe upload
         // as player attachments, keyed by id_technical_apparatus.
         addAttachmentTechnical: async (obj, {idTechnical, attachments}, context, info) => {
+            if (idTechnical) await assertRecordScope(context, await TechnicalApparatus.findByPk(idTechnical), { lock: false });
+
             try {
                 if (!idTechnical) throw new ApolloError("معرف عضو الجهاز الفني مطلوب", "TECHNICAL_REQUIRED");
 
@@ -285,8 +295,11 @@ export const resolvers = {
         },
 
         deleteAttachmentTechnical: async (obj, {id}, context, info) => {
+            const attachment = await AttachmentPerson.findByPk(id);
+            await assertRecordScope(context, attachment?.id_technical_apparatus
+                ? await TechnicalApparatus.findByPk(attachment.id_technical_apparatus, { paranoid: false }) : null, { lock: false });
+
             try {
-                const attachment = await AttachmentPerson.findByPk(id);
                 const result = await AttachmentPerson.destroy({ where: { id } });
 
                 if (result === 1 && attachment?.content) {

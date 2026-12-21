@@ -21,6 +21,8 @@ import { ApolloError } from "apollo-server-express";
 
 import { ClubManagement, League, Members, Players, Team, TechnicalApparatus } from "../Models/index.mjs";
 import { callerClubId, callerTeamId } from "./clubScope.mjs";
+import { isLockedForCaller, LOCKED_CODE, LOCKED_MESSAGE } from "./memberLock.mjs";
+import { clientIp, registrationThrottle } from "./authThrottle.mjs";
 
 export const SUPER_ADMIN = "1";
 export const CLUB = "2";
@@ -150,3 +152,58 @@ export const clubForNewRecord = async (context, requested, message = "هذا ا�
 /** الفريق الذي يعمل له حسابٌ ما، أو ناديه — بالقاعدة نفسها التي يُسأل بها المستدعي. */
 export const teamOfAccount = (user) => callerTeamId({ isAuth: true, user });
 export const clubOfAccount = (user) => callerClubId({ isAuth: true, user });
+
+// ── سجلّات الفرق: لاعب، عضو، جهاز فني ──
+
+/**
+ * سجلٌّ في فريق: لمن فريقه في نطاقه. والفريق لا يمسّ ما اعتمده ناديه (memberLock.mjs)
+ * حيث يُطلب القفل — التعديل والحذف وتغيير الحالة.
+ */
+export const assertRecordScope = async (context, row, { lock = true } = {}, message = "هذا السجلّ ليس في ناديك أو فريقك") => {
+    await assertTeamScope(context, row?.id_team, { team: true }, message);
+    if (lock && row && isLockedForCaller(callerRole(context), row.status)) forbid(LOCKED_MESSAGE, LOCKED_CODE);
+};
+
+/** مجموعة سجلّات: كلها في النطاق، أو لا يُكتب منها شيء. */
+export const assertRecordsScope = async (context, rows, options = {}) => {
+    for (const row of rows) await assertRecordScope(context, row, options);
+};
+
+/** الحالة التي يكتبها الفريق على أهله: يرفع إلى ناديه ويرفض، ولا يعتمد أحداً. */
+export const assertStatusByCaller = (context, status) => {
+    if (callerRole(context) === TEAM && status === "accepted") {
+        forbid("الاعتماد للنادي — «قبول» من الفريق يرفع السجلّ إليه", "APPROVAL_IS_CLUBS");
+    }
+};
+
+/**
+ * نقل السجلّ إلى فريقٍ آخر بحقل id_team: طلب انتقالٍ له طريقه، لا تعديل. يُحذف الحقل إن
+ * أُعيد كما هو (النماذج ترسله)، ويُرفض إن غيّر الفريق — إلا من السوبر أدمن.
+ */
+export const keepTeam = (context, content, row) => {
+    if (!content || !("id_team" in content) || callerRole(context) === SUPER_ADMIN) return;
+    if (content.id_team && !sameId(content.id_team, row?.id_team)) forbid("النقل إلى فريقٍ آخر بطلب انتقال", "MOVE_IS_A_TRANSFER");
+    delete content.id_team;
+};
+
+/**
+ * تسجيل شخصٍ في فريق — من لوحةٍ أو من نموذج الموقع العام بلا دخول.
+ *
+ * المسجَّل الدخول في نطاقه. والمجهول في فريقٍ قائم، بعددٍ محدود من كل عنوان، وسجلّه
+ * يبدأ «منتظراً» حتى يقبله ناديه.
+ */
+export const assertMayRegisterInto = async (context, idTeam) => {
+    if (context?.isAuth && context?.user) return assertTeamScope(context, idTeam, { team: true });
+    if (registrationThrottle.attempt({ ip: clientIp(context) })) forbid("محاولات كثيرة — انتظر قليلاً ثم حاول مرة أخرى", "TOO_MANY_ATTEMPTS");
+    if (!idTeam || !(await Team.findByPk(idTeam))) forbid("اختر الفريق من فرق النادي", "TEAM_REQUIRED");
+};
+
+/**
+ * سجلٌّ يحمل ناديه وفريقه (مصروف، دفعة): في فريقٍ من فرق النادي أو في الفريق نفسه، أو
+ * للنادي نفسه حين لا فريق له. وناديه وفريقه معاً يتّفقان.
+ */
+export const assertOwnersScope = async (context, { id_club, id_team } = {}, message = "هذا السجلّ ليس لناديك أو فريقك") => {
+    if (!id_team) return assertClubScope(context, id_club, message);
+    await assertTeamScope(context, id_team, { team: true }, message);
+    if (id_club && callerRole(context) !== SUPER_ADMIN && !sameId(id_club, await clubIdOfTeam(id_team))) forbid(message);
+};

@@ -11,11 +11,11 @@ import {
 import { hashPassword, alreadyExistUser } from '../../Helpers/index.mjs';
 import { computeYellowCardAlerts } from '../../Helpers/YellowCards.mjs';
 import { buildLineup, fullName } from '../../Helpers/MatchLineup.mjs';
-import { assertTeamInCallerClub } from '../../Helpers/clubScope.mjs';
 import { raiseCompetitionFee, withdrawCompetitionFee } from '../../Helpers/competitionFee.mjs';
 import { isLockedForCaller, LOCKED_MESSAGE, LOCKED_CODE } from '../../Helpers/memberLock.mjs';
 import {
-    CLUB, LEAGUE_ADMIN, SUPER_ADMIN, assertLeagueScope, callerRole, clubForNewRecord, forbid, mayManageLeague, sameId,
+    CLUB, LEAGUE_ADMIN, SUPER_ADMIN, assertLeagueScope, assertTeamScope, callerRole, clubForNewRecord, forbid, mayManageLeague,
+    mayManageTeam, sameId,
 } from '../../Helpers/accessScope.mjs';
 import { generateMatchCode, matchOfficialEmail } from '../../Helpers/matchCode.mjs';
 
@@ -36,6 +36,7 @@ const assertNotLeagueAdmin = (context) => {
 // can only see/update their one assigned match — never delete or manage the
 // league, teams, or other matches.
 const MATCH_OFFICIAL_ROLE = "5";
+const TEAM_ROLE = "3";
 const assertNotMatchOfficial = (context) => {
     const role = context?.user?.role;
     if (role === MATCH_OFFICIAL_ROLE) {
@@ -82,6 +83,85 @@ const mayReadMatchCode = async (context, idLeague) => {
     const answers = leaguesOfRequest.get(context);
     if (!answers.has(idLeague)) answers.set(idLeague, mayManageLeague(context, idLeague));
     return answers.get(idLeague);
+};
+
+// Who runs what in a competition (accessScope.mjs holds the roles):
+//   the league itself  — the super-admin, the league's club, the league's admin;
+//   a team's entry, its players and staff — also the team itself and the team's
+//     club (the owner's call, 2026-12-21: a team answers its own invitation);
+//   a match — also its official, on that one match only.
+// Anyone else is refused before anything is read or written.
+const COMPETITION_REFUSED = "هذه المسابقة لا تخصّ ناديك أو فريقك أو دوريّك";
+
+const assertLeagues = async (context, leagueIds) => {
+    const ids = toIdList(leagueIds);
+    if (!ids.length) await assertLeagueScope(context, null, {}, COMPETITION_REFUSED);
+    for (const id of ids) await assertLeagueScope(context, id, {}, COMPETITION_REFUSED);
+};
+
+/** @param {boolean} [options.team] may the team and its club act on their own entry? */
+const assertEntries = async (context, entryIds, { team = true } = {}) => {
+    const ids = toIdList(entryIds);
+    if (!ids.length && callerRole(context) !== SUPER_ADMIN) forbid(COMPETITION_REFUSED);
+    for (const id of ids) {
+        const entry = await ParticipatingTeams.findByPk(id);
+        if (await mayManageLeague(context, entry?.id_league)) continue;
+        if (team && entry && await mayManageTeam(context, entry.id_team, { team: true })) continue;
+        forbid(COMPETITION_REFUSED);
+    }
+};
+
+/** A row that hangs on a team's entry (enrolled player or staff): its entry decides. */
+const assertEntryRows = async (context, Model, rowIds, options) => {
+    const rows = await Promise.all(toIdList(rowIds).map((id) => Model.findByPk(id)));
+    if (rows.some((row) => !row) && callerRole(context) !== SUPER_ADMIN) forbid(COMPETITION_REFUSED);
+    await assertEntries(context, rows.filter(Boolean).map((row) => row.id_participating_team), options);
+};
+
+/** A team enrols its own players: on its own squad now (loans included — they moved). */
+const assertOwnPlayers = async (context, rows) => {
+    if (callerRole(context) !== TEAM_ROLE) return;
+    for (const row of rows || []) {
+        if (!row?.id_player) continue;
+        const [player, entry] = await Promise.all([Players.findByPk(row.id_player), ParticipatingTeams.findByPk(row.id_participating_team)]);
+        if (!player || !entry || !sameId(player.id_team, entry.id_team)) forbid("سجّل في المسابقة لاعبي فريقك");
+    }
+};
+
+/**
+ * A lineup: the league side and the match official as for any match row; a team
+ * for its own enrolled players in a match its entry plays.
+ */
+const assertLineup = async (context, rows) => {
+    const list = (rows || []).filter(Boolean);
+    if (callerRole(context) !== TEAM_ROLE) return assertMatches(context, list.map((row) => row.id_match));
+    if (!list.length) forbid(COMPETITION_REFUSED);
+    for (const row of list) {
+        const enrolled = await ParticipatingPlayers.findByPk(row.id_participating_player);
+        const match = await Match.findByPk(row.id_match);
+        const plays = match && [match.first_team, match.second_team].some((side) => sameId(side, enrolled?.id_participating_team));
+        if (!enrolled || !plays) forbid(COMPETITION_REFUSED);
+        await assertEntries(context, enrolled.id_participating_team);
+    }
+};
+
+/** @param {boolean} [options.official] may the match official act on their own match? */
+const assertMatches = async (context, matchIds, { official = true } = {}) => {
+    const ids = toIdList(matchIds);
+    if (!ids.length && callerRole(context) !== SUPER_ADMIN) forbid(COMPETITION_REFUSED);
+    for (const id of ids) {
+        const match = await Match.findByPk(id);
+        if (official && match && callerRole(context) === MATCH_OFFICIAL_ROLE && sameId(match.id_user, context.user.id)) continue;
+        if (await mayManageLeague(context, match?.id_league)) continue;
+        forbid(COMPETITION_REFUSED);
+    }
+};
+
+/** A row that hangs on a match (card, scorer, lineup line): its match decides. */
+const assertMatchRows = async (context, Model, rowIds, options) => {
+    const rows = await Promise.all(toIdList(rowIds).map((id) => Model.findByPk(id)));
+    if (rows.some((row) => !row) && callerRole(context) !== SUPER_ADMIN) forbid(COMPETITION_REFUSED);
+    await assertMatches(context, rows.filter(Boolean).map((row) => row.id_match), options);
 };
 
 // A league becomes read-only once its expiryDate day has passed: every
@@ -1779,6 +1859,8 @@ export const resolvers = {
             }
         },
         deleteLeague: async (obj, {id}, context, info) =>  {
+            await assertLeagueScope(context, id, { leagueAdmin: false }, COMPETITION_REFUSED)
+
             try {
                 assertNotLeagueAdmin(context)
                 assertNotMatchOfficial(context)
@@ -1796,6 +1878,9 @@ export const resolvers = {
 
 
         createParticipatingTeams: async (obj, {content}, context, info) =>  {
+            // The league invites; the team answers (accepteParticipatingTeams).
+            await assertLeagues(context, (content || []).filter(Boolean).map((row) => row.id_league))
+
             try {
                 const rows = (content || []).filter((row) => row && row.id_team && row.id_team !== "" && row.id_league)
                 if (rows.length === 0) return []
@@ -1862,6 +1947,11 @@ export const resolvers = {
             }
         },
         updateParticipatingTeams: async (obj, {id, content}, context, info) =>  {
+            for (const row of content || []) {
+                if (row?.id) await assertEntries(context, row.id, { team: false })
+                if (row?.id_league || (!row?.id && row?.id_team)) await assertLeagues(context, row.id_league)
+            }
+
             try {
                 await assertParticipatingTeamsLeagueNotEnded((content || []).map((r) => r?.id))
                 await assertLeaguesNotEnded((content || []).map((r) => r?.id_league))
@@ -1898,6 +1988,8 @@ export const resolvers = {
             }
         },
         deleteParticipatingTeams: async (obj, {id}, context, info) =>  {
+            await assertEntries(context, id, { team: false })
+
             try {
                 assertNotLeagueAdmin(context)
                 assertNotMatchOfficial(context)
@@ -1940,6 +2032,8 @@ export const resolvers = {
             }
         },
         updateMatch: async (obj, { id, content }, context, info) => {
+            await assertMatches(context, id)
+
             console.log('content:', content);
 
             try {
@@ -1992,6 +2086,8 @@ export const resolvers = {
             },
 
         deleteMatch: async (obj, {id}, context, info) =>  {
+            await assertMatches(context, id, { official: false })
+
             try {
                 assertNotLeagueAdmin(context)
                 assertNotMatchOfficial(context)
@@ -2009,6 +2105,8 @@ export const resolvers = {
         },
 
         createMatchCard: async (obj, { content }, context, info) => {
+            await assertMatches(context, content?.id_match)
+
             try {
                 const { date, type, player, id_team, id_match } = content;
 
@@ -2061,6 +2159,8 @@ export const resolvers = {
         }
         ,
         updateMatchCard: async (obj, {id, content}, context, info) =>  {
+            await assertMatchRows(context, MatchCard, id)
+
             try {
                 await assertMatchCardsLeagueNotEnded(id)
                 let result = await MatchCard.update({...content}, { where: { id } })
@@ -2075,6 +2175,8 @@ export const resolvers = {
             }
         },
         deleteMatchCard: async (obj, {id}, context, info) =>  {
+            await assertMatchRows(context, MatchCard, id, { official: false })
+
 
             try {
                 assertNotLeagueAdmin(context)
@@ -2093,6 +2195,9 @@ export const resolvers = {
         },
 
         createParticipatingPlayers: async (obj, {content}, context, info) =>  {
+            await assertEntries(context, (content || []).map((row) => row?.id_participating_team))
+            await assertOwnPlayers(context, content)
+
             try {
                 const rows = (content || []).filter((r) => r && r.id_player && r.id_participating_team)
                 if (rows.length === 0) return []
@@ -2126,6 +2231,10 @@ export const resolvers = {
         },
 
         updateParticipatingPlayers: async (obj, {content}, context, info) =>  {
+            await assertEntryRows(context, ParticipatingPlayers, (content || []).map((row) => row?.id).filter(Boolean))
+            const entries = (content || []).map((row) => row?.id_participating_team).filter(Boolean)
+            if (entries.length) await assertEntries(context, entries)
+
             try {
                 await assertParticipatingPlayersLeagueNotEnded((content || []).map((r) => r?.id))
                 await assertParticipatingTeamsLeagueNotEnded((content || []).map((r) => r?.id_participating_team))
@@ -2156,6 +2265,8 @@ export const resolvers = {
             }
         },
         deleteParticipatingPlayers: async (obj, {id}, context, info) =>  {
+            await assertEntryRows(context, ParticipatingPlayers, id)
+
             try {
                 assertNotLeagueAdmin(context)
                 assertNotMatchOfficial(context)
@@ -2175,6 +2286,8 @@ export const resolvers = {
 
         
         createParticipatingPlayersMatch: async (obj, { content }, context, info) => {
+            await assertLineup(context, content)
+
 
           
             try {
@@ -2215,6 +2328,10 @@ export const resolvers = {
 
 
         updateParticipatingPlayersMatch : async (obj, { content }, context, info) => {
+            await assertMatchRows(context, ParticipatingPlayersMatch, (content || []).map((row) => row?.id).filter(Boolean))
+            const matches = (content || []).map((row) => row?.id_match).filter(Boolean)
+            if (matches.length) await assertMatches(context, matches)
+
 
             try {
                 await assertPlayersMatchLeagueNotEnded((content || []).map((r) => r?.id));
@@ -2247,7 +2364,9 @@ export const resolvers = {
             }
         },
 
-        updateParticipatingPlayerMatchSub: async (_, { id, sub }) => {
+        updateParticipatingPlayerMatchSub: async (_, { id, sub }, context) => {
+            await assertMatchRows(context, ParticipatingPlayersMatch, id)
+
 
               try {
                 await assertPlayersMatchLeagueNotEnded(id);
@@ -2267,6 +2386,8 @@ export const resolvers = {
             },
 
         deleteParticipatingPlayersMatch: async (obj, {id}, context, info) =>  {
+            await assertMatchRows(context, ParticipatingPlayersMatch, id, { official: false })
+
 
             try {
                 assertNotLeagueAdmin(context)
@@ -2287,6 +2408,8 @@ export const resolvers = {
         /*---------edit-------*/
 
         createParticipatingTechnicalStaff: async (obj, {content}, context, info) =>  {
+            await assertEntries(context, (content || []).map((row) => row?.id_participating_team))
+
             try {
                 const filtered = (content || []).filter(
                     (r) => r?.id_participating_team && r?.id_technical_apparatus
@@ -2304,6 +2427,10 @@ export const resolvers = {
             }
         },
         updateParticipatingTechnicalStaff: async (obj, {content}, context, info) =>  {
+            await assertEntryRows(context, ParticipatingTechnicalStaff, (content || []).map((row) => row?.id).filter(Boolean))
+            const entries = (content || []).map((row) => row?.id_participating_team).filter(Boolean)
+            if (entries.length) await assertEntries(context, entries)
+
             try {
                 await assertTechnicalStaffLeagueNotEnded((content || []).map((r) => r?.id))
                 await assertParticipatingTeamsLeagueNotEnded((content || []).map((r) => r?.id_participating_team))
@@ -2335,6 +2462,8 @@ export const resolvers = {
             }
         },
         deleteParticipatingTechnicalStaff: async (obj, {id}, context, info) =>  {
+            await assertEntryRows(context, ParticipatingTechnicalStaff, id)
+
             try {
                 assertNotLeagueAdmin(context)
                 assertNotMatchOfficial(context)
@@ -2352,6 +2481,8 @@ export const resolvers = {
         },
         
         createScorerMatch: async (obj, {content}, context, info) =>  {
+            await assertMatches(context, content?.id_match)
+
             try {
                 await assertMatchesLeagueNotEnded(content?.id_match)
                 return await ScorerMatch.create(content)
@@ -2362,6 +2493,10 @@ export const resolvers = {
             }
         },
         updateScorerMatch: async (obj, {content}, context, info) =>  {
+            await assertMatchRows(context, ScorerMatch, (content || []).map((row) => row?.id).filter(Boolean))
+            const matches = (content || []).map((row) => row?.id_match).filter(Boolean)
+            if (matches.length) await assertMatches(context, matches)
+
             try {
                 await assertScorersLeagueNotEnded((content || []).map((r) => r?.id))
                 await assertMatchesLeagueNotEnded((content || []).map((r) => r?.id_match))
@@ -2393,6 +2528,8 @@ export const resolvers = {
             }
         },
         deleteScorerMatch: async (obj, {id}, context, info) =>  {
+            await assertMatchRows(context, ScorerMatch, id, { official: false })
+
             try {
                 assertNotLeagueAdmin(context)
                 assertNotMatchOfficial(context)
@@ -2405,7 +2542,9 @@ export const resolvers = {
             }
         },
 
-        createArbitre: async (_, { id_match, Arbitre1, Arbitre2, Arbitre3, Arbitre4 }) => {
+        createArbitre: async (_, { id_match, Arbitre1, Arbitre2, Arbitre3, Arbitre4 }, context) => {
+            await assertMatches(context, id_match)
+
             try {
               await assertMatchesLeagueNotEnded(id_match);
               const existing = await Arbitres.findOne({ where: { id_match } });
@@ -2433,6 +2572,8 @@ export const resolvers = {
 
         
         accepteParticipatingTeams: async (obj, { id }, context, info) => {
+            await assertEntries(context, id)
+
             try {
                 await assertParticipatingTeamsLeagueNotEnded(id);
                 const result = await ParticipatingTeams.update(
@@ -2451,6 +2592,8 @@ export const resolvers = {
             }
         },
         rejecteParticipatingTeams: async (obj, { id }, context, info) => {
+            await assertEntries(context, id)
+
             try {
                 await assertParticipatingTeamsLeagueNotEnded(id);
                 const result = await ParticipatingTeams.update(
@@ -2471,6 +2614,8 @@ export const resolvers = {
 
         
         generatMatches: async (_, { leagueId, type }, context) => {
+            await assertLeagueScope(context, leagueId, {}, COMPETITION_REFUSED)
+
 
             try {
               // Validate type input
@@ -2594,7 +2739,7 @@ export const resolvers = {
               // another club's squad one id at a time.
               const player = await Players.findByPk(id);
               if (!player) throw new ApolloError("اللاعب غير موجود", "PLAYER_NOT_FOUND");
-              await assertTeamInCallerClub(context, player.id_team);
+              await assertTeamScope(context, player.id_team, { team: true }, "هذا اللاعب لا يتبع ناديك");
 
               // And a team cannot undo an approval its club gave: releasing an
               // approved player is the club's call, through إخلاء الطرف.
@@ -2618,7 +2763,9 @@ export const resolvers = {
               throw new ApolloError("Failed to free the player", "FREE_PLAYER_ERROR", { originalError: error });
             }
           },
-        updateMatchState: async (_, { id, state }) => {
+        updateMatchState: async (_, { id, state }, context) => {
+            await assertMatches(context, id)
+
             try {
                 const match = await Match.findByPk(id);
                 if (!match) {

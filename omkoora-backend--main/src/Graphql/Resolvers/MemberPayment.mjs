@@ -2,6 +2,7 @@ import { ApolloError } from 'apollo-server-express';
 import logger from "../../Config/logger.mjs";
 import { Assembly, Members, Players, Person, MemberPayment, RequestPayment, Team } from '../../Models/index.mjs';
 import { callerClubId } from "../../Helpers/clubScope.mjs";
+import { assertOwnersScope, forbid, sameId } from "../../Helpers/accessScope.mjs";
 import { buildMemberAccounts } from "../../Helpers/memberAccounts.mjs";
 import { muscatYear } from "../../Helpers/omanTime.mjs";
 
@@ -142,7 +143,13 @@ export const resolvers = {
     },
 
     Mutation: {
+        // دفعات أعضاء الفريق ولاعبيه: في فريق المستدعي، ولمن هو في ذلك الفريق.
         createMemberPayment: async (obj, { content }, context, info) => {
+            await assertOwnersScope(context, { id_team: content.id_team });
+            for (const [Model, id] of [[Members, content.id_member], [Players, content.id_player]]) {
+                if (id && !sameId((await Model.findByPk(id))?.id_team, content.id_team)) forbid("هذا العضو ليس في الفريق");
+            }
+
             try {
                 return await MemberPayment.create(content);
             } catch (error) {
@@ -152,6 +159,8 @@ export const resolvers = {
         },
 
         deleteMemberPayment: async (obj, { id }, context, info) => {
+            await assertOwnersScope(context, { id_team: (await MemberPayment.findByPk(id))?.id_team });
+
             try {
                 const deleted = await MemberPayment.destroy({ where: { id } });
                 return { status: deleted === 1 };

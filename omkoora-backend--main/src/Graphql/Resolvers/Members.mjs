@@ -10,11 +10,11 @@ import { callerClubId, callerTeamId, isForeignTeam } from "../../Helpers/clubSco
 import { classifyProblem } from "../../Helpers/memberRegistration.mjs";
 import { classificationDetails, classificationDetailsProblem } from "../../Helpers/classificationDetails.mjs";
 import { muscatDate } from "../../Helpers/omanTime.mjs";
-import { isLockedForCaller, LOCKED_MESSAGE, LOCKED_CODE } from "../../Helpers/memberLock.mjs";
 import {alreadyExistUser, hashPassword} from "../../Helpers/index.mjs";
 import {CreateNotificationTeam} from "../../Helpers/index.mjs"
 import {
-    CLUB, SUPER_ADMIN, TEAM, assertRole, assertTeamScope, callerRole, clubOfAccount, forbid, sameId,
+    CLUB, SUPER_ADMIN, TEAM, assertMayRegisterInto, assertRecordScope, assertRecordsScope, assertRole, assertStatusByCaller, assertTeamScope,
+    callerRole, clubOfAccount, forbid, keepTeam, sameId,
 } from "../../Helpers/accessScope.mjs";
 import { credentialsPatch } from "../../Helpers/accountAccess.mjs";
 
@@ -24,16 +24,6 @@ dotenv.config();
 const {Op, col} = sequelize;
 
 
-// A record the club has approved is out of the team's hands.
-const assertNotLocked = async (context, find, id) => {
-    const role = context?.user?.role;
-    if (role !== "3") return;                       // only a team account is limited
-    const row = await find(id);
-    if (!row) return;
-    if (isLockedForCaller(role, row.status)) {
-        throw new ApolloError(LOCKED_MESSAGE, LOCKED_CODE);
-    }
-};
 
 /**
  * يصنّف عضواً من العضوية: لاعب، جهاز فني، أو مجلس إدارة (العميل، 2026-11-08).
@@ -215,7 +205,10 @@ export const resolvers = {
     },
 
     Mutation: {
+        // عامّ: نموذج «تسجيل عضو فريق» في الموقع، وإضافة عضو من اللوحتين.
         createMember: async (obj, {content}, context, info) =>  {
+            await assertMayRegisterInto(context, content?.id_team);
+
             try {
                 const onePerson = await Person.findOne({ where: {card_number: content.person.card_number, phone: content.person.phone} })
                 if (onePerson) {
@@ -401,9 +394,13 @@ export const resolvers = {
             }
         },
 
-        updateMember: async (obj, {id, idPerson, content}, context, info) =>  {
+        updateMember: async (obj, {id, idPerson: asked, content}, context, info) =>  {
+            const row = await Members.findByPk(id);
+            await assertRecordScope(context, row);
+            keepTeam(context, content, row);
+            const idPerson = row ? row.id_person : asked;
+
             try {
-                await assertNotLocked(context, (x) => Members.findByPk(x), id);
 
                 let person = null
                 if (content.person) {
@@ -425,7 +422,8 @@ export const resolvers = {
         },
 
         changeStatusMember: async (obj, {id, status, note}, context, info) =>  {
-
+            await assertRecordScope(context, await Members.findByPk(id));
+            assertStatusByCaller(context, status);
 
             try {
 
@@ -446,6 +444,9 @@ export const resolvers = {
         },
 
         changeStatusMembersBulk: async (obj, {ids, status, note}, context, info) =>  {
+            assertStatusByCaller(context, status)
+            await assertRecordsScope(context, await Members.findAll({ where: { id: { [Op.in]: ids || [] } } }))
+
             try {
                 if (!ids || ids.length === 0) {
                     return { success: 0, total: 0 }
@@ -473,10 +474,12 @@ export const resolvers = {
         },
 
         deleteMember: async (obj, {id}, context, info) =>  {
-            try {
-                await assertNotLocked(context, (x) => Members.findByPk(x), id);
+            const member = await Members.findByPk(id)
+            await assertRecordScope(context, member);
+            // حذف العضو يحذف شخصه: لا يحذف الفريق نفسه فيفقد حسابه.
+            if (member && sameId(member.id_person, context.user.id_person)) forbid("لا تحذف نفسك من فريقك");
 
-                const member = await Members.findByPk(id)
+            try {
                 const result = await Members.destroy({ where: { id } })
 
                 if (result === 1) {
@@ -495,6 +498,10 @@ export const resolvers = {
 
         changeMemberClassification: async (obj, args, context, info) => {
             const { id, fromType, toType, ...content } = args;
+            assertRole(context, [SUPER_ADMIN, CLUB, TEAM], "التصنيف من صلاحيات النادي والفريق");
+            // عضو الجمعية العمومية في فريقه كسائر السجلّات: والفحص القديم أدناه يمرّر من لا فريق له.
+            const source = { player: Players, technical: TechnicalApparatus, member: Members, assembly: Assembly }[fromType];
+            if (source) await assertRecordScope(context, await source.findByPk(id), { lock: false });
 
             // عضوٌ اعتمد النادي عضويته يُصنَّف — ويبقى في العضوية: العضوية هي
             // الأساس والتصنيف صفةٌ عليها، فلا يُحسب الشخص مرتين.
@@ -526,7 +533,8 @@ export const resolvers = {
                 const commonData = {
                     id_person: currentRecord.id_person,
                     id_team: currentRecord.id_team,
-                    status: "accepted",
+                    // الفريق لا يعتمد أحداً: ما لم يعتمده النادي يبقى على حاله في صفته الجديدة.
+                    status: callerRole(context) === TEAM ? currentRecord.status : "accepted",
                     note: currentRecord.note,
                 };
 

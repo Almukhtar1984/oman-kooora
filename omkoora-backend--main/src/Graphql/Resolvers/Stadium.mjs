@@ -36,6 +36,16 @@ import path from "path";
 import {__dirname} from "../../app.mjs";
 import {createWriteStream} from "fs";
 import {bookingPrice, buildTimeSlots, durationMinutes} from "../../Helpers/timeSlots.mjs";
+import { CLUB, TEAM, assertRole, assertTeamScope, callerRole, forbid, mayManageTeam, sameId } from "../../Helpers/accessScope.mjs";
+
+// الملعب لمالكه (دور 6)، أو لفريقه ونادي ذلك الفريق، أو للسوبر أدمن — وحجوزه معه.
+const assertStadiumScope = async (context, idStadium) => {
+    if (callerRole(context) === SUPER_ADMIN_ROLE) return;
+    const stadium = idStadium ? await Stadium.findByPk(idStadium, { attributes: ["id", "id_user", "id_team"] }) : null;
+    if (stadium && callerRole(context) === STADIUM_OWNER_ROLE && sameId(stadium.id_user, context.user.id)) return;
+    if (stadium?.id_team && await mayManageTeam(context, stadium.id_team, { team: true })) return;
+    forbid("غير مصرّح: هذا الملعب ليس ملكك");
+};
 
 dotenv.config();
 
@@ -252,6 +262,13 @@ export const resolvers = {
         },
 
         createStadium: async (obj, {content}, context, info) =>  {
+            const role = assertRole(context, [SUPER_ADMIN_ROLE, STADIUM_OWNER_ROLE, CLUB, TEAM], "إضافة الملاعب ليست من صلاحيات حسابك");
+            // الفريق ملعبه، والنادي ملاعب فرقه — ولا يُسند ملعبٌ إلى حساب مالكٍ إلا السوبر أدمن.
+            if (role === CLUB || role === TEAM) {
+                await assertTeamScope(context, content?.id_team, { team: true }, "هذا الفريق ليس فريقك");
+                content = { ...content, id_user: null }
+            }
+
             try {
                 // A stadium owner (role 6) can only create stadiums owned by
                 // themselves — never assign to another owner/team.
@@ -297,6 +314,12 @@ export const resolvers = {
         },
 
         updateStadium: async (obj, {id, content}, context, info) =>  {
+            await assertStadiumScope(context, id)
+            if (callerRole(context) === CLUB || callerRole(context) === TEAM) {
+                delete content.id_user
+                if ("id_team" in content) await assertTeamScope(context, content.id_team, { team: true }, "هذا الفريق ليس فريقك")
+            }
+
             try {
                 await assertOwnsStadium(context, id)
                 const images = await content.images;
@@ -343,6 +366,8 @@ export const resolvers = {
         },
 
         deleteStadium: async (obj, {id}, context, info) =>  {
+            await assertStadiumScope(context, id)
+
             try {
                 await assertOwnsStadium(context, id)
                 const meeting = await Stadium.destroy({ where: { id } })
@@ -449,8 +474,8 @@ export const resolvers = {
 
               return newReservation;
           },
-        updateReservationStatus: async (_, { id, status }, { db }) => {
-           console.log(id)
+        updateReservationStatus: async (_, { id, status }, context) => {
+            await assertStadiumScope(context, (await Reservations.findByPk(id))?.id_stadium)
 
             try {
                 // Find the reservation by ID
@@ -478,7 +503,7 @@ export const resolvers = {
               }
           },
         deleteReservation: async (obj, {id}, context, info) => {
-           
+            await assertStadiumScope(context, (await Reservations.findByPk(id))?.id_stadium)
 
             try {
                 const result = await Reservations.destroy({ where: { id } })

@@ -7,6 +7,7 @@ import logger from "../../Config/logger.mjs";
 import {Club, Team, Expense, Attachment, Comment, MemberPayment} from '../../Models/index.mjs';
 import { summarizeLedger } from "../../Helpers/ledgerSummary.mjs";
 import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
+import { assertOwnersScope } from "../../Helpers/accessScope.mjs";
 
 
 dotenv.config();
@@ -109,9 +110,8 @@ export const resolvers = {
 
     Mutation: {
         createExpense: async (obj, {content}, context, info) =>  {
-            console.log("=============expenseve ============")
-            console.log(content)
-            console.log("=========================")
+            await assertOwnersScope(context, content)
+
             try {
                 const attachment = await content.attachment
 
@@ -137,10 +137,10 @@ export const resolvers = {
         },
 
         updateSessionId: async (obj, { id, session_id }, context, info) => {
+            const expense = await Expense.findByPk(id);
+            await assertOwnersScope(context, expense || {})
+
             try {
-                console.error(id)
-                console.error(session_id)
-                const expense = await Expense.findByPk(id);
                 if (!expense) {
                     throw new Error('Expense not found');
                 }
@@ -160,6 +160,14 @@ export const resolvers = {
             }
         },
         updateExpense: async (obj, {id, content}, context, info) =>  {
+            // المصروف في نطاق المستدعي قبل الحفظ وبعده: لا يُنقل إلى نادٍ أو فريقٍ آخر.
+            const stored = await Expense.findByPk(id)
+            await assertOwnersScope(context, stored || {})
+            await assertOwnersScope(context, {
+                id_club: "id_club" in content ? content.id_club : stored?.id_club,
+                id_team: "id_team" in content ? content.id_team : stored?.id_team,
+            })
+
             try {
                 const attachment = await content.attachment
 
@@ -192,6 +200,8 @@ export const resolvers = {
         },
 
         deleteExpense: async (obj, {id}, context, info) =>  {
+            await assertOwnersScope(context, (await Expense.findByPk(id)) || {})
+
             try {
                 const expense = await Expense.destroy({ where: { id } })
 

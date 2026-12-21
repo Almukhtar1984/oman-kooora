@@ -23,6 +23,7 @@ import {
     formatTransactionNumber, hasMessagePermission, isMessageReceiver, parseDraftReceivers, receiptKeyFor,
     replyTarget, resolveReceivers, sendableProblem, serializeDraftReceivers, statusProblem, transactionYear,
 } from "../../Helpers/messageTransactions.mjs";
+import { CLUB, SUPER_ADMIN, callerRole, forbid, sameId } from "../../Helpers/accessScope.mjs";
 
 /** يحفظ مستنداً مرفوعاً ويعيد اسمه — بعد التحقق من نوعه. */
 const saveDocument = async (upload) => {
@@ -232,6 +233,15 @@ const rethrow = (where, error, fallback) => {
     logger.error(`Message.${where}: ${error?.message || error}`);
     throw new ApolloError(fallback || error?.message || "حدث خطأ");
 };
+
+const assertCommentAuthor = async (context, id) => {
+    if (callerRole(context) === SUPER_ADMIN) return
+    const comment = await Comment.findByPk(id)
+    const mine = comment && (
+        (comment.id_team && sameId(comment.id_team, await callerTeamId(context)))
+        || (comment.id_club && callerRole(context) === CLUB && sameId(comment.id_club, await callerClubId(context))))
+    if (!mine) forbid("هذا التعليق ليس لك")
+}
 
 export const resolvers = {
     Query: {
@@ -813,6 +823,10 @@ export const resolvers = {
 
                 const message = await Message.findByPk(content.id_message)
                 if (!message) return new ApolloError("الرسالة غير موجودة", "MESSAGE_NOT_FOUND")
+                // يعلّق على الرسالة من يراها: مُرسِلها ومستقبِلها.
+                if (!canSeeMessage(message, await messageCaller(context), await audienceOf(context, message))) {
+                    return new ApolloError("هذه الرسالة لا تخصّك", "FORBIDDEN")
+                }
 
                 // من يعلّق يُعرف من حسابه، لا مما ترسله الواجهة.
                 const [byTeam, byClubAccount] = await Promise.all([callerTeamId(context), callerClubId(context)])
@@ -849,9 +863,12 @@ export const resolvers = {
             }
         },
 
+        // لا شاشة تستعملهما: يعدّل التعليق ويحذفه كاتبه — نصّه وملاحظته وحدهما.
         updateComment: async (obj, {id, content}, context, info) =>  {
+            await assertCommentAuthor(context, id)
+
             try {
-                let result = await Comment.update({...content}, { where: { id } })
+                let result = await Comment.update({ content: content?.content, note: content?.note }, { where: { id } })
 
                 return {
                     status: result[0] === 1
@@ -863,6 +880,8 @@ export const resolvers = {
         },
 
         deleteComment: async (obj, {id}, context, info) =>  {
+            await assertCommentAuthor(context, id)
+
             try {
                 const comment = await Comment.destroy({ where: { id } })
 

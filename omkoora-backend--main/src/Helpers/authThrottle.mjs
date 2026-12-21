@@ -25,6 +25,8 @@ export const THROTTLE_LIMITS = {
     passwordReset: { ip: { limit: 10, windowMs: 60 * MINUTE }, id: { limit: 5, windowMs: 60 * MINUTE }, countEvery: true },
     // personExternal / authexternal: البحث عن شخص بهاتفه ورقمه المدني.
     lookup:        { ip: { limit: 20, windowMs: 10 * MINUTE }, id: { limit: 5, windowMs: 10 * MINUTE }, countEvery: true },
+    // createMember / createTechnicalApparatus بلا دخول: نموذج الموقع العام. كل تسجيلٍ يُعدّ.
+    registration:  { ip: { limit: 30, windowMs: 10 * MINUTE }, id: { limit: 30, windowMs: 10 * MINUTE }, countEvery: true },
 };
 
 /**
@@ -62,6 +64,7 @@ export const loginThrottle = createThrottle(THROTTLE_LIMITS.login);
 export const portalThrottle = createThrottle(THROTTLE_LIMITS.portal);
 export const passwordResetThrottle = createThrottle(THROTTLE_LIMITS.passwordReset);
 export const lookupThrottle = createThrottle(THROTTLE_LIMITS.lookup);
+export const registrationThrottle = createThrottle(THROTTLE_LIMITS.registration);
 
 /** عنوان المستدعي كما يراه Express خلف nginx (trust proxy). */
 export const clientIp = (context) => context?.req?.ip || context?.req?.socket?.remoteAddress || "unknown";

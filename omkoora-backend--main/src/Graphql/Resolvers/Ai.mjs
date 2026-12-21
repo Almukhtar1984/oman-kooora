@@ -13,6 +13,7 @@ import { stageLabelAr, buildMatchNewsPrompt, parseNewsJSON } from "../../Helpers
 import { buildNewsDraftPrompt } from "../../Helpers/newsDraft.mjs";
 import { buildMessageDraftPrompt, parseMessageJSON } from "../../Helpers/messageDraft.mjs";
 import { disconnectPatch } from "../../Helpers/aiConnection.mjs";
+import { assertOwnersScope } from "../../Helpers/accessScope.mjs";
 
 const SUPER_ADMIN_ROLE = "1";
 const CLUB_ADMIN_ROLE = "2";
@@ -318,6 +319,8 @@ export const resolvers = {
         // id_team / id_club tag the news so it shows under that team/club.
         generateMatchNews: async (obj, { id_match, publish, id_team, id_club }, context) => {
             const u = requireContentAuthor(context);
+            // والخبر يُنسب إلى نادي المستدعي أو فريقه، لا إلى غيرهما.
+            if (id_team || id_club) await assertOwnersScope(context, { id_club, id_team });
             const news = await writeMatchNews(id_match);
 
             // Teams cannot self-publish; everyone else honours the publish flag.

@@ -5,7 +5,15 @@ import {v4 as UUID} from "uuid";
 import path from "path";
 import {__dirname} from "../../app.mjs";
 import {createWriteStream, existsSync, mkdirSync, readdirSync, unlinkSync, rmSync, statSync} from "fs";
-import { assertTeamScope } from "../../Helpers/accessScope.mjs";
+import { assertTeamScope, forbid } from "../../Helpers/accessScope.mjs";
+
+// صور الفعالية تُكتب في مجلدٍ يُقرأ للعموم (/images): صورٌ وحدها، لا صفحاتٌ ولا سكربتات.
+const EVENT_IMAGE_TYPES = ["JPG", "JPEG", "PNG", "GIF", "WEBP", "HEIC", "HEIF"];
+const imageType = (filename) => {
+    const type = String(filename || "").split(".").pop().toUpperCase();
+    if (!EVENT_IMAGE_TYPES.includes(type)) forbid("صور الفعالية صورٌ فقط (JPG أو PNG أو WEBP…)", "NOT_AN_IMAGE");
+    return type;
+};
 import { isPlainFileName } from "../../Helpers/privateFiles.mjs";
 
 export const resolvers = {
@@ -72,6 +80,8 @@ export const resolvers = {
 
     Mutation: {
         createEvent: async (obj, {content}, context, info) => {
+            await assertTeamScope(context, content?.id_team, { team: true }, "هذا الفريق ليس فريقك");
+
             try {
                 const images = await content.images;
                 const folderName = UUID();
@@ -83,7 +93,7 @@ export const resolvers = {
                     }
                     for (let i = 0; i < images.length; i++) {
                         const { createReadStream, filename } = await images[i];
-                        const imgType = filename.split(".").pop().toUpperCase();
+                        const imgType = imageType(filename);
                         const imgUniqName = `${UUID()}.${imgType}`;
                         const pathName = path.join(folderPath, imgUniqName);
 
@@ -100,6 +110,7 @@ export const resolvers = {
                     id_team:     content.id_team
                 });
             } catch (error) {
+                if (error instanceof ApolloError) throw error;
                 logger.error("Error creating event: " + error.message);
                 throw new ApolloError(error);
             }
@@ -155,7 +166,7 @@ export const resolvers = {
 
                     for (let i = 0; i < images.length; i++) {
                         const { createReadStream, filename } = await images[i];
-                        const imgType = filename.split(".").pop().toUpperCase();
+                        const imgType = imageType(filename);
                         const imgUniqName = `${UUID()}.${imgType}`;
                         const pathName = path.join(folderPath, imgUniqName);
 
@@ -170,12 +181,15 @@ export const resolvers = {
                     status: result[0] === 1
                 };
             } catch (error) {
+                if (error instanceof ApolloError) throw error;
                 logger.error("Error updating event: " + error.message);
                 throw new ApolloError(error);
             }
         },
 
         deleteEvent: async (obj, {id}, context, info) => {
+            await assertTeamScope(context, (await Event.findByPk(id))?.id_team, { team: true }, "هذه الفعالية لا تخصّ ناديك أو فريقك");
+
             try {
                 const event = await Event.findByPk(id);
                 if (event && event.images) {

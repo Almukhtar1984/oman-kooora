@@ -4,6 +4,7 @@ import logger from "../../Config/logger.mjs";
 import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 import { Club, Players, PlayerRelease, Team } from '../../Models/index.mjs';
 import { callerClubId, callerTeamId, clubOfTeam } from "../../Helpers/clubScope.mjs";
+import { assertRecordScope } from "../../Helpers/accessScope.mjs";
 import {
     RELEASE_WAITING, RELEASE_ACCEPTED, canRequestRelease, releaseDecision,
 } from "../../Helpers/playerRelease.mjs";
@@ -70,8 +71,11 @@ export const resolvers = {
 
     Mutation: {
         createPlayerRelease: async (obj, { content }, context) => {
+            // النادي للاعبي فرقه، والفريق للاعبيه — ويُطلب للاعبٍ معتمد أيضاً.
+            const player = await Players.findByPk(content.id_player);
+            await assertRecordScope(context, player, { lock: false }, "هذا اللاعب لا يتبع ناديك أو فريقك");
+
             try {
-                const player = await Players.findByPk(content.id_player);
 
                 // Only the club the player actually plays for may start this.
                 const idClub = await clubOfTeam(player?.id_team);

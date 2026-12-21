@@ -10,6 +10,18 @@ import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 import { sendPushToPerson } from "../../Config/firebase.mjs";
 import { cardKey, clientIp, lookupThrottle, tooManyAttempts } from "../../Helpers/authThrottle.mjs";
 import { findPersonByCredentials } from "../../Helpers/personLookup.mjs";
+import { SUPER_ADMIN, callerRole, forbid, mayManageTeam, sameId } from "../../Helpers/accessScope.mjs";
+
+// طلب اللاعب وشكواه: يكتبهما صاحبهما — حسابٌ مرتبطٌ بشخص اللاعب — ويردّ عليهما فريقه
+// وناديه. والردّ وحالة الطلب لمن يردّ: يُتجاهلان ممن كتبه.
+const ANSWER_FIELDS = ["status", "admin_reply", "note"];
+const requestRole = async (context, idPlayer) => {
+    const player = idPlayer ? await Players.findByPk(idPlayer, { paranoid: false }) : null;
+    if (callerRole(context) === SUPER_ADMIN || (player && await mayManageTeam(context, player.id_team, { team: true }))) return "answer";
+    if (player && sameId(player.id_person, context?.user?.id_person)) return "own";
+    forbid("هذا الطلب ليس لك ولا للاعبٍ في ناديك أو فريقك");
+};
+const asOwner = (fields) => Object.fromEntries(Object.entries(fields).filter(([key]) => !ANSWER_FIELDS.includes(key)));
 
 
 dotenv.config();
@@ -239,9 +251,12 @@ export const resolvers = {
         },
 
         createRequest: async (obj, {content}, context, info) =>  {
+            const side = await requestRole(context, content?.id_player);
+
             try {
                 // `attachments` are files, not a column — keep them out of create().
-                const { attachments, ...fields } = content;
+                const { attachments, ...asked } = content;
+                const fields = side === "own" ? asOwner(asked) : asked;
 
                 const request = await Request.create({
                     ...fields,
@@ -262,9 +277,13 @@ export const resolvers = {
         },
 
         updateRequest: async (obj, {id, content}, context, info) =>  {
+            const side = await requestRole(context, (await Request.findByPk(id))?.id_player);
+            if (content?.id_player) await requestRole(context, content.id_player);
+
             try {
                 // `attachments` are files, not a column — pull them out.
-                const { attachments, ...fields } = content;
+                const { attachments, ...asked } = content;
+                const fields = side === "own" ? asOwner(asked) : asked;
 
                 // Writing a reply stamps the time it was sent.
                 const isReply = fields.admin_reply !== undefined && fields.admin_reply !== null && String(fields.admin_reply).trim() !== "";
@@ -313,6 +332,8 @@ export const resolvers = {
         },
 
         deleteRequest: async (obj, {id}, context, info) =>  {
+            await requestRole(context, (await Request.findByPk(id))?.id_player);
+
             try {
                 const team = await Request.destroy({ where: { id } })
 
@@ -324,8 +345,12 @@ export const resolvers = {
                 throw new ApolloError(error)
             }
         },
+        // لا شاشة تستعملها: صاحب الحساب يشكو باسمه هو.
         createRequestExternal: async (obj, { content }, context, info) => {
- 
+            if (callerRole(context) !== SUPER_ADMIN && !sameId(content?.id_person, context?.user?.id_person)) {
+                forbid("تُقدَّم الشكوى باسم صاحب الحساب");
+            }
+
             try {
               // Step 1: Find the player by `id_person`
               const player = await Players.findOne({

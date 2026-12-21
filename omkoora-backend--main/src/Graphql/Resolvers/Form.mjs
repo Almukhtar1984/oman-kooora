@@ -6,6 +6,7 @@ import logger from "../../Config/logger.mjs";
 
 import {Club, Team, Form} from '../../Models/index.mjs';
 import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
+import { assertClubScope, clubForNewRecord } from "../../Helpers/accessScope.mjs";
 
 dotenv.config();
 
@@ -49,7 +50,10 @@ export const resolvers = {
 
 
     Mutation: {
+        // استمارات النادي: يضيفها ناديها ويعدّلها ويحذفها.
         createForm: async (obj, {content}, context, info) =>  {
+            content.id_club = await clubForNewRecord(context, content.id_club);
+
             try {
                 const file = await content.file;
 
@@ -80,6 +84,9 @@ export const resolvers = {
         },
 
         updateForm: async (obj, {id, content}, context, info) =>  {
+            await assertClubScope(context, (await Form.findByPk(id))?.id_club);
+            if ("id_club" in content) await assertClubScope(context, content.id_club);
+
             try {
                 const file = await content.file;
                 delete content.file
@@ -112,6 +119,8 @@ export const resolvers = {
         },
 
         deleteForm: async (obj, {id}, context, info) =>  {
+            await assertClubScope(context, (await Form.findByPk(id))?.id_club);
+
             try {
                 const meeting = await Form.destroy({ where: { id } })
 

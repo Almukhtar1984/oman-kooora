@@ -4,6 +4,14 @@ import { v4 as UUID } from "uuid";
 import { Sanction, Players as Player, Team } from '../../Models/index.mjs';
 import logger from "../../Config/logger.mjs";
 import {CreateNotificationTeam} from "../../Helpers/index.mjs"
+import { CLUB, SUPER_ADMIN, assertRole, assertTeamScope } from "../../Helpers/accessScope.mjs";
+
+// العقوبة توقف اللاعب ورفعها يعيده: للسوبر أدمن، ولنادي اللاعب في لاعبي فرقه.
+const assertSanctionScope = async (context, idPlayer) => {
+    assertRole(context, [SUPER_ADMIN, CLUB], "العقوبات من صلاحيات النادي");
+    const player = idPlayer ? await Player.findByPk(idPlayer, { paranoid: false }) : null;
+    await assertTeamScope(context, player?.id_team, {}, "هذا اللاعب لا يتبع ناديك");
+};
 export const resolvers = {
     Query: {
         sanction: async (obj, { id }, context, info) => {
@@ -103,6 +111,8 @@ export const resolvers = {
     },
     Mutation: {
         createSanction: async (obj, { content }, context, info) => {
+            await assertSanctionScope(context, content?.id_player);
+
          
             try {
                 let sanction = await Sanction.create({ ...content });
@@ -120,6 +130,10 @@ export const resolvers = {
             }
         },
         updateSanction: async (obj, { id, content }, context, info) => {
+            const stored = await Sanction.findByPk(id);
+            await assertSanctionScope(context, stored?.id_player);
+            if (content?.id_player) await assertSanctionScope(context, content.id_player);
+
             try {
              
                 let result = await Sanction.update({ ...content }, { where: { id } });
@@ -133,6 +147,8 @@ export const resolvers = {
             }
         },
         deleteSanction: async (obj, { id }, context, info) => {
+            await assertSanctionScope(context, (await Sanction.findByPk(id))?.id_player);
+
             try {
                 // Find the sanction to get the player ID
                 const sanction = await Sanction.findByPk(id);

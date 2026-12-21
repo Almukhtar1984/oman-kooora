@@ -9,6 +9,8 @@ import {v4 as UUID} from "uuid";
 import path from "path";
 import {__dirname} from "../../app.mjs";
 import {createWriteStream} from "fs";
+import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
+import { CLUB, SUPER_ADMIN, TEAM, assertOwnersScope, assertRole, assertStatusByCaller, callerRole } from "../../Helpers/accessScope.mjs";
 
 dotenv.config();
 
@@ -154,7 +156,19 @@ export const resolvers = {
 
 
     Mutation: {
+        // خبر النادي أو أحد فرقه، أو خبر الفريق نفسه — والفريق يرسل خبره إلى ناديه ولا ينشره.
+        // وأخبار المنصة (بلا نادٍ ولا فريق) للسوبر أدمن وحده.
         createBlog: async (obj, {content}, context, info) =>  {
+            const role = assertRole(context, [SUPER_ADMIN, CLUB, TEAM], "نشر الأخبار من صلاحيات النادي والفريق");
+            if (role === CLUB && !content.id_club && !content.id_team) content.id_club = await callerClubId(context);
+            // خبر الفريق يظهر لناديه عبر فريقه (allBlogsClub)، فلا يُكتب فيه النادي — وإلا ظهر مرتين.
+            if (role === TEAM) {
+                delete content.id_club;
+                if (!content.id_team) content.id_team = await callerTeamId(context);
+            }
+            await assertOwnersScope(context, content);
+            if (role === TEAM) content.status = "waiting";
+
             try {
                 const attachment = await content.attachment;
 
@@ -191,6 +205,15 @@ export const resolvers = {
         },
 
         updateBlog: async (obj, {id, content}, context, info) =>  {
+            if (callerRole(context) === TEAM) delete content.id_club;
+            const stored = await Blog.findByPk(id);
+            await assertOwnersScope(context, stored || {});
+            await assertOwnersScope(context, {
+                id_club: "id_club" in content ? content.id_club : stored?.id_club,
+                id_team: "id_team" in content ? content.id_team : stored?.id_team,
+            });
+            assertStatusByCaller(context, content.status);
+
             try {
                 const attachment = await content.attachment;
 
@@ -230,6 +253,8 @@ export const resolvers = {
         },
 
         deleteBlog: async (obj, {id}, context, info) =>  {
+            await assertOwnersScope(context, (await Blog.findByPk(id)) || {});
+
             try {
                 const blog = await Blog.destroy({ where: { id } })
 

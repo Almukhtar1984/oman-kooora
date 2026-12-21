@@ -10,10 +10,12 @@ import {ATTACH, DUPLICATE, PHONE_TAKEN, classifyExistingPerson} from "../../Help
 import { assertTeamInCallerClub, assertTeamInChosenClub } from "../../Helpers/clubScope.mjs";
 import { addPlayerRefusal, openFlow, decideOnRoad } from "../../Helpers/requestFlowRunner.mjs";
 import { openingStage } from "../../Helpers/requestFlow.mjs";
-import { isLockedForCaller, LOCKED_MESSAGE, LOCKED_CODE } from "../../Helpers/memberLock.mjs";
 import { match } from 'assert';
 import {isIdentical} from "../../Helpers/isIdentical.mjs"
 import {CreateNotificationClub} from "../../Helpers/index.mjs"
+import {
+    SUPER_ADMIN, assertRecordScope, assertRecordsScope, assertRole, assertStatusByCaller, assertTeamScope, keepTeam,
+} from "../../Helpers/accessScope.mjs";
 
 
 dotenv.config();
@@ -22,16 +24,6 @@ dotenv.config();
 const {Op, col, literal} = sequelize;
 
 
-// A record the club has approved is out of the team's hands.
-const assertNotLocked = async (context, find, id) => {
-    const role = context?.user?.role;
-    if (role !== "3") return;                       // only a team account is limited
-    const row = await find(id);
-    if (!row) return;
-    if (isLockedForCaller(role, row.status)) {
-        throw new ApolloError(LOCKED_MESSAGE, LOCKED_CODE);
-    }
-};
 
 const CLUB_ADMIN_ROLE = "2";
 const PENDING_PLAYER = ["waiting", "waiting_club"];
@@ -728,7 +720,9 @@ export const resolvers = {
         },
         
 
+        // لا شاشة تستعملها: الاستيراد من uploadPlayersSheet، وفيه طريق الطلبات ونطاق الفريق.
         createListPlayer: async (obj, { content }, context, info) => {
+            assertRole(context, [SUPER_ADMIN], "استورد اللاعبين من «رفع ملف»");
             console.log("**** create list player");
             console.log("content", content);
             try {
@@ -795,9 +789,14 @@ export const resolvers = {
         ,
         
 
-        updatePlayer: async (obj, { id, idPerson, content }, context, info) => {
+        updatePlayer: async (obj, { id, idPerson: asked, content }, context, info) => {
+            // صاحب السجلّ من السجلّ نفسه: idPerson في الطلب كان يفتح هاتف أي شخصٍ ورقمه المدني.
+            const row = await Players.findByPk(id);
+            await assertRecordScope(context, row);
+            keepTeam(context, content, row);
+            const idPerson = row ? row.id_person : asked;
+
             try {
-                await assertNotLocked(context, (x) => Players.findByPk(x), id);
 
                 const nationalID = content.nationalID;
                 const nationalIDBack = content.nationalIDBack;
@@ -894,8 +893,11 @@ export const resolvers = {
         }
         ,
         changeStatusPlayer: async (obj, {id, status, note}, context, info) =>  {
+            const player = await Players.findByPk(id)
+            await assertRecordScope(context, player)
+            assertStatusByCaller(context, status)
+
             try {
-                const player = await Players.findByPk(id)
                 const road = player ? await decideRegistration(player, { status, note }, context) : null
                 if (road) {
                     if (road.ok && note) await Players.update({ note }, { where: { id } })
@@ -914,6 +916,9 @@ export const resolvers = {
         },
 
         changeStatusPlayersBulk: async (obj, {ids, status, note}, context, info) =>  {
+            assertStatusByCaller(context, status)
+            await assertRecordsScope(context, await Players.findAll({ where: { id: { [Op.in]: ids || [] } } }))
+
             try {
                 if (!ids || ids.length === 0) {
                     return { success: 0, total: 0 }
@@ -957,10 +962,10 @@ export const resolvers = {
         },
 
         deletePlayer: async (obj, {id}, context, info) =>  {
-            try {
-                await assertNotLocked(context, (x) => Players.findByPk(x), id);
+            const player = await Players.findByPk(id)
+            await assertRecordScope(context, player)
 
-                const player = await Players.findByPk(id)
+            try {
                 const result = await Players.destroy({
                     where: { id }
                 })
@@ -982,6 +987,9 @@ export const resolvers = {
         },
 
         addAttachmentPlayer: async (obj, {idPlayer, attachments}, context, info) =>  {
+            // مرفقات اللاعب تُضاف بعد اعتماده أيضاً، كما في الشاشتين.
+            if (idPlayer) await assertRecordScope(context, await Players.findByPk(idPlayer), { lock: false });
+
             try {
                 if (!idPlayer) throw new ApolloError("معرف اللاعب مطلوب", "PLAYER_REQUIRED");
 
@@ -1006,8 +1014,11 @@ export const resolvers = {
         },
 
         deleteAttachmentPlayer: async (obj, {id}, context, info) =>  {
+            const attachment = await AttachmentPerson.findByPk(id)
+            await assertRecordScope(context, attachment?.id_player
+                ? await Players.findByPk(attachment.id_player, { paranoid: false }) : null, { lock: false })
+
             try {
-                const attachment = await AttachmentPerson.findByPk(id)
                 const result = await AttachmentPerson.destroy({ where: { id } })
 
                 if (result === 1 && attachment?.content) {
@@ -1024,7 +1035,9 @@ export const resolvers = {
             }
         },
 
+        // يُحوَّل اللاعب المعتمد أيضاً (الشاشة تعرضه له)، والسجلّ الجديد يبدأ «منتظراً».
         convertPlayerToTechnical: async (_, { idPlayer, classification, membership_date, membership_date_end }, context) => {
+            await assertRecordScope(context, await Players.findByPk(idPlayer), { lock: false });
             console.log("==========================")
             console.log("idPlayer",idPlayer)
             console.log("classification",classification)
@@ -1063,6 +1076,7 @@ export const resolvers = {
         },
 
         convertTechnicalToPlayer: async (_, { idTechnical, activity, player_center, class: playerClass }, context) => {
+            await assertRecordScope(context, await TechnicalApparatus.findByPk(idTechnical), { lock: false });
             try {
           
                 // Find the Technical Apparatus by ID
@@ -1096,6 +1110,9 @@ export const resolvers = {
             }
         },
         associatePlayer: async (_, { id_player, id_team }, context) => {
+            // إلى فريقٍ من فرق النادي، أو إلى الفريق نفسه.
+            await assertTeamScope(context, id_team, { team: true });
+
             try {
               if (!context?.isAuth || !context?.user) {
                   throw new ApolloError("يلزم تسجيل الدخول", "AUTH_REQUIRED");

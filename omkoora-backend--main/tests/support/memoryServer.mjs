@@ -43,7 +43,12 @@ export const memoryServer = async () => {
     const models = await load("src/Models/index.mjs");
     const { default: DB } = await load("src/Config/DBContact.mjs");
     DB.connectionManager.getConnection = async () => { throw new Error("NO_DATABASE_IN_TESTS"); };
-    DB.transaction = async (a, b) => (b || a)({ LOCK: { UPDATE: "UPDATE" }, commit: quiet, rollback: quiet });
+    // معاملة: بدالّةٍ تُنفَّذ فيها، أو تُعاد لتُغلق يدوياً (commit/rollback).
+    DB.transaction = async (a, b) => {
+        const run = [a, b].find((one) => typeof one === "function");
+        const transaction = { LOCK: { UPDATE: "UPDATE" }, finished: false, commit: async () => { transaction.finished = "commit"; }, rollback: async () => { transaction.finished = "rollback"; } };
+        return run ? run(transaction) : transaction;
+    };
     const { default: schema } = await load("src/Graphql/index.mjs");
 
     // ── الجداول ──
