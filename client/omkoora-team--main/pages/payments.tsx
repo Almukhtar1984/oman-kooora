@@ -193,7 +193,7 @@ export default function Payments() {
                                         </Group>
                                         <Text size="xs" color="gray.6">
                                             تاريخ المطالبة: {row?.createdAt || "—"}
-                                            {row?.paid_at ? ` — تاريخ الدفع: ${row.paid_at}` : ""}
+                                            {row?.paid_at && !isGatewayPayment(row) ? ` — تاريخ الدفع: ${row.paid_at}` : ""}
                                         </Text>
                                         <PaidOnline payment={row} />
                                         {row.reference_number && !isGatewayPayment(row) && (
