@@ -211,7 +211,7 @@ const billable = (amount) => {
  * ترجع {ok:true} أو {ok:false, code, message} — بنفس أسلوب بقية المساعدات،
  * فالرافض يقول سببه بلغة تُعرض للمستخدم لا رمزاً يُترجم في الواجهة.
  */
-export const canAdvance = (flow, { to, by, reason, type, viaReceipt = false, amount } = {}) => {
+export const canAdvance = (flow, { to, by, reason, type, viaReceipt = false, viaGateway = false, amount } = {}) => {
     if (!flow) {
         return { ok: false, code: "FLOW_NOT_FOUND", message: "مسار الطلب غير موجود" };
     }
@@ -244,7 +244,10 @@ export const canAdvance = (flow, { to, by, reason, type, viaReceipt = false, amo
             message: `لا يمكن الانتقال من «${stageLabel(from)}» إلى «${stageLabel(to)}»`,
         };
     }
-    if (allowed.by !== by) {
+    // السداد الإلكتروني يحرّكه إشعار البوابة الموقّع، لا الفريق: فاعله «النظام»، ولا
+    // يملك إلا هذا الانتقال وحده.
+    const byGateway = Boolean(allowed.viaReceipt) && viaGateway && by === "system";
+    if (allowed.by !== by && !byGateway) {
         return {
             ok: false,
             code: "FLOW_FORBIDDEN",
@@ -254,7 +257,7 @@ export const canAdvance = (flow, { to, by, reason, type, viaReceipt = false, amo
         };
     }
     // انتقالٌ يملكه الإيصال لا الزرّ.
-    if (allowed.viaReceipt && !viaReceipt) {
+    if (allowed.viaReceipt && !viaReceipt && !byGateway) {
         return {
             ok: false,
             code: "RECEIPT_REQUIRED",

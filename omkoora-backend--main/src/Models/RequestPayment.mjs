@@ -60,6 +60,16 @@ export default (db, types) => {
             type: types.DATE,
             allowNull: true
         },
+        // online: دُفعت عبر البوابة، ورقم عمليتها. online_test: دفعةٌ تجريبية بلا مال.
+        // وفارغٌ لما سُدّد بإيصالٍ مرفوع.
+        payment_method: {
+            type: types.STRING(16),
+            allowNull: true
+        },
+        gateway_txn_id: {
+            type: types.STRING(40),
+            allowNull: true
+        },
         decided_at: {
             type: types.DATE,
             allowNull: true

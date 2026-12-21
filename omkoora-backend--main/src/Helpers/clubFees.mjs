@@ -121,6 +121,41 @@ export const PAYMENT_STATUSES = [
     PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED, PAYMENT_REJECTED,
 ];
 
+// ——— المدفوع إلكترونياً (2026-12-21) ———
+//
+// مطالبةٌ سدّدتها بوابة الدفع: المال وصل ورقم عمليته معه، فلا إيصال يُرفع عليها ولا
+// إيصال يُردّ. لو عادت «بانتظار الدفع» لدفعها الفريق مرتين.
+//
+// والوضع التجريبي بطاقاته منشورة ولا مال فيه: دفعته تُعلَّم «تجريبي» للنادي، وتُردّ
+// كما يُردّ الإيصال.
+export const METHOD_ONLINE = "online";
+export const METHOD_ONLINE_TEST = "online_test";
+
+export const isPaidOnline = (payment) => payment?.payment_method === METHOD_ONLINE;
+
+export const paidOnlineRefusal = (payment) => ({
+    ok: false,
+    code: "PAID_ONLINE",
+    message: `هذه المطالبة مدفوعة إلكترونياً (رقم العملية ${payment?.gateway_txn_id || "—"}) — لا إيصال يُردّ، واسترجاع المبلغ من إدارة المنصة`,
+});
+
+/** هل يدفع هذا الفريق هذه المطالبة إلكترونياً الآن؟ */
+export const canPayOnline = (payment, { idTeam } = {}) => {
+    if (!payment) {
+        return { ok: false, code: "PAYMENT_NOT_FOUND", message: "المطالبة غير موجودة" };
+    }
+    if (!idTeam || String(payment.id_team) !== String(idTeam)) {
+        return { ok: false, code: "FORBIDDEN_PAYMENT", message: "هذا الدفع لا يخصّ فريقك" };
+    }
+    if (payment.status !== PAYMENT_WAITING) {
+        return { ok: false, code: "PAYMENT_NOT_WAITING", message: "هذه المطالبة سُدّدت أو بانتظار اعتماد النادي" };
+    }
+    if (!(normalizeAmount(payment.amount) > 0)) {
+        return { ok: false, code: "AMOUNT_INVALID", message: "لا مبلغ على هذه المطالبة يُدفع" };
+    }
+    return { ok: true };
+};
+
 /** A price the club may store: a number, not negative, with two decimals. */
 export const normalizeAmount = (value) => {
     const amount = Number(value);
@@ -156,6 +191,9 @@ export const canSubmitReceipt = (payment, { reference_number, amount } = {}) => 
     }
     if (payment.status === PAYMENT_ACCEPTED) {
         return { ok: false, code: "PAYMENT_ALREADY_ACCEPTED", message: "هذا الدفع معتمد مسبقاً" };
+    }
+    if (isPaidOnline(payment)) {
+        return { ok: false, code: "PAID_ONLINE", message: "هذه المطالبة مدفوعة إلكترونياً — لا يلزمها إيصال" };
     }
     if (!String(reference_number ?? "").trim()) {
         return { ok: false, code: "REFERENCE_REQUIRED", message: "أدخل الرقم المرجعي للتحويل" };

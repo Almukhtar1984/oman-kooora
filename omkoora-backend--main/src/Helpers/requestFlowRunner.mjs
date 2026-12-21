@@ -17,7 +17,8 @@ import {
 } from "../Models/index.mjs";
 import { CreateDirectNotification } from "./Notification.mjs";
 import {
-    feeTypeFor, isExternalMove, normalizeAmount, roadCertificateYear, PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
+    feeTypeFor, isExternalMove, isPaidOnline, normalizeAmount, paidOnlineRefusal, roadCertificateYear,
+    PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
 } from "./clubFees.mjs";
 import { createPendingCertificate } from "./certificateIssuer.mjs";
 import {
@@ -248,7 +249,7 @@ const certifyRegistration = async (flow, { payment = null, id_user = null } = {}
  */
 export const advanceFlow = async ({
     flow, entity_type, entity_id, to, by, reason = null, id_user = null, note = null,
-    viaReceipt = false, amount = null,
+    viaReceipt = false, viaGateway = false, amount = null,
 }) => {
     try {
         const current = flow || await flowFor(entity_type, entity_id, { withEvents: false });
@@ -263,7 +264,7 @@ export const advanceFlow = async ({
         const why = String(reason ?? "").trim() || null;
 
         const allowed = canAdvance(current, {
-            to, by, reason, type: current.request_type, viaReceipt, amount: billAmount,
+            to, by, reason, type: current.request_type, viaReceipt, viaGateway, amount: billAmount,
         });
         if (!allowed.ok) return allowed;
 
@@ -278,6 +279,11 @@ export const advanceFlow = async ({
             payment = await RequestPayment.findByPk(current.id_payment);
         }
 
+        // «ردّ الإيصال» لما دُفع إلكترونياً يطالب الفريق بما دفعه: لا إيصال يُردّ.
+        if (to === AWAITING_PAYMENT && from === PAID_REVIEW && isPaidOnline(payment)) {
+            return paidOnlineRefusal(payment);
+        }
+
         // والدفعة تتبع قرار الطريق، فلا تقول صفحة المدفوعات غير ما يقوله الخط:
         // الاعتماد النهائي يعتمد إيصاله، وردّ الإيصال يعيد المطالبة قائمةً بسببه.
         if (payment && payment.status === PAYMENT_SUBMITTED) {
@@ -287,6 +293,7 @@ export const advanceFlow = async ({
                 await payment.update({
                     status: PAYMENT_WAITING, decision_note: why, decided_at: new Date(), id_decided_by: id_user,
                     receipt: null, reference_number: null, paid_at: null,
+                    payment_method: null, gateway_txn_id: null,
                 });
             }
         }
@@ -393,6 +400,19 @@ export const onReceiptSubmitted = async (payment, { id_user = null } = {}) => {
     if (!flow || flow.stage !== AWAITING_PAYMENT || !drivesFlow(payment, flow)) return null;
     // الإيصال هو ما يملك هذا الانتقال — ومن هنا وحده يُمنح.
     return advanceFlow({ flow, to: PAID_REVIEW, by: "team", id_user, viaReceipt: true });
+};
+
+/**
+ * بوابة الدفع أكّدت السداد، فالطلب ينتقل إلى مراجعة النادي كما ينقله الإيصال — ولا
+ * يُعتمد: الاعتماد النهائي للنادي. وتُستدعى ثانيةً بلا أثر إن كان قد انتقل.
+ */
+export const onGatewayPaid = async (payment) => {
+    const flow = await flowFor(payment?.entity_type, payment?.entity_id, { withEvents: false });
+    if (!flow || flow.stage !== AWAITING_PAYMENT || !drivesFlow(payment, flow)) return null;
+    return advanceFlow({
+        flow, to: PAID_REVIEW, by: "system", viaGateway: true,
+        note: `${isPaidOnline(payment) ? "سُدّدت إلكترونياً" : "دفعة تجريبية بلا مال"} — رقم العملية ${payment.gateway_txn_id}`,
+    });
 };
 
 /**
