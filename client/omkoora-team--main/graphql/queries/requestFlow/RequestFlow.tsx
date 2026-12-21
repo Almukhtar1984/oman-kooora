@@ -32,6 +32,8 @@ export const MyRequestFlows = gql`
                 amount
                 status
                 reference_number
+                payment_method
+                gateway_txn_id
                 receipt
                 decision_note
                 paid_at
@@ -76,6 +78,8 @@ export const RequestFlowTrack = gql`
                 amount
                 status
                 reference_number
+                payment_method
+                gateway_txn_id
                 receipt
                 decision_note
                 paid_at

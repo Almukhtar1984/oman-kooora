@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
     deleteAttachment: vi.fn(),
     removeDocument: vi.fn(),
     submitReceipt: vi.fn(),
+    online: undefined as any,
+    startOnline: vi.fn(),
     push: vi.fn(),
     notyfError: vi.fn(),
     notyfSuccess: vi.fn(),
@@ -44,6 +46,8 @@ vi.mock("../../graphql", () => ({
     useDeleteMemberAttachment: () => [h.deleteAttachment, { loading: false }],
     useRemoveMemberDocument: () => [h.removeDocument, { loading: false }],
     useSubmitPaymentReceipt: () => [h.submitReceipt, { loading: false }],
+    useOnlinePaymentAvailable: () => ({ data: h.online }),
+    useStartOnlinePayment: () => [h.startOnline, { loading: false }],
     // نافذة تعديل العضو، تُركَّب حين يُضغط «تعديل» في الدرج.
     useAssembly: () => [h.getAssembly, h.assemblyResult],
     useUpdateAssembly: () => [vi.fn()],
@@ -169,6 +173,21 @@ describe("صفحة تتبّع الطلبات (الفريق)", () => {
         await waitFor(() => expect(h.submitReceipt).toHaveBeenCalledTimes(1));
         expect(h.submitReceipt.mock.calls[0][0].variables).toMatchObject({ id: "pay-1", reference_number: "TR-778" });
         await waitFor(() => expect(h.notyfSuccess).toHaveBeenCalledWith("رُفع الإيصال — الطلب بانتظار مراجعة النادي"));
+    });
+
+    it("و«ادفع إلكترونياً» في الدرج نفسه حين يُفعَّل", async () => {
+        h.online = { onlinePaymentAvailable: true };
+        h.flowResult = { data: { requestFlow: flow({ events: [] }) }, loading: false };
+        h.startOnline.mockImplementation((opts: any) => opts.onCompleted({
+            startOnlinePayment: { id: "tx-1", checkout_url: "https://om.checkout.paymob.com/?x=1" },
+        }));
+        renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: /سدّد الرسوم/ }));
+        fireEvent.click(await screen.findByRole("button", { name: "ادفع إلكترونياً" }));
+
+        expect(h.startOnline.mock.calls[0][0].variables).toEqual({ idPayment: "pay-1" });
+        expect(h.push).toHaveBeenCalledWith("https://om.checkout.paymob.com/?x=1");
+        h.online = undefined;
     });
 
     it("والدرج يقرأ الخط بترتيبه ثم يُكمل ما بقي", async () => {

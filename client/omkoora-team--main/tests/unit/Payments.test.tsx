@@ -16,14 +16,19 @@ const h = vi.hoisted(() => ({
     notyfSuccess: vi.fn(),
     notyfError: vi.fn(),
     query: {} as Record<string, string>,
+    push: vi.fn(),
+    online: undefined as any,
+    startOnline: vi.fn(),
 }));
 
-vi.mock("next/router", () => ({ useRouter: () => ({ query: h.query, push: vi.fn() }) }));
+vi.mock("next/router", () => ({ useRouter: () => ({ query: h.query, push: h.push }) }));
 
 vi.mock("../../graphql", () => ({
     useRequestPayments: () => [h.getPayments, h.paymentsResult],
     useSubmitPaymentReceipt: () => [h.submit, { loading: false }],
     useSubmitPaymentsReceipt: () => [h.submitBatch, { loading: false }],
+    useOnlinePaymentAvailable: () => ({ data: h.online }),
+    useStartOnlinePayment: () => [h.startOnline, { loading: false }],
 }));
 
 vi.mock("notyf", () => ({
@@ -62,6 +67,7 @@ const openDialog = async () =>
 beforeEach(() => {
     vi.clearAllMocks();
     h.query = {};
+    h.online = undefined;
     h.paymentsResult = { data: { requestPayments: [payment()] }, loading: false };
 });
 
@@ -225,6 +231,54 @@ describe("صفحة المدفوعات (الفريق)", () => {
         const notice = await screen.findByText(/والإيصال الذي يقلّ عن المبلغ يُرفض/);
         expect(notice.textContent).toMatch(/100 ر.ع/);
         expect(notice.textContent).toMatch(/انتساب فريق للنادي/);
+    });
+
+    it("لا زرّ «ادفع إلكترونياً» ما لم يُفعَّل", async () => {
+        renderPage();
+        expect(await screen.findByRole("button", { name: /رفع الإيصال/ })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "ادفع إلكترونياً" })).not.toBeInTheDocument();
+    });
+
+    it("وحين يُفعَّل يقف بجانب رفع الإيصال ويأخذ إلى صفحة Paymob", async () => {
+        h.online = { onlinePaymentAvailable: true };
+        h.startOnline.mockImplementation((opts: any) => opts.onCompleted({
+            startOnlinePayment: { id: "tx-1", checkout_url: "https://om.checkout.paymob.com/?publicKey=pk&clientSecret=cs" },
+        }));
+        renderPage();
+
+        expect(await screen.findByRole("button", { name: /رفع الإيصال/ })).toBeInTheDocument();
+        const pay = screen.getByRole("button", { name: "ادفع إلكترونياً" });
+        fireEvent.click(pay);
+        fireEvent.click(pay);
+
+        // المبلغ لا يُرسل: الخادم يقرؤه. وضغطتان لا تفتحان دفعتين.
+        expect(h.startOnline).toHaveBeenCalledTimes(1);
+        expect(h.startOnline.mock.calls[0][0].variables).toEqual({ idPayment: "pay-1" });
+        expect(h.push).toHaveBeenCalledWith("https://om.checkout.paymob.com/?publicKey=pk&clientSecret=cs");
+    });
+
+    it("ورفضُ الخادم يُقال، ولا تنتقل الصفحة", async () => {
+        h.online = { onlinePaymentAvailable: true };
+        h.startOnline.mockImplementation((opts: any) => opts.onError(new Error("هذه المطالبة سُدّدت أو بانتظار اعتماد النادي")));
+        renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: "ادفع إلكترونياً" }));
+
+        expect(h.notyfError).toHaveBeenCalledWith("هذه المطالبة سُدّدت أو بانتظار اعتماد النادي");
+        expect(h.push).not.toHaveBeenCalled();
+    });
+
+    it("والمدفوعة إلكترونياً تعرض رقم العملية، بلا إيصالٍ يُعدَّل ولا دفعٍ ثانٍ", async () => {
+        h.online = { onlinePaymentAvailable: true };
+        h.paymentsResult = {
+            data: { requestPayments: [payment({ status: "submitted", payment_method: "online", gateway_txn_id: "192036465", reference_number: "192036465" })] },
+            loading: false,
+        };
+        renderPage();
+
+        expect(await screen.findByText("مدفوع إلكترونياً")).toBeInTheDocument();
+        expect(screen.getByText("192036465")).toBeInTheDocument();
+        expect(screen.queryByText(/الرقم المرجعي:/)).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /الإيصال|ادفع/ })).not.toBeInTheDocument();
     });
 
     it("ولا يفتح شيئاً لمطالبة سُدّدت", async () => {

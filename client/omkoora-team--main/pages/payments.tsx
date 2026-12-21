@@ -10,7 +10,10 @@ import { Notyf } from "notyf";
 
 import { useRequestPayments, useSubmitPaymentReceipt, useSubmitPaymentsReceipt } from "../graphql";
 import { getImageUrl } from "../lib/helpers/image";
+import { isGatewayPayment, isPaidOnline } from "../lib/helpers/onlinePayment";
 import { matchesPayment } from "../lib/helpers/paymentSearch";
+import { PaidOnline } from "../components/OnlinePayment/PaidOnline";
+import { PayOnlineButton } from "../components/OnlinePayment/PayOnlineButton";
 import DataState from "../components/Loading/DataState";
 import Modal from "../components/Modal/Modal";
 import { isFine } from "../lib/helpers/feeNotice";
@@ -192,7 +195,8 @@ export default function Payments() {
                                             تاريخ المطالبة: {row?.createdAt || "—"}
                                             {row?.paid_at ? ` — تاريخ الدفع: ${row.paid_at}` : ""}
                                         </Text>
-                                        {row.reference_number && (
+                                        <PaidOnline payment={row} />
+                                        {row.reference_number && !isGatewayPayment(row) && (
                                             <Text size="xs" color="gray.6" mt={2}>
                                                 الرقم المرجعي: {row.reference_number}
                                             </Text>
@@ -211,15 +215,24 @@ export default function Payments() {
                                         )}
                                     </Box>
 
-                                    {row.status !== "accepted" && (
-                                        <Button
-                                            size="xs"
-                                            variant={row.status === "submitted" ? "outline" : "filled"}
-                                            leftIcon={<Upload size={14} />}
-                                            onClick={() => { setPaying(row); setReference(row.reference_number || ""); setReceipt(null); }}
-                                        >
-                                            {row.status === "submitted" ? "تعديل الإيصال" : "رفع الإيصال"}
-                                        </Button>
+                                    {/* المدفوعة إلكترونياً لا إيصال لها يُعدَّل. */}
+                                    {row.status !== "accepted" && !isPaidOnline(row) && (
+                                        <Group spacing="xs" position="right">
+                                            {row.status === "waiting" && (
+                                                <PayOnlineButton size="xs" idPayment={row.id} onError={(message) => notyf().error(message)} />
+                                            )}
+                                            <Button
+                                                size="xs"
+                                                variant={row.status === "submitted" ? "outline" : "filled"}
+                                                leftIcon={<Upload size={14} />}
+                                                onClick={() => {
+                                                    setPaying(row); setReceipt(null);
+                                                    setReference(isGatewayPayment(row) ? "" : row.reference_number || "");
+                                                }}
+                                            >
+                                                {row.status === "submitted" ? "تعديل الإيصال" : "رفع الإيصال"}
+                                            </Button>
+                                        </Group>
                                     )}
                                 </Group>
                             </Paper>
@@ -248,6 +261,10 @@ export default function Payments() {
                         {paying?.label || "الطلب"} — الدفع كامل، والإيصال الذي يقلّ عن المبلغ يُرفض.
                         {paying?.note ? ` (${paying.note})` : ""}
                     </Alert>
+                    {/* «ادفع الآن» في الرئيسية يفتح هذه النافذة: الدفع بالبطاقة قبل رفع الإيصال. */}
+                    {paying?.status === "waiting" && (
+                        <PayOnlineButton fullWidth mb="md" idPayment={paying.id} onError={(message) => notyf().error(message)} />
+                    )}
                     <Stack spacing="sm">
                         <TextInput
                             label="الرقم المرجعي للتحويل"

@@ -5,6 +5,9 @@ import React, { useEffect, useState } from "react";
 
 import { useSubmitPaymentReceipt } from "../../graphql";
 import { getImageUrl } from "../../lib/helpers/image";
+import { isGatewayPayment } from "../../lib/helpers/onlinePayment";
+import { PaidOnline } from "../OnlinePayment/PaidOnline";
+import { PayOnlineButton } from "../OnlinePayment/PayOnlineButton";
 
 // لوحة الفريق في درج التتبّع: السداد حيث يُرى الطلب.
 //
@@ -67,6 +70,7 @@ function PayForm({ flow, onActed, onError }: Props) {
                     ردّ النادي الإيصال السابق: {payment.decision_note}
                 </Alert>
             )}
+            <PayOnlineButton fullWidth mb="sm" idPayment={payment.id} onError={onError} />
             <Text size="sm" color="gray.6" mb="sm">
                 حوّل المبلغ كاملاً إلى النادي، ثم ارفع صورة الإيصال ورقم التحويل — بهما يطابق النادي ما وصله.
             </Text>
@@ -117,10 +121,13 @@ function PaymentState({ payment }: { payment: any }) {
                     <Text weight={600} color="gray.8">رسوم {payment.label}: {money(payment.amount)}</Text>
                 </Group>
                 <Badge color={PAYMENT_COLOR[payment.status] || "gray"} variant="light">
-                    {PAYMENT_LABEL[payment.status] || payment.status}
+                    {payment.status === "submitted" && isGatewayPayment(payment)
+                        ? "الدفع بانتظار مراجعة النادي"
+                        : PAYMENT_LABEL[payment.status] || payment.status}
                 </Badge>
             </Group>
-            {payment.reference_number && (
+            <PaidOnline payment={payment} />
+            {payment.reference_number && !isGatewayPayment(payment) && (
                 <Text size="sm" color="gray.7">الرقم المرجعي: <strong>{payment.reference_number}</strong></Text>
             )}
             {payment.receipt && (
