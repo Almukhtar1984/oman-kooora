@@ -129,9 +129,16 @@ const PLAYER = `{ player(id: "pl-owner") { id nationalID nationalIDBack parentAp
         [data.player.nationalID, data.player.nationalIDBack, data.player.parentApproval], [null, null, null]);
 }
 {
-    const { data } = await run(PLAYER, { isAuth: true, user: { id: "u1", role: "3" } });
+    const { data } = await run(PLAYER, { isAuth: true, user: { id: "u1", role: "1" } });
     check("حساب اللوحة: يرى الرقم المدني", data.player.person.card_number, "12345678");
     check("حساب اللوحة: ويرى صورة البطاقة", data.player.nationalID, "front.jpg");
+    // وحسابٌ لا يبلغ اللاعب (مالك متجر) يراه كما يراه المجهول — piiScope.mjs، وتفصيله في
+    // test-records-scope.mjs بقاعدةٍ في الذاكرة.
+    const outside = await run(PLAYER, { isAuth: true, user: { id: "u8", role: "8" } });
+    check("حسابٌ خارج النطاق: الاسم يبقى، والرقم المدني وصورة البطاقة null",
+        [outside.data.player.person.first_name, outside.data.player.person.card_number, outside.data.player.nationalID], ["سالم", null, null]);
+    const self = await run(PLAYER, { isAuth: true, user: { id: "u8", role: "8", id_person: "p-owner" } });
+    check("وصاحب السجلّ بحسابه يرى نفسه", self.data.player.person.card_number, "12345678");
 }
 {
     const portal = { isAuth: false, portalPerson: { id: "p-owner", card_number: "12345678" } };

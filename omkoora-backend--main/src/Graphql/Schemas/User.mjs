@@ -79,6 +79,9 @@ export const typeDefs = gql`
         tribe:              String
         phone:              String @pii
         card_number:        String @pii
+        # آخر أربعة أرقام من الرقم المدني: لأي حسابٍ — ليتعرّف على الشخص في البحث حين لا يكون
+        # في نطاقه فيُحجب رقمه كاملاً. وnull للمجهول.
+        card_last4:         String
         date_birth:         String @pii
 
         clubManagement:     ClubManagement

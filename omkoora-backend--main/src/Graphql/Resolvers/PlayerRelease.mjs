@@ -4,7 +4,7 @@ import logger from "../../Config/logger.mjs";
 import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 import { Club, Players, PlayerRelease, Team } from '../../Models/index.mjs';
 import { callerClubId, callerTeamId, clubOfTeam } from "../../Helpers/clubScope.mjs";
-import { assertRecordScope } from "../../Helpers/accessScope.mjs";
+import { SUPER_ADMIN, actingClubId, assertRecordScope, callerRole, mayManageTeam } from "../../Helpers/accessScope.mjs";
 import {
     RELEASE_WAITING, RELEASE_ACCEPTED, canRequestRelease, releaseDecision,
 } from "../../Helpers/playerRelease.mjs";
@@ -35,13 +35,18 @@ export const resolvers = {
         allPlayerReleases: async (obj, { idClub, idTeam, status }, context) => {
             try {
                 const where = {};
-                // A club sees its own requests whatever it asks for; nobody reads
-                // another club's resignations.
-                const mine = await callerClubId(context);
+                // A club sees its own requests whatever it asks for, a team its own
+                // team's; nobody reads another club's resignations. Anyone else —
+                // with no club and no team — used to get everybody's ({}).
+                const role = callerRole(context);
+                const mine = await actingClubId(context);
+                const myTeam = await callerTeamId(context);
                 if (mine) where.id_club = mine;
-                else if (idClub) where.id_club = idClub;
+                else if (myTeam) where.id_team = myTeam;
+                else if (role === SUPER_ADMIN) { if (idClub) where.id_club = idClub; }
+                else return [];
 
-                if (idTeam) where.id_team = idTeam;
+                if (idTeam && !myTeam) where.id_team = idTeam;
                 if (status) where.status = status;
 
                 return await PlayerRelease.findAll({ where, order: [["createdAt", "DESC"]] });
@@ -60,6 +65,8 @@ export const resolvers = {
                 if (mine && row.id_club !== mine) {
                     throw new ApolloError("هذا الطلب لا يخصّ ناديك", "FORBIDDEN_RELEASE");
                 }
+                // ومن لا نادي له: السوبر أدمن، أو الفريق في طلبه هو.
+                if (!(await mayManageTeam(context, row.id_team, { team: true }))) return null;
                 return row;
             } catch (error) {
                 if (error instanceof ApolloError) throw error;

@@ -1,8 +1,7 @@
 import { ApolloError } from 'apollo-server-express';
 import logger from "../../Config/logger.mjs";
 import { Assembly, Members, Players, Person, MemberPayment, RequestPayment, Team } from '../../Models/index.mjs';
-import { callerClubId } from "../../Helpers/clubScope.mjs";
-import { assertOwnersScope, forbid, sameId } from "../../Helpers/accessScope.mjs";
+import { actingClubId, assertOwnersScope, forbid, mayManageTeam, sameId } from "../../Helpers/accessScope.mjs";
 import { buildMemberAccounts } from "../../Helpers/memberAccounts.mjs";
 import { muscatYear } from "../../Helpers/omanTime.mjs";
 
@@ -16,7 +15,9 @@ export const resolvers = {
         // ومعها رسوم العضوية السنوية المعتمدة على طريق «تسجيل عضو جديد».
         clubMemberAccounts: async (obj, { year }, context) => {
             try {
-                const idClub = await callerClubId(context);
+                // حسابات أعضاء النادي كله: لحساب النادي وحده — كانت تُعطى للفريق لأن callerClubId
+                // يعيد له نادي فريقه.
+                const idClub = await actingClubId(context);
                 if (!idClub) return { year, rows: [], teams: [], totalThisYear: 0, teamThisYear: 0, clubThisYear: 0, members: 0, paidMembers: 0 };
                 const theYear = Number(year) || muscatYear();
 
@@ -82,7 +83,7 @@ export const resolvers = {
         // the running total — so the "حسابات الأعضاء" tab can list name, phone
         // and amount paid in one shot.
         memberAccountsTeam: async (obj, { idTeam }, context, info) => {
-            if (!idTeam) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
+            if (!idTeam || !(await mayManageTeam(context, idTeam, { team: true }))) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
             try {
                 const members = await Members.findAll({
                     where: { id_team: idTeam },
@@ -106,7 +107,7 @@ export const resolvers = {
 
         // Same ledger shape but for the team's players.
         playerAccountsTeam: async (obj, { idTeam }, context, info) => {
-            if (!idTeam) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
+            if (!idTeam || !(await mayManageTeam(context, idTeam, { team: true }))) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
             try {
                 const players = await Players.findAll({
                     where: { id_team: idTeam },
@@ -128,6 +129,9 @@ export const resolvers = {
 
         // A single player's own ledger — the player portal ("مصروفاتي").
         playerPayments: async (obj, { idPlayer }, context, info) => {
+            // مدفوعات اللاعب: له (بوّابة اللاعب بحسابه)، ولفريقه وناديه.
+            const owner = idPlayer ? await Players.findByPk(idPlayer) : null
+            if (!owner || !(sameId(owner.id_person, context?.user?.id_person) || await mayManageTeam(context, owner.id_team, { team: true }))) return null
             try {
                 const player = await Players.findByPk(idPlayer);
                 const payments = await MemberPayment.findAll({

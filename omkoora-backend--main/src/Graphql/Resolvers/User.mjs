@@ -26,6 +26,7 @@ import {
 } from "../../Helpers/authThrottle.mjs";
 import { findPersonByCredentials, minimalPerson } from "../../Helpers/personLookup.mjs";
 import { grantPii } from "../../Helpers/piiAccess.mjs";
+import { canReadPii, cardLastDigits } from "../../Helpers/piiScope.mjs";
 import {
     SUPER_ADMIN, CLUB, TEAM, assertPersonScope, assertRole, callerRole, clubOfAccount, forbid, mayManageTeam, sameId, teamOfAccount,
 } from "../../Helpers/accessScope.mjs";
@@ -91,16 +92,20 @@ const sendAccountMail = async (type, user, token, { appKey, origin }) => {
 
 export const resolvers = {
     Query: {
+        // حسابٌ في نطاق المستدعي، أو حسابه هو — بقاعدة البيانات الشخصية نفسها.
         user: async (obj, {id}, context, info) =>  {
             try {
-                return await User.findByPk(id)
+                const account = await User.findByPk(id)
+                return account && await canReadPii(context, "User", account) ? account : null
             } catch (error) {
                 logger.error(`User.user: ${error?.message || error}`)
                 throw new ApolloError(error)
             }
         },
 
+        // قائمة حسابات المنصة كلها: للسوبر أدمن وحده (لا شاشة غيرها تستعملها).
         allUser: async (obj, {}, context, info) =>  {
+            assertRole(context, [SUPER_ADMIN], "قائمة الحسابات للسوبر أدمن وحده");
             try {
                 return await User.findAll()
             } catch (error) {
@@ -272,6 +277,7 @@ export const resolvers = {
     },
 
     Person: {
+        card_last4: (person, args, context) => (context?.isAuth && context?.user ? cardLastDigits(person.card_number) : null),
         team: async ({id_team}, {}, context, info) =>  {
             try {
                 return await Team.findByPk(id_team)

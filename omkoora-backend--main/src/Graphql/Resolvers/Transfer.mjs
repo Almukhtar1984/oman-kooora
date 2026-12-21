@@ -14,7 +14,7 @@ import {CreateNotificationTeam, CreateNotificationClub} from "../../Helpers/inde
 import {removeReceivingTeamParticipations, removeReceivingTeamParticipationsTechnical} from "../../Helpers/LoanReturn.mjs";
 import { initialTransferStatus, pendingApprover, transferTransition, resolveDestinationTeam } from "../../Helpers/transferFlow.mjs";
 import { callerClubId, callerTeamId, clubOfTeam } from "../../Helpers/clubScope.mjs";
-import { assertRole, assertTeamScope, callerRole, forbid, sameId } from "../../Helpers/accessScope.mjs";
+import { assertRole, assertTeamScope, callerRole, forbid, mayManageClub, mayManageTeam, sameId } from "../../Helpers/accessScope.mjs";
 import { openFlow, flowFor, advanceFlow, withdrawFlow } from "../../Helpers/requestFlowRunner.mjs";
 import { openingStage, isDone, CLUB_PROCESSING, REJECTED_FINAL } from "../../Helpers/requestFlow.mjs";
 
@@ -187,9 +187,13 @@ const chargeSendingFee = async ({ transfer, fee, flow, id_user }) => {
 
 export const resolvers = {
     Query: {
+        // يقرأ الانتقال طرفاه — ناديا الفريقين وفريقاه — والسوبر أدمن (assertTransferParty).
         transfer: async (obj, {id}, context, info) =>  {
             try {
-                return await Transfer.findByPk(id)
+                const row = await Transfer.findByPk(id)
+                if (!row) return null
+                try { await assertTransferParty(context, row) } catch { return null }
+                return row
             } catch (error) {
                 logger.error(`Transfer.transfer: ${error?.message || error}`)
                 throw new ApolloError(error)
@@ -197,6 +201,7 @@ export const resolvers = {
         },
 
         allTransfer: async (obj, {idClub}, context, info) =>  {
+            if (!(await mayManageClub(context, idClub))) return []
             try {
                 return await Transfer.findAll({
                     where: {
@@ -210,7 +215,7 @@ export const resolvers = {
         },
 
         allTransferTeam: async (obj, {idTeam, transitionType}, context, info) =>  {
-            if (!idTeam) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
+            if (!idTeam || !(await mayManageTeam(context, idTeam, { team: true }))) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
             try {
                 return await Transfer.findAll({
                     where: {
@@ -230,6 +235,7 @@ export const resolvers = {
         },
 
         allTransferClub: async (obj, {idClub}, context, info) =>  {
+            if (!(await mayManageClub(context, idClub))) return []
             try {
                 return await Transfer.findAll({
                     where: {

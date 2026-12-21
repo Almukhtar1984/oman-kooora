@@ -21,6 +21,9 @@ const requestRole = async (context, idPlayer) => {
     if (player && sameId(player.id_person, context?.user?.id_person)) return "own";
     forbid("هذا الطلب ليس لك ولا للاعبٍ في ناديك أو فريقك");
 };
+const mayReadRequest = async (context, idPlayer) => {
+    try { await requestRole(context, idPlayer); return true; } catch { return false; }
+};
 const asOwner = (fields) => Object.fromEntries(Object.entries(fields).filter(([key]) => !ANSWER_FIELDS.includes(key)));
 
 
@@ -70,9 +73,11 @@ const playerIdsForPerson = async (idPerson) => {
 
 export const resolvers = {
     Query: {
+        // يقرأ الطلب صاحبه ومن يردّ عليه — كما يكتبه ويعدّله (requestRole).
         request: async (obj, {id}, context, info) =>  {
             try {
-                return await Request.findByPk(id)
+                const row = await Request.findByPk(id)
+                return row && await mayReadRequest(context, row.id_player) ? row : null
             } catch (error) {
                 logger.error(`Request.request: ${error?.message || error}`)
                 throw new ApolloError(error)
@@ -80,6 +85,7 @@ export const resolvers = {
         },
 
         allRequests: async (obj, {idPlayer, type}, context, info) =>  {
+            if (!idPlayer || !(await mayReadRequest(context, idPlayer))) return []
             try {
                 return await Request.findAll({
                     where: {
@@ -94,7 +100,7 @@ export const resolvers = {
         },
         
         allRequestsTeam: async (obj, {idTeam}, context, info) =>  {
-            if (!idTeam) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
+            if (!idTeam || !(await mayManageTeam(context, idTeam, { team: true }))) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
             try {
                 return await Request.findAll({
                     include: {

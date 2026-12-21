@@ -8,8 +8,17 @@ import {ClubManagement, Permission, User,Person} from '../../Models/index.mjs';
 import {createWriteStream} from "fs";
 import {__dirname} from "../../app.mjs";
 import {
-    CLUB, SUPER_ADMIN, assertRole, callerRole, clubOfAccount, forbid, sameId,
+    CLUB, SUPER_ADMIN, TEAM, assertRole, callerRole, clubOfAccount, forbid, mayManageClub, mayManageTeam, sameId, teamOfAccount,
 } from "../../Helpers/accessScope.mjs";
+
+/** حسابٌ يقرأ المستدعي صلاحياته: حسابه، أو حسابٌ في ناديه (للنادي) أو فريقه (للفريق). */
+const mayReadAccount = async (context, account) => {
+    const role = callerRole(context);
+    if (role === SUPER_ADMIN || sameId(account.id, context?.user?.id)) return true;
+    if (role === CLUB) return sameId(await clubOfAccount(account), await clubOfAccount(context.user));
+    if (role === TEAM) return sameId(await teamOfAccount(account), await teamOfAccount(context.user));
+    return false;
+};
 
 
 dotenv.config();
@@ -53,9 +62,12 @@ const assertMayGrant = async (context, target, content, stored = null) => {
 
 export const resolvers = {
     Query: {
+        // صلاحيات حسابٍ في نطاق المستدعي: حسابه، أو حسابات ناديه أو فريقه.
         permission: async (obj, {id}, context, info) =>  {
             try {
-                return await Permission.findByPk(id)
+                const row = await Permission.findByPk(id)
+                const target = row ? await User.findByPk(row.id_user) : null
+                return target && await mayReadAccount(context, target) ? row : null
             } catch (error) {
                 logger.error(`Permission.permission: ${error?.message || error}`)
                 throw new ApolloError(error)
@@ -63,6 +75,7 @@ export const resolvers = {
         },
 
         allPermissionsClub: async (obj, {idClub}, context, info) =>  {
+            if (!(await mayManageClub(context, idClub))) return []
             try {
                 return await Permission.findAll({
                     where: {
@@ -76,7 +89,7 @@ export const resolvers = {
         },
 
         allPermissionsTeam: async (obj, {idTeam}, context, info) =>  {
-            if (!idTeam) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
+            if (!idTeam || !(await mayManageTeam(context, idTeam, { team: true }))) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
             try {
                 return await Permission.findAll({
                     where: {

@@ -207,3 +207,8 @@ export const assertOwnersScope = async (context, { id_club, id_team } = {}, mess
     await assertTeamScope(context, id_team, { team: true }, message);
     if (id_club && callerRole(context) !== SUPER_ADMIN && !sameId(id_club, await clubIdOfTeam(id_team))) forbid(message);
 };
+
+/** كـ assertOwnersScope، جواباً لا رفضاً — للقراءة: ما خرج عن النطاق لا يُعاد. */
+export const mayManageOwners = async (context, owners = {}) => {
+    try { await assertOwnersScope(context, owners); return true; } catch { return false; }
+};

@@ -7,7 +7,7 @@ import logger from "../../Config/logger.mjs";
 import {Club, ClubManagement, Members, Person, User} from '../../Models/index.mjs';
 import {alreadyExistUser, hashPassword} from "../../Helpers/index.mjs";
 import {
-    CLUB, SUPER_ADMIN, assertClubScope, assertRole, callerRole, clubForNewRecord, forbid, sameId,
+    CLUB, SUPER_ADMIN, assertClubScope, assertRole, callerRole, clubForNewRecord, forbid, mayManageClub, sameId,
 } from "../../Helpers/accessScope.mjs";
 import { credentialsPatch } from "../../Helpers/accountAccess.mjs";
 
@@ -30,9 +30,12 @@ const managementInScope = async (context, id) => {
 
 export const resolvers = {
     Query: {
+        // إداريٌّ في نادي المستدعي، أو سجلّه هو.
         clubManagement: async (obj, {id}, context, info) =>  {
             try {
-                return await ClubManagement.findByPk(id)
+                const row = await ClubManagement.findByPk(id)
+                const visible = row && (sameId(row.id_person, context?.user?.id_person) || await mayManageClub(context, row.id_club))
+                return visible ? row : null
             } catch (error) {
                 logger.error(`ClubManagement.clubManagement: ${error?.message || error}`)
                 throw new ApolloError(error)
@@ -40,6 +43,7 @@ export const resolvers = {
         },
 
         allClubManagement: async (obj, {idClub}, context, info) =>  {
+            if (!(await mayManageClub(context, idClub))) return []
             try {
                 return await ClubManagement.findAll({
                     where: {

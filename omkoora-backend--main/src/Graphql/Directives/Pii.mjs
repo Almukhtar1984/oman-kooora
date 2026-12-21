@@ -1,11 +1,12 @@
 import { defaultFieldResolver } from "graphql";
 import { mapSchema, getDirective, MapperKind } from "@graphql-tools/utils";
 
-import { mayReadPii } from "../../Helpers/piiAccess.mjs";
+import { canReadPii } from "../../Helpers/piiScope.mjs";
 
 // @pii على حقلٍ شخصي (رقم مدني، هاتف، تاريخ ميلاد، صور البطاقة والاستمارات):
-// يُرجَع null لمن لا يحقّ له — المتصفّح المجهول وصاحب توكن البوّابة في سجلّ غيره.
-// القرار نفسه في Helpers/piiAccess.mjs.
+// يُرجَع null لمن لا يحقّ له — المتصفّح المجهول، وصاحب توكن البوّابة في سجلّ غيره، والحساب
+// في سجلٍّ خارج نطاقه. القرار في Helpers/piiAccess.mjs (للمجهول والبوّابة) وHelpers/piiScope.mjs
+// (للحسابات).
 //
 // @pii(never: true) لحقلٍ لا يُرجَع لأحد أبداً (تجزئة كلمة المرور).
 //
@@ -25,8 +26,12 @@ export default function piiDirective(directiveName) {
                 }
 
                 const { resolve = defaultFieldResolver } = fieldConfig;
-                fieldConfig.resolve = (source, args, context, info) =>
-                    mayReadPii(context, typeName, source) ? resolve(source, args, context, info) : null;
+                // الجواب قد يكون وعداً (نطاق الحساب يُسأل عنه القاعدة)، وقد يكون قيمة.
+                fieldConfig.resolve = (source, args, context, info) => {
+                    const allowed = canReadPii(context, typeName, source);
+                    if (typeof allowed?.then !== "function") return allowed ? resolve(source, args, context, info) : null;
+                    return allowed.then((yes) => (yes ? resolve(source, args, context, info) : null));
+                };
                 return fieldConfig;
             },
         }),

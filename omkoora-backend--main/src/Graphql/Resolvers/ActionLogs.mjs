@@ -2,10 +2,14 @@ import { ApolloError } from 'apollo-server-express';
 
 import { Op } from 'sequelize';
 import { ActionLog,Team ,User,Person} from '../../Models/index.mjs';
+import { SUPER_ADMIN, callerRole, mayManageClub } from "../../Helpers/accessScope.mjs";
 
 export const resolvers = {
     Query: {
         ActionLog: async (obj, { id }, context, info) => {
+            // سجلّ العمليات: سجلّ ناديه لكل نادٍ، والسجلّ كله للسوبر أدمن.
+            const row = await ActionLog.findByPk(id);
+            if (!row || !(await mayManageClub(context, row.id_club))) return null;
             try {
                 return await ActionLog.findByPk(id);
             } catch (error) {
@@ -14,6 +18,7 @@ export const resolvers = {
         },
 
         allActionLogs: async (obj, args, context, info) => {
+            if (callerRole(context) !== SUPER_ADMIN) return [];
             
             try {
                 return await ActionLog.findAll();
@@ -22,6 +27,7 @@ export const resolvers = {
             }
         },
         allActionLogsClub: async (obj, { idClub }, context, info) => {
+            if (!(await mayManageClub(context, idClub))) return [];
             try {
         
         

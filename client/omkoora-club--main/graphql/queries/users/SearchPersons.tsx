@@ -13,6 +13,8 @@ export const SearchPersons = gql`
       tribe
       phone
       card_number
+      # من هو خارج نطاقك يُحجب رقمه المدني، ويبقى آخر أربعة أرقام منه لتتعرّف عليه.
+      card_last4
       date_birth
       member { occupation classification status team { id name } }
       player { activity status team { id name } }

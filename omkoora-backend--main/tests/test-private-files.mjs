@@ -201,8 +201,9 @@ const ask = async (contextValue) => (await graphql({
     source: `{ player(id: "pl") { nationalID parentApproval attachmentsPlayer { content } person { card_image personal_picture } } }`,
 })).data.player;
 
+// حسابٌ يبلغ اللاعب — السوبر أدمن هنا؛ ومن يبلغه من الأندية والفرق في test-reads-scope.mjs.
 await check("حساب اللوحة يأخذ رابطاً موقّعاً يُفتح", async () => {
-    const player = await ask({ isAuth: true, user: { id: "u" } });
+    const player = await ask({ isAuth: true, user: { id: "u", role: "1" } });
     assert.equal((await get(player.nationalID)).text, "CARD-BYTES");
     assert.equal((await get(player.attachmentsPlayer[0].content)).text, "FORM-BYTES");
     assert.equal(player.parentApproval, null);

@@ -326,7 +326,7 @@ export const SearchPerson = (props: Props) => {
                                                                 <Box>
                                                                     <Text size="sm" weight={600} color="gray.8" lineClamp={1}>{fullNameOf(p)}</Text>
                                                                     <Group spacing={8} mt={2}>
-                                                                        {p.card_number ? <Text size="xs" color="gray.5">الرقم المدني: {p.card_number}</Text> : null}
+                                                                        {p.card_number || p.card_last4 ? <Text size="xs" color="gray.5">الرقم المدني: {p.card_number || `••••${p.card_last4}`}</Text> : null}
                                                                         {personTeam(p) ? <Text size="xs" color="gray.5">· {personTeam(p)}</Text> : null}
                                                                     </Group>
                                                                 </Box>

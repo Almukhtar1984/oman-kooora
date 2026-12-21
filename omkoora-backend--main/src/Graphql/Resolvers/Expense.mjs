@@ -7,7 +7,7 @@ import logger from "../../Config/logger.mjs";
 import {Club, Team, Expense, Attachment, Comment, MemberPayment} from '../../Models/index.mjs';
 import { summarizeLedger } from "../../Helpers/ledgerSummary.mjs";
 import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
-import { assertOwnersScope } from "../../Helpers/accessScope.mjs";
+import { SUPER_ADMIN, assertOwnersScope, callerRole, forbid, mayManageClub, mayManageOwners, mayManageTeam } from "../../Helpers/accessScope.mjs";
 
 
 dotenv.config();
@@ -18,6 +18,8 @@ const {Op, col} = sequelize;
 export const resolvers = {
     Query: {
         expense: async (obj, {id}, context, info) =>  {
+            const row = await Expense.findByPk(id)
+            if (!row || !(await mayManageOwners(context, row))) return null
             try {
                 return await Expense.findByPk(id)
             } catch (error) {
@@ -27,6 +29,7 @@ export const resolvers = {
         },
 
         allExpensesClub: async (obj, {idClub}, context, info) =>  {
+            if (!(await mayManageClub(context, idClub))) return []
             try {
                 return await Expense.findAll({
                     where: {
@@ -40,6 +43,7 @@ export const resolvers = {
         },
 
         allExpensesTeam: async (obj, {idTeam}, context, info) =>  {
+            if (!(await mayManageTeam(context, idTeam, { team: true }))) return []
             if (!idTeam) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
             try {
                 return await Expense.findAll({
@@ -53,6 +57,11 @@ export const resolvers = {
             }
         },
         expenseSummary: async (obj, { idClub, idTeam }, context, info) => {
+            // بلا نادٍ ولا فريق كان يجمع مصروفات المنصة كلها.
+            const scoped = idClub ? await mayManageClub(context, idClub)
+                : idTeam ? await mayManageTeam(context, idTeam, { team: true })
+                : callerRole(context) === SUPER_ADMIN
+            if (!scoped) forbid("هذه المصروفات ليست لناديك أو فريقك")
             try {
                 let whereClause = {};
                 if (idClub) {

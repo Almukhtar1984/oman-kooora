@@ -279,8 +279,10 @@ title("رمز المباراة");
         check(`بريد حساب المباراة ${["owner", "official"].includes(who) ? "يراه" : "لا يراه"} ${WHO[who]}`,
             /testcode/i.test(JSON.stringify([data, error])), ["owner", "official"].includes(who));
     }
-    const others = (await as("store", emails)).data;
-    check("وبريد غيره كما كان", others.allUser.find((user) => user.id === "u-coach-a1").email, "coach-a1@x.test");
+    const email = async (who) => (await as(who, "{ user(id: \"u-coach-a1\") { email } }")).data?.user?.email ?? null;
+    check("وبريد حساب الفريق لناديه وفريقه، لا لمن خارجهما",
+        [await email("owner"), await email("manager-a"), await email("helper-a1"), await email("store"), await email("manager-b")],
+        ["coach-a1@x.test", "coach-a1@x.test", "coach-a1@x.test", null, null]);
 }
 
 // ══ الفعاليات ══

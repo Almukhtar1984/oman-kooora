@@ -1,7 +1,7 @@
 import { ApolloError, AuthenticationError } from 'apollo-server-express';
 import logger from "../../Config/logger.mjs";
 import { Committee, CommitteeMember, Club, ClubManagement } from '../../Models/index.mjs';
-import { assertClubScope, clubForNewRecord, forbid } from "../../Helpers/accessScope.mjs";
+import { actingClubId, assertClubScope, clubForNewRecord, forbid, mayManageClub } from "../../Helpers/accessScope.mjs";
 
 // اللجان ولجانها للنادي: يُفحص نادي اللجنة نفسها، لا ما في الطلب.
 const assertCommittee = async (context, idCommittee) => {
@@ -28,6 +28,8 @@ async function resolveClubId(context, idClub) {
 export const resolvers = {
     Query: {
         allCommittees: async (obj, { idClub }, context, info) => {
+            // لجان النادي لناديه: كان أي حسابٍ غير النادي يقرأ لجان أي نادٍ بتسميته.
+            if (!(await mayManageClub(context, idClub)) && !(await actingClubId(context))) return [];
             try {
                 const targetClub = await resolveClubId(context, idClub);
                 if (!targetClub) return [];
@@ -42,7 +44,8 @@ export const resolvers = {
         },
         committee: async (obj, { id }, context, info) => {
             try {
-                return await Committee.findByPk(id);
+                const row = await Committee.findByPk(id);
+                return row && await mayManageClub(context, row.id_club) ? row : null;
             } catch (error) {
                 logger.error("Error fetching committee: " + error.message);
                 throw new ApolloError(error);
