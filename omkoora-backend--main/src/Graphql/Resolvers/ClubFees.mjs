@@ -8,7 +8,7 @@ import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { onReceiptSubmitted, onReceiptRejected } from "../../Helpers/requestFlowRunner.mjs";
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import {
-    FEE_TYPES, feeLabel, priceLabel, isFeeType, normalizeAmount,
+    FINE, PRICED_TYPES, claimName, claimNote, feeLabel, fineProblem, priceLabel, isFeeType, normalizeAmount,
     canSubmitReceipt, canSubmitBatchReceipt, paymentDecision,
     OPEN_CLAIM_STATUSES, splitDuplicateClaims, billingSummary, withdrawVerdict, sameClaimPhrase,
     TEAM_REGISTRATION, claimYearOf, normalizeClaimYear,
@@ -98,8 +98,13 @@ const billTeams = async (context, content, idTeams, { entity_type = null, entity
     const ids = [...new Set((idTeams || []).map((id) => String(id ?? "").trim()).filter(Boolean))];
     if (!ids.length) throw new ApolloError("اختر فريقاً واحداً على الأقل", "TEAMS_REQUIRED");
 
+    // الغرامة بلا سعرٍ محفوظ: مبلغها وسببها يكتبهما النادي، والخادم يشترطهما كما يشترطهما النموذج.
+    const fine = fee_type === FINE;
+    const refused = fine ? fineProblem({ amount: content.amount, note: content.note, entity_id }) : null;
+    if (refused) throw new ApolloError(refused.message, refused.code);
+
     // The club's own price unless it overrides it for this request.
-    const stored = await ClubFee.findOne({ where: { id_club: idClub, fee_type } });
+    const stored = fine ? null : await ClubFee.findOne({ where: { id_club: idClub, fee_type } });
     const amount = normalizeAmount(content.amount ?? stored?.amount ?? 0);
     if (amount === null) throw new ApolloError("المبلغ غير صحيح", "AMOUNT_INVALID");
 
@@ -155,8 +160,8 @@ const billTeams = async (context, content, idTeams, { entity_type = null, entity
     for (const payment of result.created) {
         void CreateDirectNotification({
             id_team: payment.id_team,
-            body: (`رسوم ${feeLabel(fee_type)}: مطلوب دفع ${amount} ر.ع`
-                + (note ? ` — ${note}` : year ? ` — لعام ${year}م` : "")).slice(0, NOTICE_MAX),
+            body: (`${claimName(fee_type)}: مطلوب دفع ${amount} ر.ع`
+                + (note ? ` — ${claimNote({ fee_type, note })}` : year ? ` — لعام ${year}م` : "")).slice(0, NOTICE_MAX),
         });
     }
     return result;
@@ -215,8 +220,8 @@ export const resolvers = {
                 const byType = new Map(stored.map((fee) => [fee.fee_type, fee]));
 
                 // Every type is returned, priced or not: a club setting its
-                // prices needs to see what it has not priced yet.
-                return FEE_TYPES.map(({ type, label }) => {
+                // prices needs to see what it has not priced yet. والغرامات ليست منها: لا سعر لها.
+                return PRICED_TYPES.map(({ type, label }) => {
                     const fee = byType.get(type);
                     return {
                         id: fee?.id || null,
@@ -263,6 +268,9 @@ export const resolvers = {
                 if (!isFeeType(fee_type)) {
                     throw new ApolloError("نوع رسوم غير معروف", "FEE_TYPE_UNKNOWN");
                 }
+                if (fee_type === FINE) {
+                    throw new ApolloError("الغرامات بلا سعر ثابت — يُكتب مبلغها عند المطالبة", "FEE_NOT_PRICED");
+                }
 
                 const value = normalizeAmount(amount ?? 0);
                 if (value === null) throw new ApolloError("المبلغ غير صحيح", "AMOUNT_INVALID");
@@ -296,9 +304,11 @@ export const resolvers = {
                 if (!created.length) {
                     const year = content?.fee_type === TEAM_REGISTRATION ? normalizeClaimYear(content?.year) : null;
                     throw new ApolloError(
-                        year
-                            ? `على هذا الفريق مطالبة قائمة ${sameClaimPhrase({ year })}`
-                            : "على هذا الفريق مطالبة قائمة بالرسوم نفسها والبيان نفسه — إن كانت مطالبةً أخرى فاكتب لها بياناً يميّزها",
+                        content?.fee_type === FINE
+                            ? "على هذا الفريق غرامة لم تُدفع للسبب نفسه — إن كانت غرامةً أخرى فاكتب لها سبباً يميّزها"
+                            : year
+                                ? `على هذا الفريق مطالبة قائمة ${sameClaimPhrase({ year })}`
+                                : "على هذا الفريق مطالبة قائمة بالرسوم نفسها والبيان نفسه — إن كانت مطالبةً أخرى فاكتب لها بياناً يميّزها",
                         "PAYMENT_DUPLICATE"
                     );
                 }
@@ -316,7 +326,7 @@ export const resolvers = {
                 return {
                     created: created.map(withLabel),
                     skipped,
-                    message: billingSummary(created.length, skipped.length, { year }),
+                    message: billingSummary(created.length, skipped.length, { year, fine: content?.fee_type === FINE }),
                 };
             } catch (error) {
                 if (error instanceof ApolloError) throw error;
@@ -345,8 +355,8 @@ export const resolvers = {
                 const why = String(reason ?? "").trim() || null;
                 void CreateDirectNotification({
                     id_team: payment.id_team,
-                    body: (`سُحبت مطالبة رسوم ${feeLabel(payment.fee_type)} (${Number(payment.amount)} ر.ع) فلا يلزمك سدادها`
-                        + (payment.note ? ` — ${payment.note}` : "")
+                    body: (`سُحبت مطالبة ${claimName(payment.fee_type)} (${Number(payment.amount)} ر.ع) فلا يلزمك سدادها`
+                        + (payment.note ? ` — ${claimNote(payment)}` : "")
                         + (why ? ` — السبب: ${why}` : "")).slice(0, NOTICE_MAX),
                 });
                 await logClubAction(context, {
@@ -398,7 +408,7 @@ export const resolvers = {
                 const team = payment.id_team ? await Team.findByPk(payment.id_team) : null;
                 void CreateDirectNotification({
                     id_club: payment.id_club,
-                    body: `${team?.name || "فريق"} رفع إيصال رسوم ${feeLabel(payment.fee_type)}`
+                    body: `${team?.name || "فريق"} رفع إيصال ${claimName(payment.fee_type)}`
                         + ` (${Number(payment.amount)} ر.ع) بانتظار اعتمادك`,
                 });
 
@@ -540,8 +550,8 @@ export const resolvers = {
                     body: decision.rejected
                         // The reason travels with the rejection; otherwise the
                         // team resubmits the same receipt and nothing moves.
-                        ? `تم رفض إيصال رسوم ${feeLabel(payment.fee_type)}${note ? ` — ${note}` : ""} — أعد رفع الإيصال`
-                        : `تم اعتماد إيصال رسوم ${feeLabel(payment.fee_type)} (${Number(payment.amount)} ر.ع)`,
+                        ? `تم رفض إيصال ${claimName(payment.fee_type)}${note ? ` — ${note}` : ""} — أعد رفع الإيصال`
+                        : `تم اعتماد إيصال ${claimName(payment.fee_type)} (${Number(payment.amount)} ر.ع)`,
                 });
 
                 if (cert.created) {

@@ -13,6 +13,7 @@ import { getImageUrl } from "../lib/helpers/image";
 import { matchesPayment } from "../lib/helpers/paymentSearch";
 import DataState from "../components/Loading/DataState";
 import Modal from "../components/Modal/Modal";
+import { isFine } from "../lib/helpers/feeNotice";
 
 // المدفوعات: ما يطالب به النادي، ودليل أن الفريق دفعه.
 //
@@ -197,7 +198,7 @@ export default function Payments() {
                                             </Text>
                                         )}
                                         {row.note && (
-                                            <Text size="sm" color="gray.7" mt={4}>بيان الطلب: {row.note}</Text>
+                                            <Text size="sm" color="gray.7" mt={4}>{isFine(row) ? "سبب الغرامة" : "بيان الطلب"}: {row.note}</Text>
                                         )}
                                         {row.decision_note && (
                                             // سبب رفض النادي للإيصال — يبقى ظاهراً حتى ترفع إيصالاً جديداً.
@@ -305,7 +306,7 @@ export default function Payments() {
                     <Stack spacing={4} mb="md">
                         {pickedRows.map((row: any) => (
                             <Group key={row.id} position="apart">
-                                <Text size="sm" color="gray.8">{row.label}{row.subject ? ` — ${row.subject}` : ""}</Text>
+                                <Text size="sm" color="gray.8">{row.label}{row.subject ? ` — ${row.subject}` : isFine(row) && row.note ? ` — ${row.note}` : ""}</Text>
                                 <Text size="sm" weight={600}>{Number(row.amount).toLocaleString("en-US")} ر.ع</Text>
                             </Group>
                         ))}

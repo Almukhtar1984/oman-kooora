@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Box, Button, Group, Paper, Stack, Text, ThemeIcon } from "@mantine/core";
 import { Coin } from "tabler-icons-react";
 
-import { claimDetail, claimTitle, FeeClaim, formatAmount, owedClaims, owedTotal, payHref } from "../../lib/helpers/feeNotice";
+import { claimDetail, claimTitle, FeeClaim, formatAmount, owedClaims, owedHeadline, payHref } from "../../lib/helpers/feeNotice";
 
 // «الرجاء سداد الرسوم» أعلى رئيسية الفريق: كل مطالبة لم تُدفع، وزرٌّ يفتح صفحة
 // المدفوعات عليها. بطاقةٌ لا نافذة تفرض نفسها، وتختفي حين يُرفع الإيصال.
@@ -35,9 +35,7 @@ export const FeeNoticeCard = ({ claims }: Props) => {
                     <Coin size={20} />
                 </ThemeIcon>
                 <Box sx={{ flex: 1 }}>
-                    <Text weight={700} color="orange.9">
-                        {several ? `على فريقك ${owed.length} مطالبات بالرسوم — ${formatAmount(owedTotal(owed))}` : "الرجاء سداد الرسوم"}
-                    </Text>
+                    <Text weight={700} color="orange.9">{owedHeadline(owed)}</Text>
                     <Stack spacing={several ? 6 : 0} mt={6}>
                         {owed.map((claim) => (
                             <Group key={claim.id} position="apart" spacing="xs" noWrap={!several}>

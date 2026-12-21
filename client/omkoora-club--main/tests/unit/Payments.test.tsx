@@ -306,6 +306,49 @@ describe("مطالبة عدّة فرق دفعةً واحدة", () => {
     });
 });
 
+// ——— «غرامات» (العميل، 2026-12-21) ———
+// بلا سعرٍ محفوظ: متاحةٌ لنادٍ لم يسعّر شيئاً، ومبلغها وسببها مطلوبان.
+describe("«غرامات» في مطالبة الفرق", () => {
+    const openFine = async () => {
+        h.feesResult = { data: { clubFees: [{ fee_type: "loan", label: "إعارة لاعب", amount: 0, active: false }] } };
+        h.teamsResult = { data: { allTeam: [{ id: "t1", name: "فريق الأمل", account_status: true }, { id: "t2", name: "فريق النجم", account_status: true }] } };
+        renderPage();
+        const dialog = await openBilling();
+        fireEvent.click(within(dialog).getByRole("checkbox", { name: /تحديد كل الفرق/ }));
+        await pick(within(dialog).getByRole("searchbox", { name: /نوع الرسوم/ }), "غرامات");
+        return { dialog, send: () => fireEvent.click(within(dialog).getByRole("button", { name: /إرسال المطالبة/ })) };
+    };
+
+    it("لا تُرسل بلا مبلغٍ ولا بلا سبب، ثم تُرسل للفرق كلها", async () => {
+        const { dialog, send } = await openFine();
+        expect(within(dialog).getByLabelText(/المبلغ/)).toHaveValue("");
+        send();
+        expect(h.notyfError).toHaveBeenLastCalledWith("اكتب مبلغ الغرامة، أكبر من صفر");
+        fireEvent.change(within(dialog).getByLabelText(/المبلغ/), { target: { value: "0" } });
+        send();
+        expect(h.notyfError).toHaveBeenLastCalledWith("اكتب مبلغ الغرامة، أكبر من صفر");
+        fireEvent.change(within(dialog).getByLabelText(/المبلغ/), { target: { value: "40" } });
+        send();
+        expect(h.notyfError).toHaveBeenLastCalledWith("اكتب سبب الغرامة");
+        expect(h.bill).not.toHaveBeenCalled();
+        expect(within(dialog).queryByLabelText(/بيان الطلب/)).not.toBeInTheDocument();
+        fireEvent.change(within(dialog).getByLabelText(/سبب الغرامة/), { target: { value: " التأخر عن المباراة " } });
+        send();
+        expect(h.bill.mock.calls[0][0].variables).toEqual({ content: { fee_type: "fine", amount: 40, note: "التأخر عن المباراة" }, idTeams: ["t1", "t2"] });
+    });
+
+    it("وفي القائمة: «غرامة» بسببها، واعتماد إيصالها بلا نافذة الشهادة", async () => {
+        h.decide.mockImplementation((opts: any) => opts.onCompleted());
+        h.paymentsResult = { data: { requestPayments: [payment({ fee_type: "fine", label: "غرامة", amount: 40, note: "التأخر عن المباراة" })] }, loading: false };
+        renderPage();
+        expect(await screen.findByText("غرامة")).toBeInTheDocument();
+        expect(screen.getByText("سبب الغرامة: التأخر عن المباراة")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: /اعتماد الإيصال/ }));
+        expect(h.decide.mock.calls[0][0].variables).toEqual({ id: "pay-1", status: "accepted" });
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+});
+
 describe("حذف المطالبة", () => {
     it("زر «حذف» على المطالبة المنتظرة الدفع وحدها، مع تأكيد", async () => {
         h.withdraw.mockImplementation((opts: any) => opts.onCompleted({

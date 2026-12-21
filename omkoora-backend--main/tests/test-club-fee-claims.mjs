@@ -9,7 +9,7 @@
 //   node tests/test-club-fee-claims.mjs
 
 const { resolvers } = await import("../src/Graphql/Resolvers/ClubFees.mjs");
-const { ActionLog, ClubFee, ClubManagement, Members, Notification, RequestPayment, Team } = await import("../src/Models/index.mjs");
+const { ActionLog, ClubFee, ClubManagement, Members, Notification, RequestFlow, RequestPayment, Team, TeamCertificate } = await import("../src/Models/index.mjs");
 const { default: DB } = await import("../src/Config/DBContact.mjs");
 const { moduleOfMutation } = await import("../src/Helpers/clubModules.mjs");
 
@@ -126,6 +126,58 @@ const next = await M.createRequestPayment({}, { content: { fee_type: "team_regis
 check("وسنةٌ أخرى تمرّ وإن تطابق البيان", [next.year, next.note], [2028, NOTE]);
 const loanYear = await M.createRequestPayment({}, { content: { fee_type: "loan", id_team: "t3", year: 2027 } }, director);
 check("والسنة لغير الانتساب لا تُحفظ", loanYear.year, null);
+
+// ── الغرامات (العميل، 2026-12-21) ──
+//
+// بلا سعرٍ محفوظ: ClubFee لا يُقرأ لها ولا يُكتب. ومن دفع غرامةً يُغرَّم ثانيةً للسبب نفسه.
+reset();
+const storedPrice = ClubFee.findOne;
+ClubFee.findOne = async () => { throw new Error("الغرامة لا سعر لها"); };
+const REASON = "التأخر عن مباراة الجولة الثالثة";
+const fine = { fee_type: "fine", amount: 40, note: ` ${REASON} ` };
+check("بلا مبلغٍ أو بصفر تُرفض", [await codeOf(() => M.createRequestPayments({}, { content: { ...fine, amount: undefined }, idTeams: ["t1"] }, director)),
+    await codeOf(() => M.createRequestPayments({}, { content: { ...fine, amount: 0 }, idTeams: ["t1"] }, director)),
+    await codeOf(() => M.createRequestPayment({}, { content: { ...fine, amount: 0, id_team: "t1" } }, director))], Array(3).fill("FINE_AMOUNT_REQUIRED"));
+check("وبلا سببٍ تُرفض", await codeOf(() => M.createRequestPayments({}, { content: { ...fine, note: "  " }, idTeams: ["t1"] }, director)), "FINE_REASON_REQUIRED");
+check("ولا تُربط بطلبٍ على المسار", await codeOf(() => M.createRequestPayment({}, { content: { ...fine, id_team: "t1", entity_type: "transfer", entity_id: "tr1" } }, director)), "FINE_NOT_ON_ROAD");
+check("ولم يُكتب شيء مما رُفض", rows.length, 0);
+
+const fined = await M.createRequestPayments({}, { content: fine, idTeams: ["t1", "t2"] }, director);
+await tick();
+check("تُغرَّم عدّة فرق دفعةً واحدة، بلا سعرٍ محفوظ", fined.created.map((p) => [p.id_team, p.label, p.amount, p.note, p.year, p.entity_id]),
+    [["t1", "غرامة", 40, REASON, null, null], ["t2", "غرامة", 40, REASON, null, null]]);
+check("ويصل كلَّ فريق أنها غرامة وسببها", notices.map((n) => n.body), Array(2).fill(`غرامة: مطلوب دفع 40 ر.ع — سبب الغرامة: ${REASON}`));
+const refined = await M.createRequestPayments({}, { content: fine, idTeams: ["t1", "t3"] }, director);
+check("ومن عليه الغرامة نفسها لم يدفعها يُتخطّى", [refined.created.map((p) => p.id_team), refined.skipped.map((t) => t.id), refined.message],
+    [["t3"], ["t1"], "طولب فريق واحد، وتُخطّي فريق واحد عليه غرامة لم تُدفع للسبب نفسه"]);
+rows.find((row) => row.id_team === "t1").status = "submitted";
+check("وإيصالها بانتظار الاعتماد: ما زالت قائمة", await codeOf(() => M.createRequestPayment({}, { content: { ...fine, id_team: "t1" } }, director)), "PAYMENT_DUPLICATE");
+
+// اعتماد إيصال الغرامة: لا شهادة انتساب، ولا طلبٌ على المسار يتحرّك.
+let certificates = 0, flowReads = 0;
+for (const name of ["create", "findOrCreate", "findOne"]) TeamCertificate[name] = async () => { certificates++; return null; };
+RequestFlow.findOne = async () => { flowReads++; return null; };
+const editable = RequestPayment.findByPk;
+RequestPayment.findByPk = async (id) => { const row = rows.find((r) => r.id === id); return { ...row, update: async (changes) => Object.assign(row, changes) }; };
+notices = [];
+const paidFine = rows.find((row) => row.id_team === "t1");
+const settled = await M.decidePayment({}, { id: paidFine.id, status: "accepted", year: 2027, pin: "123456" }, director);
+await tick();
+check("تُعتمد بلا شهادة ولا حركةٍ على المسار", [paidFine.status, settled.message, certificates, flowReads], ["accepted", null, 0, 0]);
+check("ويصل الفريقَ اعتماد غرامته", notices.map((n) => n.body), ["تم اعتماد إيصال غرامة (40 ر.ع)"]);
+RequestPayment.findByPk = editable;
+const refine = await M.createRequestPayment({}, { content: { ...fine, id_team: "t1" } }, director);
+check("والمدفوعة لا تمنع غرامةً ثانية للسبب نفسه", [refine.id_team, refine.label], ["t1", "غرامة"]);
+notices = [];
+await M.withdrawRequestPayment({}, { id: refine.id, reason: "عُفي عنه" }, director);
+await tick();
+check("وتُحذف ما لم تُدفع", notices.map((n) => n.body), [`سُحبت مطالبة غرامة (40 ر.ع) فلا يلزمك سدادها — سبب الغرامة: ${REASON} — السبب: عُفي عنه`]);
+
+ClubFee.findOne = storedPrice;
+ClubFee.findAll = async () => [];
+check("وليست في قائمة الأسعار", (await resolvers.Query.clubFees({}, {}, director)).some((fee) => fee.fee_type === "fine" || fee.label === "غرامات"), false);
+check("ولا يُحفظ لها سعر", await codeOf(() => M.saveClubFee({}, { fee_type: "fine", amount: 5 }, director)), "FEE_NOT_PRICED");
+for (const model of [ClubFee, RequestPayment]) check(`وعمود ${model.tableName} يقبلها`, model.rawAttributes.fee_type.values.includes("fine"), true);
 
 // ── سحب المطالبة ──
 reset();

@@ -4,7 +4,7 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { FeeNoticeCard } from "../../components/TeamDetails/FeeNoticeCard";
-import { claimLine, owedClaims, owedTotal, payHref } from "../../lib/helpers/feeNotice";
+import { claimLine, owedClaims, owedHeadline, owedTotal, payHref } from "../../lib/helpers/feeNotice";
 
 // «الرجاء سداد الرسوم» في رئيسية الفريق (العميل، 2026-12-20): ما لم يُدفع بارزٌ أعلى
 // الرئيسية، ويختفي حين يُرفع الإيصال.
@@ -67,6 +67,16 @@ describe("بطاقة الرسوم في الرئيسية", () => {
         const links = screen.getAllByRole("link", { name: "ادفع الآن" });
         expect(links.map((link) => link.getAttribute("href"))).toEqual(["/payments?pay=c1", "/payments?pay=c2"]);
         expect(screen.getByRole("link", { name: "صفحة المدفوعات" })).toHaveAttribute("href", "/payments");
+    });
+
+    it("الغرامة غرامةٌ بسببها، لا رسوم", () => {
+        const fine = claim({ id: "f1", fee_type: "fine", label: "غرامة", note: "التأخر عن المباراة", amount: 40 });
+        renderCard([fine]);
+        expect(screen.getByText("الرجاء سداد الغرامة")).toBeInTheDocument();
+        expect(screen.getByRole("region").textContent).toContain("غرامة — السبب: التأخر عن المباراة — 40 ر.ع");
+        expect(screen.getByRole("link", { name: "ادفع الآن" })).toHaveAttribute("href", "/payments?pay=f1");
+        expect(owedHeadline([fine, claim()])).toBe("على فريقك 2 مطالبات بالرسوم والغرامات — 140 ر.ع");
+        expect(owedHeadline([fine, { ...fine, id: "f2" }])).toBe("على فريقك 2 مطالبات بالغرامات — 80 ر.ع");
     });
 
     it("والإيصال المرفوض يعيدها مع سبب الرفض", () => {

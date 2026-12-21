@@ -6,7 +6,8 @@ import {gql} from "apollo-server-express";
 export const typeDefs = gql`
 
     extend type Query {
-        # قائمة أسعار النادي — كل الأنواع تُعاد ولو لم يسعّرها النادي بعد.
+        # قائمة أسعار النادي — كل الأنواع تُعاد ولو لم يسعّرها النادي بعد. و«غرامات» (fine)
+        # ليست منها: لا سعر ثابت لها.
         clubFees: [ClubFee!] @auth(requires: user)
         # المدفوعات: السوبر أدمن يراها كلها، والنادي مدفوعات ناديه، والفريق مدفوعاته هو —
         # وغيرهم لا يرى شيئاً.
@@ -20,6 +21,7 @@ export const typeDefs = gql`
         createRequestPayment(content: contentRequestPayment!): RequestPayment! @auth(requires: user)
         # النادي يطالب عدّة فرق بالرسوم نفسها دفعةً واحدة — «تحديد الكل». ومن عليه
         # المطالبة نفسها قائمةً (النوع والبيان نفساهما) يُتخطّى ولا يُطالَب مرتين.
+        # والغرامة (fine): المبلغ فوق الصفر والسبب (note) مطلوبان، ومن دفع غرامةً يُغرَّم ثانيةً للسبب نفسه.
         createRequestPayments(content: contentRequestPayments!, idTeams: [ID!]!): RequestPaymentsBill! @auth(requires: user)
         # النادي يسحب مطالبةً لم تُدفع بعد (مكررة أو خاطئة) — حذفٌ ناعم، ويُبلَّغ الفريق.
         # ومطالبة طلبٍ على المسار تُسحب بإلغاء طلبها لا من هنا.

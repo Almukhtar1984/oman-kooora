@@ -48,6 +48,10 @@ const idleNote = (team: any): string | null =>
 // «انتساب فريق للنادي» رسومٌ سنوية، وشهادة الانتساب تُصدَر لسنتها (العميل، 2026-12-20).
 const TEAM_REGISTRATION = "team_registration";
 
+// «غرامات» (العميل، 2026-12-21): بلا سعرٍ محفوظ، فلا تأتي من قائمة الأسعار — متاحةٌ دائماً،
+// ويكتب النادي مبلغها وسببها.
+const FINE = "fine";
+
 /** اعتماد إيصال هذه المطالبة يُنشئ شهادة انتساب: انتسابٌ مستقل لا طلبٌ على المسار. */
 export const certifiesOnAccept = (row: any) => row?.fee_type === TEAM_REGISTRATION && !row?.entity_type;
 
@@ -67,7 +71,7 @@ export default function Payments() {
 
     const [feeType, setFeeType] = useState<string | null>(null);
     const [teamIds, setTeamIds] = useState<string[]>([]);
-    const [amount, setAmount] = useState<number>(0);
+    const [amount, setAmount] = useState<number | "">(0);
     const [note, setNote] = useState("");
     // «لعام» — لمطالبة الانتساب وحدها: القادمة في نوفمبر وديسمبر، وإلا الحالية.
     const [claimYear, setClaimYear] = useState<string | null>(String(defaultClaimYear()));
@@ -107,12 +111,13 @@ export default function Payments() {
     const fees = feesData?.clubFees || [];
     const teams = teamsData?.allTeam || [];
 
-    const feeOptions = useMemo(() => fees
+    const pricedOptions = useMemo(() => fees
         .filter((fee: any) => fee.active)
         .map((fee: any) => ({
             value: fee.fee_type,
             label: `${fee.label} — ${Number(fee.amount).toLocaleString("en-US")} ر.ع`,
         })), [fees]);
+    const feeOptions = [...pricedOptions, { value: FINE, label: "غرامات" }];
 
     const teamOptions = useMemo(() => teams.map((team: any) => {
         const idle = idleNote(team);
@@ -138,7 +143,7 @@ export default function Payments() {
     const onPickFee = (value: string | null) => {
         setFeeType(value);
         const fee = fees.find((item: any) => item.fee_type === value);
-        setAmount(Number(fee?.amount) || 0);
+        setAmount(value === FINE ? "" : Number(fee?.amount) || 0);
     };
 
     const closeBilling = () => {
@@ -146,6 +151,7 @@ export default function Payments() {
         setFeeType(null); setTeamIds([]); setAmount(0); setNote(""); setClaimYear(String(defaultClaimYear()));
     };
     const billsYear = feeType === TEAM_REGISTRATION;
+    const fines = feeType === FINE;
 
     // المبلغ والنوع والبيان واحدٌ لكل الفرق المختارة. والخادم يتخطّى من عليه
     // المطالبة نفسها قائمةً، ويقول كم طالب وكم تخطّى.
@@ -153,11 +159,13 @@ export default function Payments() {
         if (sending.current || billingNow) return;
         if (!feeType || teamIds.length === 0) { notyf().error("اختر الفرق ونوع الرسوم"); return; }
         if (billsYear && !claimYear) { notyf().error("اختر سنة الانتساب"); return; }
+        if (fines && !(Number(amount) > 0)) { notyf().error("اكتب مبلغ الغرامة، أكبر من صفر"); return; }
+        if (fines && !note.trim()) { notyf().error("اكتب سبب الغرامة"); return; }
         sending.current = true;
         bill({
             variables: {
                 content: {
-                    fee_type: feeType, amount, note: note.trim() || undefined,
+                    fee_type: feeType, amount: Number(amount) || 0, note: note.trim() || undefined,
                     ...(billsYear ? { year: Number(claimYear) } : {}),
                 },
                 idTeams: teamIds,
@@ -336,7 +344,7 @@ export default function Payments() {
                                             </Text>
                                         )}
                                         {row.note && (
-                                            <Text size="sm" color="gray.7" mt={4}>بيان الطلب: {row.note}</Text>
+                                            <Text size="sm" color="gray.7" mt={4}>{row.fee_type === FINE ? "سبب الغرامة" : "بيان الطلب"}: {row.note}</Text>
                                         )}
                                         {row.decision_note && (
                                             // قرارك السابق على الإيصال — ولا يمحو بيان الطلب.
@@ -439,7 +447,7 @@ export default function Payments() {
                             value={feeType}
                             onChange={onPickFee}
                             withAsterisk
-                            description={feeOptions.length === 0 ? "لم تسعّر أي خدمة بعد — اضبط الأسعار أولاً" : undefined}
+                            description={pricedOptions.length === 0 && !feeType ? "لم تسعّر أي خدمة بعد — اضبط الأسعار أولاً. والغرامات لا تحتاج سعراً" : undefined}
                         />
                         {billsYear && (
                             <Select
@@ -454,20 +462,24 @@ export default function Payments() {
                         )}
                         <NumberInput
                             label="المبلغ"
-                            description="سعر ناديك، ويمكن تعديله لهذا الطلب وحده"
+                            description={fines ? "تحدّده أنت لهذه الغرامة" : "سعر ناديك، ويمكن تعديله لهذا الطلب وحده"}
+                            withAsterisk={fines}
                             min={0}
                             precision={2}
                             hideControls
                             value={amount}
-                            onChange={(value) => setAmount(Number(value) || 0)}
+                            onChange={(value) => setAmount(fines ? value : Number(value) || 0)}
                             rightSection={<Text size="xs" color="gray.5" pr={8}>ر.ع</Text>}
                         />
                         <Textarea
-                            label="بيان الطلب"
-                            placeholder="مثال: تسجيل اللاعب فلان — طلب رقم ١٢"
-                            description={billsYear
-                                ? "يصل مع الإشعار، فيعرف الفريق ما يسدّد"
-                                : "يصل مع الإشعار، فيعرف الفريق أيّ طلب يسدّد — ولا يُطالَب فريقٌ مرتين بالنوع والبيان نفسيهما"}
+                            label={fines ? "سبب الغرامة" : "بيان الطلب"}
+                            placeholder={fines ? "مثال: التأخر عن مباراة الجولة الثالثة" : "مثال: تسجيل اللاعب فلان — طلب رقم ١٢"}
+                            withAsterisk={fines}
+                            description={fines
+                                ? "يصل الفريقَ مع الغرامة. ومن عليه غرامة لم يدفعها للسبب نفسه لا يُغرَّم مرتين"
+                                : billsYear
+                                    ? "يصل مع الإشعار، فيعرف الفريق ما يسدّد"
+                                    : "يصل مع الإشعار، فيعرف الفريق أيّ طلب يسدّد — ولا يُطالَب فريقٌ مرتين بالنوع والبيان نفسيهما"}
                             minRows={2}
                             maxLength={255}
                             value={note}

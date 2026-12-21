@@ -28,13 +28,28 @@ export const owedClaims = (rows?: FeeClaim[] | null): FeeClaim[] =>
 export const formatAmount = (amount?: number | string | null) =>
     `${(Number(amount) || 0).toLocaleString("en-US")} ر.ع`;
 
-/** «رسوم انتساب فريق للنادي» — ومعها اللاعب إن كانت المطالبة عنه. */
+/** الغرامة مطالبةٌ كغيرها، ولا تُسمّى رسوماً: بيانها سببها (العميل، 2026-12-21). */
+export const isFine = (row?: FeeClaim | null) => row?.fee_type === "fine";
+
+/** «رسوم انتساب فريق للنادي» — ومعها اللاعب إن كانت المطالبة عنه. و«غرامة» وحدها. */
 export const claimTitle = (row: FeeClaim) =>
-    `رسوم ${row.label || "مطلوبة"}${row.subject ? ` — ${row.subject}` : ""}`;
+    isFine(row) ? "غرامة" : `رسوم ${row.label || "مطلوبة"}${row.subject ? ` — ${row.subject}` : ""}`;
 
 /** بيان المطالبة كما كتبه النادي، وإلا سنتها. */
-export const claimDetail = (row: FeeClaim): string | null =>
-    String(row.note ?? "").trim() || (row.year ? `لعام ${row.year}م` : null);
+export const claimDetail = (row: FeeClaim): string | null => {
+    const note = String(row.note ?? "").trim();
+    if (note) return isFine(row) ? `السبب: ${note}` : note;
+    return row.year ? `لعام ${row.year}م` : null;
+};
+
+/** عنوان البطاقة: رسومٌ، أو غرامات، أو كلتاهما. */
+export const owedHeadline = (rows?: FeeClaim[] | null): string => {
+    const owed = owedClaims(rows);
+    const fines = owed.filter(isFine).length;
+    if (owed.length === 1) return fines ? "الرجاء سداد الغرامة" : "الرجاء سداد الرسوم";
+    const kind = !fines ? "بالرسوم" : fines === owed.length ? "بالغرامات" : "بالرسوم والغرامات";
+    return `على فريقك ${owed.length} مطالبات ${kind} — ${formatAmount(owedTotal(rows))}`;
+};
 
 /** «رسوم انتساب فريق للنادي — رسوم انتساب الفريق للنادي لعام 2027م — 100 ر.ع» */
 export const claimLine = (row: FeeClaim) =>

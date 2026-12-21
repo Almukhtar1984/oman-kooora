@@ -94,6 +94,17 @@ describe("صفحة المدفوعات (الفريق)", () => {
         expect(screen.getByText(/سبب الرفض: الإيصال غير واضح/)).toBeInTheDocument();
     });
 
+    it("والغرامة تظهر بسببها، ويُرفع إيصالها كأي مطالبة", async () => {
+        h.paymentsResult = { data: { requestPayments: [payment({ fee_type: "fine", label: "غرامة", amount: 40, note: "التأخر عن المباراة" })] }, loading: false };
+        renderPage();
+        expect(await screen.findByText("غرامة")).toBeInTheDocument();
+        expect(screen.getByText("سبب الغرامة: التأخر عن المباراة")).toBeInTheDocument();
+        await openDialog();
+        const notice = await screen.findByText(/والإيصال الذي يقلّ عن المبلغ يُرفض/);
+        expect(notice.textContent).toMatch(/40 ر.ع عن غرامة/);
+        expect(notice.textContent).toMatch(/التأخر عن المباراة/);
+    });
+
     it("تذكر المبلغ المطلوب في نافذة الرفع", async () => {
         renderPage();
         await openDialog();

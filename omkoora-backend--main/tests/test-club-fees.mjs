@@ -2,6 +2,7 @@
 // والإيصال صورة مع رقمه المرجعي.
 
 import {
+    claimName, claimNote, fineProblem, PRICED_TYPES,
     FEE_TYPES, feeLabel, priceLabel, isFeeType, normalizeAmount, ageOn, feeTypeFor, isExternalMove,
     canSubmitReceipt, canSubmitBatchReceipt, paymentDecision,
     OPEN_CLAIM_STATUSES, isSameOpenClaim, splitDuplicateClaims, teamsCount, billingSummary, withdrawVerdict,
@@ -18,7 +19,7 @@ const check = (label, got, want) => {
 
 // الأربعة الأولى من رسالته الأولى، والاستقالة لحقت بها حين عدّها نوعَ طلب رابعاً.
 check("أنواع الرسوم", FEE_TYPES.map((f) => f.type),
-    ["player_registration", "player_registration_under18", "transfer", "transfer_external", "loan", "loan_external", "team_registration", "player_release", "competition_registration", "member_registration"]);
+    ["player_registration", "player_registration_under18", "transfer", "transfer_external", "loan", "loan_external", "team_registration", "player_release", "competition_registration", "member_registration", "fine"]);
 check("ولكل نوع اسم عربي", feeLabel("transfer"), "انتقال لاعب");
 check("نوع مجهول يُرفض", isFeeType("donation"), false);
 
@@ -27,6 +28,27 @@ check("السعر يُسمّى في القائمة بحالته", priceLabel("lo
 check("والمطالبة القديمة لا تُنسب إلى ما لم تكنه", feeLabel("loan"), "إعارة لاعب");
 check("والمطالبة الجديدة تقول حالتها", feeLabel("player_registration_under18"), "تسجيل لاعب تحت 18 سنة");
 check("وما لا حالة له اسمه واحد", [priceLabel("team_registration"), feeLabel("team_registration")], ["انتساب فريق للنادي", "انتساب فريق للنادي"]);
+
+// ── الغرامات (العميل، 2026-12-21): بلا سعر، ومبلغها وسببها مطلوبان ──
+check("«غرامات» في القائمة، و«غرامة» على المطالبة", [priceLabel("fine"), feeLabel("fine")], ["غرامات", "غرامة"]);
+check("وليست في قائمة الأسعار، وما سواها كله فيها", FEE_TYPES.map((f) => f.type).filter((type) => !PRICED_TYPES.some((f) => f.type === type)), ["fine"]);
+check("ولا تُسمّى رسوماً، ويُقال سببها", [claimName("fine"), claimName("transfer"), claimNote({ fee_type: "fine", note: "تأخّر" }), claimNote({ fee_type: "transfer", note: "سالم" }), claimNote({ fee_type: "fine", note: null })],
+    ["غرامة", "رسوم انتقال لاعب", "سبب الغرامة: تأخّر", "سالم", null]);
+const fineCode = (content) => fineProblem(content)?.code ?? null;
+check("المبلغ مطلوب فوق الصفر", [undefined, null, 0, -5, "عشرون", 0.004].map((amount) => fineCode({ amount, note: "تأخّر" })), Array(6).fill("FINE_AMOUNT_REQUIRED"));
+check("والسبب مطلوب: لا فراغ ولا مسافات", [undefined, null, "", "   "].map((note) => fineCode({ amount: 10, note })), Array(4).fill("FINE_REASON_REQUIRED"));
+check("وما زاد عن عمود البيان يُرفض، لا يُقصّ", [fineCode({ amount: 10, note: "س".repeat(256) }), fineCode({ amount: 10, note: "س".repeat(255) })], ["FINE_REASON_TOO_LONG", null]);
+check("ولا تُربط بطلبٍ على المسار", fineCode({ amount: 10, note: "تأخّر", entity_id: "e1" }), "FINE_NOT_ON_ROAD");
+const fineOf = (extra = {}) => ({ fee_type: "fine", note: "تأخّر", entity_id: null, ...extra });
+check("المكررة: ما لم تُدفع وحدها — والمدفوعة لا تمنع غرامةً ثانية للسبب نفسه",
+    ["waiting", "submitted", "accepted"].map((status) => isSameOpenClaim(fineOf({ status }), fineOf())), [true, true, false]);
+check("وسببٌ آخر غرامةٌ أخرى", isSameOpenClaim(fineOf({ status: "waiting", note: "شغب" }), fineOf()), false);
+check("وغير الغرامة كما كان: المدفوعة تمنع", isSameOpenClaim({ fee_type: "transfer", note: "أ", status: "accepted" }, { fee_type: "transfer", note: "أ" }), true);
+check("وما يُقال بعد التغريم", [billingSummary(2, 1, { fine: true }), billingSummary(0, 1, { fine: true }), billingSummary(0, 2, { fine: true })], [
+    "طولب فريقان، وتُخطّي فريق واحد عليه غرامة لم تُدفع للسبب نفسه",
+    "لم يُطالَب الفريق: عليه غرامة لم تُدفع للسبب نفسه",
+    "لم يُطالَب أي فريق: الفرق المختارة كلها عليها غرامة لم تُدفع للسبب نفسه",
+]);
 
 const today = new Date(2026, 10, 5);   // 5 نوفمبر 2026
 check("العمر من التاريخ المخزَّن", ageOn("2010-01-15", today), 16);

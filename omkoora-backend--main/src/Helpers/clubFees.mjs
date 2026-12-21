@@ -37,7 +37,15 @@ export const FEE_TYPES = [
     { type: "competition_registration",    label: "تسجيل في المسابقات" },
     // «هذا العضو يدفع سنوياً للنادي» (العميل، 2026-11-08) — يُطلب مع «تسجيل عضو جديد».
     { type: "member_registration",         label: "رسوم العضوية السنوية",   bill: "رسوم العضوية" },
+    // «غرامات» (العميل، 2026-12-21): لا سعر ثابت لها، فليست في قائمة الأسعار (PRICED_TYPES)
+    // — يكتب النادي مبلغها وسببها كل مرة (fineProblem).
+    { type: "fine",                        label: "غرامات",                bill: "غرامة" },
 ];
+
+export const FINE = "fine";
+
+/** ما يُسعَّر في قائمة أسعار النادي. */
+export const PRICED_TYPES = FEE_TYPES.filter((f) => f.type !== FINE);
 
 const FEE_KEYS = FEE_TYPES.map((f) => f.type);
 
@@ -50,6 +58,13 @@ export const feeLabel = (type) => feeOf(type)?.bill || feeOf(type)?.label || "";
 export const priceLabel = (type) => feeOf(type)?.label || "";
 
 export const isFeeType = (type) => FEE_KEYS.includes(type);
+
+/** «رسوم انتقال لاعب» — أو «غرامة»: لا تُسمّى الغرامة رسوماً. */
+export const claimName = (type) => (type === FINE ? feeLabel(type) : `رسوم ${feeLabel(type)}`);
+
+/** بيان المطالبة كما يُقرأ في الإشعار: وبيان الغرامة سببها. */
+export const claimNote = ({ fee_type, note } = {}) =>
+    (note && fee_type === FINE ? `سبب الغرامة: ${note}` : note || null);
 
 const toAsciiDigits = (text) => text
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
@@ -111,6 +126,22 @@ export const normalizeAmount = (value) => {
     const amount = Number(value);
     if (!Number.isFinite(amount) || amount < 0) return null;
     return Math.round(amount * 100) / 100;
+};
+
+// عمود البيان في request_payments.
+const NOTE_MAX = 255;
+
+/**
+ * لماذا لا تُسجَّل هذه الغرامة، أو null: مبلغها يكتبه النادي فوق الصفر، وسببها مطلوب.
+ * وهي مطالبةٌ مستقلة: لا تُربط بطلبٍ على المسار فتحرّكه.
+ */
+export const fineProblem = ({ amount, note, entity_id } = {}) => {
+    if (entity_id) return { code: "FINE_NOT_ON_ROAD", message: "الغرامة مطالبةٌ مستقلة، لا تُربط بطلب" };
+    if (!normalizeAmount(amount)) return { code: "FINE_AMOUNT_REQUIRED", message: "اكتب مبلغ الغرامة، أكبر من صفر" };
+    const reason = String(note ?? "").trim();
+    if (!reason) return { code: "FINE_REASON_REQUIRED", message: "اكتب سبب الغرامة" };
+    if (reason.length > NOTE_MAX) return { code: "FINE_REASON_TOO_LONG", message: `سبب الغرامة أطول من ${NOTE_MAX} حرفاً` };
+    return null;
 };
 
 /**
@@ -273,10 +304,14 @@ const entityKey = (claim) => (claim?.entity_id ? `${claim.entity_type || ""}:${c
  * ومطالبة انتسابٍ لها سنة: المكررة هي مطالبة الانتساب القائمة للسنة نفسها، أيّاً كان
  * بيانها — وسنة القديمة من بيانها. فلا يُطالَب فريقٌ برسوم 2027 مرتين لأن البيان
  * كُتب مرةً بغير ما كُتب في الأخرى.
+ *
+ * والغرامة تتكرر بتكرر سببها: لا يحجبها إلا مثلها ما لم تُدفع. فريقٌ دفع غرامة تأخّره
+ * ثم تأخّر ثانيةً يُغرَّم ثانيةً بالسبب نفسه.
  */
 export const isSameOpenClaim = (existing, wanted) => {
     if (!existing || !wanted || !OPEN_CLAIM_STATUSES.includes(existing.status)) return false;
     if (existing.fee_type !== wanted.fee_type) return false;
+    if (wanted.fee_type === FINE && existing.status === PAYMENT_ACCEPTED) return false;
     const year = wanted.fee_type === TEAM_REGISTRATION ? normalizeClaimYear(wanted.year) : null;
     if (year) return claimYearOf(existing) === year;
     return noteKey(existing.note) === noteKey(wanted.note)
@@ -315,14 +350,15 @@ export const teamsCount = (n) => {
 export const sameClaimPhrase = ({ year } = {}) => (year ? `بالرسوم نفسها لعام ${year}` : "بالرسوم نفسها والبيان نفسه");
 
 /** ما يُقال للنادي بعد المطالبة: كم طولب، وكم تُخطّي ولماذا. */
-export const billingSummary = (billed, skipped, { year = null } = {}) => {
-    const why = skipped === 1 ? "عليه مطالبة قائمة" : skipped === 2 ? "عليهما مطالبة قائمة" : "عليها مطالبة قائمة";
-    const same = sameClaimPhrase({ year });
+export const billingSummary = (billed, skipped, { year = null, fine = false } = {}) => {
+    const claim = fine ? "غرامة لم تُدفع" : "مطالبة قائمة";
+    const why = skipped === 1 ? `عليه ${claim}` : skipped === 2 ? `عليهما ${claim}` : `عليها ${claim}`;
+    const same = fine ? "للسبب نفسه" : sameClaimPhrase({ year });
     if (!billed && !skipped) return "لم يُطالَب أي فريق";
     if (!billed) {
         return skipped === 1
             ? `لم يُطالَب الفريق: ${why} ${same}`
-            : `لم يُطالَب أي فريق: الفرق المختارة كلها عليها مطالبة قائمة ${same}`;
+            : `لم يُطالَب أي فريق: الفرق المختارة كلها عليها ${claim} ${same}`;
     }
     if (!skipped) {
         return billed === 1
