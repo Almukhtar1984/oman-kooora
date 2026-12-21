@@ -12,6 +12,10 @@
 //   مالك الملعب (6)      هواتف حجوز ملاعبه
 //   وكلٌّ يرى نفسه.
 //
+// وللنادي والفريق أيضاً صاحب كل انتقالٍ أو إعارةٍ أو إخلاء طرفٍ هما طرفٌ فيه، أيّاً كانت
+// حاله ولو انتهى: جداول الانتقالات والإعارات والإخلاءات تعرض هاتفه ورقمه وتبحث بهما —
+// للنادي المستقبِل قبل أن يصل اللاعب، وللنادي المُعير بعد أن يخرج إلى المستعير.
+//
 // وما سوى الأنواع المذكورة في SCOPED (التواقيع والأختام والشهادات) يحرسها محلِّلها،
 // فتبقى لكل حسابٍ كما كانت.
 //
@@ -23,7 +27,7 @@ import sequelize from "sequelize";
 
 import {
     Assembly, ClubManagement, League, Match, Members, ParticipatingPlayers, ParticipatingTeams,
-    ParticipatingTechnicalStaff, Players, Stadium, Team, TechnicalApparatus,
+    ParticipatingTechnicalStaff, PlayerRelease, Players, Stadium, Team, TechnicalApparatus, Transfer,
 } from "../Models/index.mjs";
 import { mayReadPii, recordOwner } from "./piiAccess.mjs";
 import { callerClubId, callerTeamId } from "./clubScope.mjs";
@@ -59,6 +63,10 @@ const stateOf = (context) => {
             assemblies: grouped((keys) => Assembly.findAll({ where: { card_number: keys } }), "card_number"),
             enrolledPlayers: grouped((keys) => ParticipatingPlayers.findAll({ where: { id_player: keys } }), "id_player"),
             enrolledStaff: grouped((keys) => ParticipatingTechnicalStaff.findAll({ where: { id_technical_apparatus: keys } }), "id_technical_apparatus"),
+            // كل الصفوف، والمنتهية منها (الإعارة المنتهية تُحذف حذفاً ناعماً وتبقى في جدولها).
+            playerMoves: grouped((keys) => Transfer.findAll({ ...all, where: { id_player: keys } }), "id_player"),
+            staffMoves: grouped((keys) => Transfer.findAll({ ...all, where: { id_technical_apparatus: keys } }), "id_technical_apparatus"),
+            releases: grouped((keys) => PlayerRelease.findAll({ ...all, where: { id_player: keys } }), "id_player"),
             stadiums: new DataLoader(async (keys) => {
                 const rows = await Stadium.findAll({ ...all, where: { id: keys } });
                 return keys.map((one) => rows.find((row) => String(row.id) === String(one)) || null);
@@ -107,11 +115,26 @@ const has = (set, value) => Boolean(key(value)) && set.has(String(value));
 const enrolled = async (loader, id, reach) =>
     reach.entries.size > 0 && (await loader.load(id)).some((row) => has(reach.entries, row.id_participating_team));
 
+// طرفٌ في الانتقال: نادي أيّ جهةٍ أو فريقها. والصفوف القديمة بلا نادٍ مكتوب: فرق النادي
+// في reach.teams (للنادي كل فرقه)، فيُعرف طرفه من فريقه.
+const partyTo = (reach, move) =>
+    [move.id_club_from, move.id_club_to].some((club) => has(reach.clubs, club))
+    || [move.id_team_from, move.id_team_to].some((team) => has(reach.teams, team));
+
+const moved = async (loader, id, reach) =>
+    (reach.clubs.size > 0 || reach.teams.size > 0) && (await loader.load(id)).some((move) => partyTo(reach, move));
+
+const released = async (state, id, reach) =>
+    (reach.clubs.size > 0 || reach.teams.size > 0)
+    && (await state.releases.load(id)).some((row) => has(reach.clubs, row.id_club) || has(reach.teams, row.id_team));
+
 const playerInReach = async (state, reach, player) =>
-    has(reach.teams, player.id_team) || enrolled(state.enrolledPlayers, player.id, reach);
+    has(reach.teams, player.id_team) || await enrolled(state.enrolledPlayers, player.id, reach)
+    || await moved(state.playerMoves, player.id, reach) || released(state, player.id, reach);
 
 const technicalInReach = async (state, reach, technical) =>
-    has(reach.teams, technical.id_team) || enrolled(state.enrolledStaff, technical.id, reach);
+    has(reach.teams, technical.id_team) || await enrolled(state.enrolledStaff, technical.id, reach)
+    || moved(state.staffMoves, technical.id, reach);
 
 const assemblyInReach = (reach, assembly) => has(reach.clubs, assembly.id_club) || has(reach.teams, assembly.id_team);
 
