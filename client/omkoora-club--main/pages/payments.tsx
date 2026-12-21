@@ -15,9 +15,11 @@ import {
 import { getImageUrl } from "../lib/helpers/image";
 import { errorMessage, normalizePin, PIN_LENGTH } from "../lib/helpers/signaturePin";
 import { claimYearOptions, defaultClaimYear } from "../lib/helpers/teamCertificate";
+import { isGatewayPayment, isPaidOnline } from "../lib/helpers/onlinePayment";
 import { matchesPayment } from "../lib/helpers/paymentSearch";
 import { isRegistrationOver, isTeamActive } from "../lib/helpers/teamRegistration";
 import DataState from "../components/Loading/DataState";
+import { PaidOnline } from "../components/OnlinePayment/PaidOnline";
 import Modal from "../components/Modal/Modal";
 import useStore from "../store/useStore";
 
@@ -331,13 +333,16 @@ export default function Payments() {
                                                 <Badge color="gray" variant="light">لعام {row.certificate_year}م</Badge>
                                             )}
                                             <Badge color={STATUS_COLOR[row.status] || "gray"} variant="light">
-                                                {STATUS_LABEL[row.status] || row.status}
+                                                {row.status === "submitted" && isGatewayPayment(row)
+                                                    ? "دفع بانتظار اعتمادك"
+                                                    : STATUS_LABEL[row.status] || row.status}
                                             </Badge>
                                         </Group>
                                         <Text size="xs" color="gray.6">
                                             الفريق: {row?.team?.name || "—"} — تاريخ المطالبة: {row?.createdAt || "—"}
                                         </Text>
-                                        {row.reference_number && (
+                                        <PaidOnline payment={row} />
+                                        {row.reference_number && !isGatewayPayment(row) && (
                                             <Text size="xs" color="gray.6" mt={2}>
                                                 الرقم المرجعي: {row.reference_number}
                                                 {row.paid_at ? ` — تاريخ الدفع: ${row.paid_at}` : ""}
@@ -379,14 +384,17 @@ export default function Payments() {
                                                 loading={deciding}
                                                 onClick={() => onAccept(row)}
                                             >
-                                                اعتماد الإيصال
+                                                {isGatewayPayment(row) ? "اعتماد الدفع" : "اعتماد الإيصال"}
                                             </Button>
-                                            <Button
-                                                size="xs" variant="outline" color="red" leftIcon={<X size={14} />}
-                                                onClick={() => { setRejecting(row); setRejectNote(""); }}
-                                            >
-                                                رفض
-                                            </Button>
+                                            {/* ما دُفع إلكترونياً وصل مالُه: ردّه يطالب الفريق به مرتين. */}
+                                            {!isPaidOnline(row) && (
+                                                <Button
+                                                    size="xs" variant="outline" color="red" leftIcon={<X size={14} />}
+                                                    onClick={() => { setRejecting(row); setRejectNote(""); }}
+                                                >
+                                                    رفض
+                                                </Button>
+                                            )}
                                         </Group>
                                     )}
                                 </Group>

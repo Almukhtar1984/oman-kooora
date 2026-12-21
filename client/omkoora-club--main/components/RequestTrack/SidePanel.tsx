@@ -7,8 +7,10 @@ import React, { useEffect, useState } from "react";
 
 import { useAdvanceRequestFlow, useAllTeams, useUpdateTransfer } from "../../graphql";
 import { getImageUrl } from "../../lib/helpers/image";
+import { isGatewayPayment } from "../../lib/helpers/onlinePayment";
 import { WAIVER_SUGGESTIONS } from "../../lib/helpers/requestFlow";
 import useStore from "../../store/useStore";
+import { PaidOnline } from "../OnlinePayment/PaidOnline";
 
 // لوحة النادي في درج التتبّع: الرسوم وقرار سلسلة الناديين، حيث يُرى الطلب.
 //
@@ -189,11 +191,14 @@ function PaymentState({ flow, returnAction, onActed, onError }: any) {
                     <Text weight={600} color="gray.8">رسوم {payment.label}: {money(payment.amount)}</Text>
                 </Group>
                 <Badge color={PAYMENT_COLOR[payment.status] || "gray"} variant="light">
-                    {PAYMENT_LABEL[payment.status] || payment.status}
+                    {payment.status === "submitted" && isGatewayPayment(payment)
+                        ? "دفع الفريق إلكترونياً — اعتمد الطلب"
+                        : PAYMENT_LABEL[payment.status] || payment.status}
                 </Badge>
             </Group>
 
-            {payment.reference_number && (
+            <PaidOnline payment={payment} />
+            {payment.reference_number && !isGatewayPayment(payment) && (
                 <Text size="sm" color="gray.7">
                     الرقم المرجعي: <strong>{payment.reference_number}</strong>
                     {payment.paid_at ? ` — بتاريخ ${payment.paid_at}` : ""}

@@ -154,6 +154,37 @@ describe("صفحة المدفوعات (النادي)", () => {
         });
     });
 
+    it("المدفوعة إلكترونياً: رقم العملية مكان الإيصال، وتُعتمد كما يُعتمد، ولا تُردّ", async () => {
+        h.paymentsResult = {
+            data: { requestPayments: [payment({ payment_method: "online", gateway_txn_id: "192036465", reference_number: "192036465", receipt: null })] },
+            loading: false,
+        };
+        h.decide.mockImplementation((opts: any) => opts.onCompleted());
+        renderPage();
+
+        expect(await screen.findByText("مدفوع إلكترونياً")).toBeInTheDocument();
+        expect(screen.getByText("192036465")).toBeInTheDocument();
+        expect(screen.queryByText(/الرقم المرجعي:/)).not.toBeInTheDocument();
+        expect(screen.queryByText("الإيصال")).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "رفض" })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "اعتماد الدفع" }));
+        await waitFor(() => expect(h.decide).toHaveBeenCalledTimes(1));
+        expect(h.decide.mock.calls[0][0].variables).toEqual({ id: "pay-1", status: "accepted" });
+    });
+
+    it("والتجريبية تُعلَّم بلا مال، ويردّها النادي", async () => {
+        h.paymentsResult = {
+            data: { requestPayments: [payment({ payment_method: "online_test", gateway_txn_id: "7", receipt: null })] },
+            loading: false,
+        };
+        renderPage();
+
+        expect(await screen.findByText("دفع تجريبي — لم يُدفع مال")).toBeInTheDocument();
+        expect(screen.queryByText("مدفوع إلكترونياً")).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "رفض" })).toBeInTheDocument();
+    });
+
     it("لا تعرض أزرار القرار لدفعة معتمدة", async () => {
         h.paymentsResult = {
             data: { requestPayments: [payment({ status: "accepted", decided_at: "2026-10-27" })] },
