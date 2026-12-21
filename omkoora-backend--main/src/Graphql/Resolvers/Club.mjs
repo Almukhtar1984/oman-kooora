@@ -18,6 +18,12 @@ import {
 
 const SUPER_ADMIN_ROLE = "1";
 
+// إنشاء النادي وتعديله وحذفه من لوحة السوبر أدمن وحدها، و @auth(requires: user) يكتفي
+// بأي حسابٍ مسجّل الدخول — فالدور يُفحص هنا. يُستدعى قبل try: الـ catch يُسقط الرمز.
+const assertSuperAdmin = (context, message) => {
+    if (context?.user?.role !== SUPER_ADMIN_ROLE) throw new ApolloError(message, "FORBIDDEN");
+};
+
 // نادٍ جُلب بأعمدة مختارة (include بـ attributes) لا يحمل الأقسام — فتُقرأ له.
 const storedModules = async (club) => {
     if (!club) return null;
@@ -504,6 +510,7 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
             }
         },
         createClub: async (obj, {content}, context, info) =>  {
+            assertSuperAdmin(context, "إنشاء النادي من صلاحية السوبر أدمن وحده");
             try {
                 let club = await Club.create({
                     name:           content.name,
@@ -543,6 +550,7 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
         },
 
         updateClub: async (obj, {id, content}, context, info) =>  {
+            assertSuperAdmin(context, "تعديل بيانات النادي من صلاحية السوبر أدمن وحده");
             try {
                 let result = null;
 
@@ -592,6 +600,7 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
         },
 
         deleteClub: async (obj, {id}, context, info) =>  {
+            assertSuperAdmin(context, "حذف النادي من صلاحية السوبر أدمن وحده");
             try {
                 const club = await Club.destroy({ where: { id } })
 

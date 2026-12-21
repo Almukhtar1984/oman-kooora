@@ -10,6 +10,7 @@ export const typeDefs = gql`
     }
 
     extend type Mutation {
+        # الأندية نفسها — إنشاؤها وتعديلها (ومنه إيقافها) وحذفها — للسوبر أدمن وحده.
         createClub(content: contentClub!): Club! @auth(requires: user)
 
         updateClub (id: ID!, content: contentClub!): statusUpdate @auth(requires: user)

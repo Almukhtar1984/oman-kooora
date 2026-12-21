@@ -8,7 +8,8 @@ export const typeDefs = gql`
     extend type Query {
         # قائمة أسعار النادي — كل الأنواع تُعاد ولو لم يسعّرها النادي بعد.
         clubFees: [ClubFee!] @auth(requires: user)
-        # المدفوعات: النادي يرى مدفوعاته كلها، والفريق يرى مدفوعاته هو.
+        # المدفوعات: السوبر أدمن يراها كلها، والنادي مدفوعات ناديه، والفريق مدفوعاته هو —
+        # وغيرهم لا يرى شيئاً.
         requestPayments(status: String, idTeam: ID): [RequestPayment!] @auth(requires: user)
     }
 

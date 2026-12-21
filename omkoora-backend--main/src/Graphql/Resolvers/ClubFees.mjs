@@ -187,6 +187,23 @@ const logClubAction = async (context, fields) => {
     }
 };
 
+/**
+ * المطالبات التي يراها المستدعي: السوبر أدمن كلها، والنادي مطالبات ناديه، والفريق مطالباته.
+ *
+ * null لمن لا نطاق له — لاعب، أو مالك ملعبٍ أو متجر، أو حساب نادٍ أو فريقٍ لا يرتبط بشيء.
+ * ولا يُعاد له شرطٌ فارغ: الشرط الفارغ في الاستعلام يعني مطالبات الأندية كلها.
+ */
+const paymentsScope = async (context) => {
+    const role = context?.user?.role;
+    if (role === SUPER_ADMIN_ROLE) return {};
+    if (role === CLUB_ADMIN_ROLE) {
+        const id_club = await callerClubId(context);
+        return id_club ? { id_club } : null;
+    }
+    const id_team = await callerTeamId(context); // null لكل دورٍ غير حساب الفريق
+    return id_team ? { id_team } : null;
+};
+
 export const resolvers = {
     Query: {
         clubFees: async (obj, args, context) => {
@@ -217,13 +234,13 @@ export const resolvers = {
 
         requestPayments: async (obj, { status, idTeam }, context) => {
             try {
-                const where = {};
-                const idClub = await callerClubId(context);
-                const myTeam = await callerTeamId(context);
+                const scope = await paymentsScope(context);
+                if (!scope) return [];
 
-                if (myTeam) where.id_team = myTeam;            // الفريق يرى مدفوعاته
-                else if (idClub) where.id_club = idClub;        // والنادي يرى مدفوعات ناديه
-                if (idTeam && !myTeam) where.id_team = idTeam;
+                // المرشّحان يضيّقان النطاق ولا يوسّعانه: idTeam لا يُخرج الفريق إلى غيره،
+                // والنادي الذي يسمّي فريق نادٍ آخر يبقى مقيّداً بناديه فلا يرى شيئاً.
+                const where = { ...scope };
+                if (idTeam && !scope.id_team) where.id_team = idTeam;
                 if (status) where.status = status;
 
                 const rows = await RequestPayment.findAll({ where, order: [["createdAt", "DESC"]] });
