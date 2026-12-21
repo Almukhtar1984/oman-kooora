@@ -16,7 +16,7 @@ import {
 
 import {AuthToken, createMail, RefreshToken, VerifyToken, sameUserAgent, isExistUser, comparePassword, hashPassword, alreadyExistUser} from '../../Helpers/index.mjs';
 import {
-    User, Person, Club, Team, ClubManagement, Members, Players, TechnicalApparatus, Permission
+    User, Person, Club, Team, ClubManagement, Members, Players, TechnicalApparatus, Permission, Assembly
 } from '../../Models/index.mjs';
 import {createWriteStream} from "fs";
 import {__dirname} from "../../app.mjs";
@@ -26,6 +26,12 @@ import {
 } from "../../Helpers/authThrottle.mjs";
 import { findPersonByCredentials, minimalPerson } from "../../Helpers/personLookup.mjs";
 import { grantPii } from "../../Helpers/piiAccess.mjs";
+import {
+    SUPER_ADMIN, CLUB, TEAM, assertPersonScope, assertRole, callerRole, clubOfAccount, forbid, mayManageTeam, sameId, teamOfAccount,
+} from "../../Helpers/accessScope.mjs";
+import {
+    ACCOUNT_ROLES, accountEmailPatch, assertNotLastSuperAdmin, hiddenAccountEmail,
+} from "../../Helpers/accountAccess.mjs";
 
 dotenv.config();
 
@@ -218,8 +224,8 @@ export const resolvers = {
                     return null;
                 }
 
-                // A suspended team gets no new access token: the session ends.
-                if (await suspensionForUser(isExist)) {
+                // A stopped account or a suspended team gets no new access token: the session ends.
+                if (!isExist.activation || await suspensionForUser(isExist)) {
                     return null;
                 }
 
@@ -241,6 +247,8 @@ export const resolvers = {
     },
 
     User: {
+        // بريد حساب مسؤول المباراة هو رمز دخوله نفسه.
+        email: (user, args, context) => (hiddenAccountEmail(context, user) ? null : user.email),
         person: async ({id_person}, {}, context, info) =>  {
             try {
                 return await Person.findByPk(id_person)
@@ -413,6 +421,22 @@ export const resolvers = {
         },
 
         createUser: async (obj, {content}, context, info) =>  {
+            // السوبر أدمن أيّ حساب، والفريق حساباً يعمل لفريقه هو («الصلاحيات»). والنادي
+            // يضيف إدارييه ومديري فرقه من عمليّاتهم (createClubManagement، createAdminMember).
+            const callerIs = assertRole(context, [SUPER_ADMIN, TEAM], "إنشاء هذا الحساب ليس من صلاحيات حسابك");
+            const role = String(content.role || TEAM);   // كافتراض النموذج
+            if (callerIs === TEAM) {
+                if (role !== TEAM) forbid("ينشئ الفريق حساباتٍ لفريقه وحده");
+                // وإلا كان عضوٌ في فريقين باباً من أحدهما إلى الآخر: الحساب يعمل للفريق
+                // الذي يُقرأ من سجلّ عضويته، فيُسأل عنه كما سيُسأل بعد دخوله.
+                const [works, mine] = await Promise.all([
+                    teamOfAccount({ role: TEAM, id_person: content.id_person }), teamOfAccount(context.user),
+                ]);
+                if (!sameId(works, mine)) forbid("اختر صاحب الحساب من أعضاء فريقك");
+            } else if (!ACCOUNT_ROLES.includes(role)) {
+                forbid("نوع الحساب غير معروف", "INVALID_ROLE");
+            }
+
             try {
                 let alreadyExist = await alreadyExistUser(content.email);
 
@@ -423,8 +447,9 @@ export const resolvers = {
                 let password = await hashPassword(content.password);
 
                 let user = await User.create({
-                    ...content,
-                    role: content.role,
+                    email: content.email,
+                    id_person: content.id_person,
+                    role,
                     password,
                     activation: true,
                     email_verify: true
@@ -440,6 +465,11 @@ export const resolvers = {
         },
 
         addPersonImage: async (obj, {id, image}, context, info) => {
+            // صورة من في فرق المستدعي، أو صورته هو.
+            if (!sameId(id, context?.user?.id_person)) {
+                await assertPersonScope(context, id);
+            }
+
             try {
                 const listType = ["JPEG", "JPG", "PNG"]
 
@@ -467,34 +497,40 @@ export const resolvers = {
             }
         },
 
+        // صاحب الحساب يغيّر بريده وكلمة مروره، والفريق ما لحسابٍ من حساباته، والسوبر أدمن
+        // كل شيء. وما عدا البريد وكلمة المرور (الدور، الشخص، التفعيل) للسوبر أدمن وحده:
+        // يُتجاهل من غيره ولا يُسقط حفظه، فقد ترسله شاشةٌ بقيمته الحالية.
         updateUser: async (obj, {id, content}, context, info) =>  {
+            const byOwner = callerRole(context) === SUPER_ADMIN;
+            const target = await User.findByPk(id);
+            const allowed = byOwner || sameId(id, context?.user?.id) || (
+                callerRole(context) === TEAM && String(target?.role) === TEAM
+                && sameId(await teamOfAccount(target), await teamOfAccount(context.user))
+            );
+            if (!allowed) forbid("لا تغيّر إلا بيانات حسابك");
+            if (!target) return new ApolloError('User not found', 'USER_NOT_EXIST');
+
+            const { email, password, ...rest } = content;
+            const patch = { ...(byOwner ? rest : {}), ...(await accountEmailPatch(email, target)) };
+            if (byOwner && "role" in patch && !ACCOUNT_ROLES.includes(String(patch.role))) delete patch.role;
+            if (String(patch.role ?? SUPER_ADMIN) !== SUPER_ADMIN || ["false", "0"].includes(String(patch.activation))) {
+                await assertNotLastSuperAdmin(target);
+            }
+
             try {
-                let result = null;
-
-                let user = await isExistUser(id);
-
-                if (!user) {
-                    return new ApolloError('User not found', 'USER_NOT_EXIST');
-                }
-
-                const person = await Person.update({...content.person}, { where: { id: user.id_person } })
-
                 // contentUser carries `password`, never `newPassword` — hashing
                 // the latter fed bcrypt an undefined value, and the helper's
                 // error object was then written into the password column,
                 // locking the account out for good.
-                const patch = {...content}
-                delete patch.person
-                delete patch.password
-
-                if (content.password && content.password !== "") {
-                    patch.password = await hashPassword(content.password);
+                if (password && password !== "") {
+                    patch.password = await hashPassword(password);
                 }
+                if (Object.keys(patch).length === 0) return { status: true };   // لا جديد في الحفظ
 
-                result = await User.update(patch, { where: { id } })
+                const result = await User.update(patch, { where: { id } })
 
                 return {
-                    status: (person && person[0] === 1) || (result && result[0] === 1)
+                    status: result[0] === 1
                 }
             } catch (error) {
                 logger.error(`User.updateUser: ${error?.message || error}`)
@@ -502,49 +538,11 @@ export const resolvers = {
             }
         },
 
-        updateAnyUser: async (obj, {id, content}, context, info) =>  {
-            try {
-                let result = null;
-
-                let user = await isExistUser(id);
-
-                if (!user) {
-                    return new ApolloError('User not found', 'USER_NOT_EXIST');
-                }
-
-                let password = null;
-
-                if (content.newPassword && content.newPassword !== "") {
-                    password = await hashPassword(content.newPassword);
-                }
-
-                if (password !== null) {
-                    result = await User.update({...content, password}, { where: { id } })
-                } else {
-                    delete content.newPassword
-
-                    result = await User.update({...content}, { where: { id } })
-                }
-
-                if (content.id_street && content.id_street.length > 0) {
-                    await UserStreet.destroy({ where: { id_user: id } })
-
-                    const streets = content.id_street
-                    for (let i = 0; i < streets.length; i++) {
-                        await UserStreet.create({id_user: user.id, id_street: streets[i]})
-                    }
-                }
-
-                return {
-                    status: result[0] === 1
-                }
-            } catch (error) {
-                logger.error(`User.updateAnyUser: ${error?.message || error}`)
-                throw new ApolloError(error)
-            }
-        },
-
         deleteUser: async (obj, {id}, context, info) =>  {
+            assertRole(context, [SUPER_ADMIN], "حذف الحسابات من صلاحيات السوبر أدمن وحده");
+            if (sameId(id, context.user.id)) forbid("لا تحذف حسابك وأنت داخلٌ به");
+            await assertNotLastSuperAdmin(await User.findByPk(id));
+
             try {
                 const user = await User.destroy({ where: { id } })
 
@@ -727,7 +725,12 @@ export const resolvers = {
             }
         },
 
+        // السوبر أدمن يوقف ويفعّل، وصاحب الحساب يوقف حسابه هو ولا يفعّله.
         activeUser: async (obj, {id, activation}, context, info) => {
+            const ownStop = sameId(id, context?.user?.id) && activation === false;
+            if (!ownStop) assertRole(context, [SUPER_ADMIN], "إيقاف الحسابات وتفعيلها من صلاحيات السوبر أدمن");
+            if (activation === false) await assertNotLastSuperAdmin(await User.findByPk(id));
+
             try {
                 let user = await User.update({activation}, { where: { id } })
 
@@ -819,24 +822,36 @@ export const resolvers = {
 
             return { email: targetUser.email, password: newPassword };
         },
+        // «هذا الشخص لا ينتمي لأي فريق، يمكنك مسحه» (بحث الفريق عن شخص): بقايا تسجيلٍ لم
+        // يكتمل، تُمسح ليُعاد تسجيله. فلا يُمسح من له سجلٌّ قائم — أي سجلّ — ولا من كان
+        // سجلّه المحذوف في نادٍ آخر.
         deletePerson: async (obj, { id }, context, info) => {
+            const role = assertRole(context, [SUPER_ADMIN, CLUB, TEAM], "حذف الأشخاص ليس من صلاحيات حسابك");
+            if (role !== SUPER_ADMIN && !(await clubOfAccount(context.user))) forbid("حسابك غير مرتبط بنادٍ أو فريق");
+            const person = await Person.findByPk(id);
+            if (!person) forbid("Person not found", "PERSON_NOT_FOUND");
+
+            const where = { id_person: id };
+            const [user, management, ...records] = await Promise.all([
+                User.findOne({ where }), ClubManagement.findOne({ where }),
+                ...[Members, Players, TechnicalApparatus].map((Model) => Model.findAll({ where, paranoid: false })),
+            ]);
+            const history = records.flat();
+            // عضو الجمعية لا يرتبط بشخصه إلا بالرقم المدني، وبه يدخل بوّابته.
+            const membership = person.card_number
+                ? await Assembly.findOne({ where: { card_number: person.card_number } }) : null;
+            if (user || management || membership || history.some((row) => !row.deletedAt)) {
+                forbid("Cannot delete person with associated records", "PERSON_HAS_DEPENDENCIES");
+            }
+            if (role !== SUPER_ADMIN) {
+                for (const { id_team } of history) {
+                    if (id_team && !(await mayManageTeam(context, id_team, { team: true }))) {
+                        forbid("كان هذا الشخص مسجّلاً في فريقٍ آخر — حذفه لناديه أو للسوبر أدمن");
+                    }
+                }
+            }
+
             try {
-                // Find the person before deleting
-                const person = await Person.findByPk(id);
-        
-                if (!person) {
-                    throw new ApolloError("Person not found", "PERSON_NOT_FOUND");
-                }
-        
-                // Check if the person is linked to any user, player, or technical apparatus
-                const isUser = await User.findOne({ where: { id_person: id } });
-                const isPlayer = await Players.findOne({ where: { id_person: id } });
-                const isTechnical = await TechnicalApparatus.findOne({ where: { id_person: id } });
-        
-                if (isUser || isPlayer || isTechnical) {
-                    throw new ApolloError("Cannot delete person with associated records", "PERSON_HAS_DEPENDENCIES");
-                }
-        
                 // Delete the person
                 const result = await Person.destroy({ where: { id }, force: true });
         

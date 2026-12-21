@@ -18,7 +18,9 @@ import {__dirname} from "../../app.mjs";
 import {CreateNotificationTeam} from "../../Helpers/index.mjs"
 import { activationProblem, dayOf, normalizePeriod, periodProblem } from "../../Helpers/teamRegistration.mjs";
 import { forgetTeamAccess } from "../../Helpers/teamAccess.mjs";
-import { callerClubId, isForeignTeam } from "../../Helpers/clubScope.mjs";
+import {
+    CLUB, SUPER_ADMIN, assertRole, assertTeamScope, callerRole, clubForNewRecord, forbid, sameId,
+} from "../../Helpers/accessScope.mjs";
 
 dotenv.config();
 
@@ -255,6 +257,8 @@ export const resolvers = {
 
     Mutation: {
         createTeam: async (obj, {content}, context, info) =>  {
+            content.id_club = await clubForNewRecord(context, content.id_club);
+
             try {
                 const period = { start: content.registration_start, end: content.registration_end };
                 const badPeriod = periodProblem(period);
@@ -324,6 +328,8 @@ export const resolvers = {
             if (user.role !== "1" && user.role !== "2") {
                 return new ApolloError("Only super-admin or club admin can create teams", "FORBIDDEN_ROLE");
             }
+            // الفريق ومديره في نادي المستدعي — ولا يُنشئ نادٍ حساباً في نادٍ آخر.
+            team.id_club = await clubForNewRecord(context, team?.id_club);
 
             // مدة التسجيل: بعد آخر يوم يتوقف حساب الفريق حتى يجدّده النادي.
             const badPeriod = periodProblem({ start: team?.registration_start, end: team?.registration_end });
@@ -426,23 +432,18 @@ export const resolvers = {
         },
 
         updateTeam: async (obj, {id, content}, context, info) =>  {
+            // بيانات الفريق وإيقافه ومدّته وإضافة لاعبيه بيد ناديه: فريقٌ يكتبها يجدّد لنفسه.
+            assertRole(context, [SUPER_ADMIN, CLUB], "النادي وحده يعدّل بيانات الفريق ويوقفه ويفعّله ويحدّد مدة تسجيله");
+            await assertTeamScope(context, id);
+            const current = await Team.findByPk(id);
+            if (callerRole(context) === CLUB && "id_club" in content) {
+                if (!sameId(content.id_club, current?.id_club)) forbid("لا يُنقل الفريق إلى نادٍ آخر");
+                delete content.id_club;
+            }
+
             try {
-                const current = await Team.findByPk(id);
                 if ("name" in content) {
                     if (current) await assertTeamNameFree(current.id_club, content.name, id);
-                }
-
-                // Stopping, activating and the registration period are the
-                // club's: a team that could set them would renew itself.
-                const touchesAccount = ["account_status", "registration_start", "registration_end"]
-                    .some((key) => key in content);
-                if (touchesAccount) {
-                    if (context?.user?.role === "3") {
-                        return new ApolloError("النادي وحده يوقف الفريق ويفعّله ويحدّد مدة تسجيله", "FORBIDDEN_ROLE");
-                    }
-                    if (isForeignTeam(await callerClubId(context), current?.id_club)) {
-                        return new ApolloError("هذا الفريق لا يتبع ناديك", "TEAM_NOT_IN_CLUB");
-                    }
                 }
 
                 if ("registration_start" in content || "registration_end" in content) {
@@ -511,6 +512,9 @@ export const resolvers = {
         },
 
         deleteTeam: async (obj, {id}, context, info) =>  {
+            assertRole(context, [SUPER_ADMIN, CLUB], "حذف الفريق من صلاحيات ناديه");
+            await assertTeamScope(context, id);
+
             try {
                 const team = await Team.destroy({ where: { id } })
 

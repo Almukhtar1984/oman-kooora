@@ -35,6 +35,7 @@ const storedModules = async (club) => {
 import {pickHeadCoach} from "../../Helpers/staffRoles.mjs";
 import { addPlayerRefusal, openFlow } from "../../Helpers/requestFlowRunner.mjs";
 import { assertTeamInCallerClub, callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
+import { CLUB, SUPER_ADMIN, TEAM, assertRole, forbid } from "../../Helpers/accessScope.mjs";
 import { clubBulkProblem } from "../../Helpers/memberAccess.mjs";
 import { allocateMembershipNumbers, lockCounter } from "../../Helpers/membershipNumber.mjs";
 import {
@@ -266,6 +267,10 @@ export const resolvers = {
         },
 
 uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
+  // الملف يُدخل لاعبين بأرقامهم المدنية: لأصحاب الفرق وحدهم. وأيّ فريقٍ لمن، أدناه.
+  const importer = assertRole(context, [SUPER_ADMIN, CLUB, TEAM], "استيراد اللاعبين ليس من صلاحيات حسابك");
+  if (importer !== SUPER_ADMIN && !(await callerClubId(context))) forbid("حسابك غير مرتبط بنادٍ أو فريق");
+
   try {
     const { user, isAuth } = context;
     if (!isAuth || !user) throw new ApolloError("Authentication required", "UNAUTHENTICATED");

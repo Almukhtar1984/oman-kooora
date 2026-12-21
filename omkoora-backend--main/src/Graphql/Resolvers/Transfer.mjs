@@ -12,8 +12,9 @@ import { CreateDirectNotification } from "../../Helpers/Notification.mjs";
 import DB from '../../Config/DBContact.mjs';
 import {CreateNotificationTeam, CreateNotificationClub} from "../../Helpers/index.mjs";
 import {removeReceivingTeamParticipations, removeReceivingTeamParticipationsTechnical} from "../../Helpers/LoanReturn.mjs";
-import { initialTransferStatus, transferTransition, resolveDestinationTeam } from "../../Helpers/transferFlow.mjs";
+import { initialTransferStatus, pendingApprover, transferTransition, resolveDestinationTeam } from "../../Helpers/transferFlow.mjs";
 import { callerClubId, callerTeamId, clubOfTeam } from "../../Helpers/clubScope.mjs";
+import { assertRole, assertTeamScope, callerRole, forbid, sameId } from "../../Helpers/accessScope.mjs";
 import { openFlow, flowFor, advanceFlow, withdrawFlow } from "../../Helpers/requestFlowRunner.mjs";
 import { openingStage, isDone, CLUB_PROCESSING, REJECTED_FINAL } from "../../Helpers/requestFlow.mjs";
 
@@ -62,6 +63,78 @@ const assertTransferParty = async (context, transfer) => {
     }
 
     throw new ApolloError("هذا الانتقال أو الإعارة لا يخصّ ناديك أو فريقك", "TRANSFER_NOT_YOURS");
+};
+
+/**
+ * من يطلب خروج لاعب: فريقه أو ناديه — واللاعب في ذلك الفريق فعلاً، لا كما قال الطلب.
+ *
+ * والنادي حين يطلب يُحسب موافقاً عن لاعبه (initialTransferStatus)، فلو طلب لاعبَ غيره
+ * لوافق عن ناديه. والعودة ("returning") تنقل اللاعب في الحال، فلا تكون إلا لإعارةٍ
+ * قائمة بين الفريقين، ولطرفٍ فيها.
+ */
+const assertMayRequestTransfer = async (context, content) => {
+    assertRole(context, [SUPER_ADMIN_ROLE, CLUB_ADMIN_ROLE, TEAM_ADMIN_ROLE], "طلب الانتقال والإعارة للأندية والفرق");
+
+    const type = content.transition_type || "transition";
+    if (!["transition", "loan", "returning"].includes(type)) forbid("نوع الانتقال غير معروف", "INVALID_TRANSITION");
+
+    const who = content.id_player
+        ? { id_player: content.id_player }
+        : { id_technical_apparatus: content.id_technical_apparatus || null };
+    const subject = content.id_player
+        ? await Players.findByPk(content.id_player)
+        : content.id_technical_apparatus && await TechnicalApparatus.findByPk(content.id_technical_apparatus);
+    if (!subject) forbid("اللاعب غير موجود", "PLAYER_NOT_FOUND");
+    if (!sameId(subject.id_team, content.id_team_from)) {
+        forbid("اللاعب ليس في الفريق المذكور الآن — حدّث الصفحة", "PLAYER_NOT_IN_TEAM");
+    }
+
+    if (type !== "returning") {
+        await assertTeamScope(context, content.id_team_from, { team: true }, "هذا اللاعب ليس من لاعبي ناديك أو فريقك");
+        return;
+    }
+    const loan = await Transfer.findOne({
+        where: {
+            ...who, transition_type: "loan", status: "accepted",
+            id_team_from: content.id_team_to || null, id_team_to: content.id_team_from,
+        },
+    });
+    if (!loan) forbid("لا إعارة قائمة لهذا اللاعب بين الفريقين", "LOAN_NOT_FOUND");
+    await assertTransferParty(context, loan);
+};
+
+/**
+ * من يبتّ في طلبٍ على سلسلة الناديين: النادي الذي حان دوره، لا كل طرفٍ فيه.
+ *
+ * والفريق المستقبِل يبتّ في إعارةٍ موجّهة إليه هو: يرفضها ما دامت لم تُحسم، ويقبلها حين
+ * تكون عنده ("waiting") كما تعرضها لوحته. وقبل ذلك هي عند النادي، فلا يقبل عنه.
+ */
+const assertMayDecideTransfer = async (context, transfer, decision) => {
+    const role = callerRole(context);
+    if (role === SUPER_ADMIN_ROLE) return;
+    await assertTransferParty(context, transfer);
+    // اتفق الناديان: الردّ على ذلك في updateTransfer نفسها (TRANSFER_ON_ROAD).
+    if (transfer.status === "waiting_payment") return;
+
+    const turn = pendingApprover(transfer.status);
+    if (!turn) forbid("حُسم هذا الطلب من قبل", "TRANSFER_DECIDED");
+
+    if (role === TEAM_ADMIN_ROLE) {
+        const receiving = transfer.transition_type === "loan"
+            && sameId(await callerTeamId(context), transfer.id_team_to);
+        if (!receiving) forbid("قرار هذا الطلب للنادي", "TRANSFER_NOT_YOUR_TURN");
+        if (decision !== "rejected" && transfer.status !== "waiting") {
+            forbid("هذه الإعارة بانتظار موافقة النادي", "TRANSFER_NOT_YOUR_TURN");
+        }
+        return;
+    }
+    // الصفوف القديمة لم يُكتب فيها النادي: يُقرأ من فريقه.
+    const approver = turn === "from"
+        ? transfer.id_club_from || await clubOfTeam(transfer.id_team_from)
+        : transfer.id_club_to || await clubOfTeam(transfer.id_team_to);
+    if (!sameId(await callerClubId(context), approver)) {
+        forbid("قرار هذا الطلب الآن للنادي الآخر", "TRANSFER_NOT_YOUR_TURN");
+    }
 };
 
 
@@ -238,6 +311,8 @@ export const resolvers = {
 
     Mutation: {
         createTransfer: async (obj, {content}, context, info) =>  {
+            await assertMayRequestTransfer(context, content);
+
             try {
                 const isLoan = content.transition_type === "loan"
                 const isTech = !content.id_player && !!content.id_technical_apparatus
@@ -330,17 +405,24 @@ export const resolvers = {
                 if (!transfer) {
                     return { status: false }
                 }
+                const decision = content.status // "accepted" (approve this stage) | "rejected"
+                if (!["accepted", "rejected"].includes(decision)) {
+                    await assertTransferParty(context, transfer)
+                    return { status: false }   // لا قرار في الطلب، فلا شيء يُحفظ
+                }
+                await assertMayDecideTransfer(context, transfer, decision)
 
                 const isLoan = transfer.transition_type === "loan"
                 const isTech = !transfer.id_player && !!transfer.id_technical_apparatus
                 const Subject = isTech ? TechnicalApparatus : Players
                 const subjectType = isTech ? "technical" : "player"
-                const subjectId = isTech
-                    ? (content.id_technical_apparatus || transfer.id_technical_apparatus)
-                    : (content.id_player || transfer.id_player)
+                // Read from the stored transfer, never from the request: the
+                // rejection below writes this row's status.
+                const subjectId = isTech ? transfer.id_technical_apparatus : transfer.id_player
                 // The receiving club names the team; a pick from anyone else is
                 // ignored rather than trusted (team names repeat across clubs).
-                const idTeamTo = resolveDestinationTeam({
+                // And a team deciding on a loan sent to it names no other team.
+                const idTeamTo = callerRole(context) === TEAM_ADMIN_ROLE ? transfer.id_team_to : resolveDestinationTeam({
                     storedTeamId: transfer.id_team_to,
                     requestedTeamId: content.id_team_to || null,
                     requestedTeamClubId: content.id_team_to ? await clubOfTeam(content.id_team_to) : null,
@@ -358,7 +440,6 @@ export const resolvers = {
 
                 // Advance the approval chain from the current stage.
                 const sameClub = !!transfer.id_club_from && transfer.id_club_from === transfer.id_club_to
-                const decision = content.status // "accepted" (approve this stage) | "rejected"
                 const next = transferTransition(transfer.status, decision, sameClub)
 
                 // A player cannot land nowhere: the receiving club names the team

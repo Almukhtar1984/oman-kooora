@@ -14,7 +14,10 @@ import { buildLineup, fullName } from '../../Helpers/MatchLineup.mjs';
 import { assertTeamInCallerClub } from '../../Helpers/clubScope.mjs';
 import { raiseCompetitionFee, withdrawCompetitionFee } from '../../Helpers/competitionFee.mjs';
 import { isLockedForCaller, LOCKED_MESSAGE, LOCKED_CODE } from '../../Helpers/memberLock.mjs';
-import { randomBytes } from 'crypto';
+import {
+    CLUB, LEAGUE_ADMIN, SUPER_ADMIN, assertLeagueScope, callerRole, clubForNewRecord, forbid, mayManageLeague, sameId,
+} from '../../Helpers/accessScope.mjs';
+import { generateMatchCode, matchOfficialEmail } from '../../Helpers/matchCode.mjs';
 
 
 dotenv.config();
@@ -40,17 +43,6 @@ const assertNotMatchOfficial = (context) => {
     }
 };
 
-// No ambiguous characters (0/O, 1/I/L) so the code is easy to read and type.
-const MATCH_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const generateMatchCode = (length = 8) => {
-    const bytes = randomBytes(length);
-    let out = "";
-    for (let i = 0; i < length; i++) {
-        out += MATCH_CODE_ALPHABET[bytes[i] % MATCH_CODE_ALPHABET.length];
-    }
-    return out;
-};
-
 // Provision the match-official login for a freshly created match: a role-5
 // user whose credentials ARE the code (a synthetic unique email plus the code
 // as the password), so the official signs in with just the code. Best-effort:
@@ -62,7 +54,7 @@ const createMatchOfficial = async (match) => {
         if (!clash) break;
         code = generateMatchCode();
     }
-    const email = `match-${code.toLowerCase()}@match.omkoora`;
+    const email = matchOfficialEmail(code);
     const hashed = await hashPassword(code);
     const user = await User.create({
         email,
@@ -75,6 +67,21 @@ const createMatchOfficial = async (match) => {
     match.code = code;
     await match.save();
     return { code, user };
+};
+
+// The code IS the official's login, so it is never public: only the super-admin,
+// the league's own club and the league's own admin — who hand it to the official —
+// read it. Everyone else gets null, whichever query the match came through.
+// The leagues are kept per request: a list of matches asks about one league once.
+const leaguesOfRequest = new WeakMap();
+const mayReadMatchCode = async (context, idLeague) => {
+    const role = callerRole(context);
+    if (role === SUPER_ADMIN) return true;
+    if (!idLeague || (role !== CLUB && role !== LEAGUE_ADMIN)) return false;
+    if (!leaguesOfRequest.has(context)) leaguesOfRequest.set(context, new Map());
+    const answers = leaguesOfRequest.get(context);
+    if (!answers.has(idLeague)) answers.set(idLeague, mayManageLeague(context, idLeague));
+    return answers.get(idLeague);
 };
 
 // A league becomes read-only once its expiryDate day has passed: every
@@ -1344,6 +1351,9 @@ export const resolvers = {
     },
 
     Match: {
+        code: async ({code, id_league}, args, context) =>
+            (code && await mayReadMatchCode(context, id_league) ? code : null),
+
         // Fetch first team using both match.id_league and match.first_team (id_team)
         firstTeam: async ({first_team}, {}, context, info) =>  {
             
@@ -1684,9 +1694,12 @@ export const resolvers = {
         },
     Mutation: {
         createLeague: async (obj, {content}, context, info) =>  {
+            // السوبر أدمن في أي نادٍ، والنادي في ناديه — ومعه حساب مسؤول الدوري.
+            const id_club = await clubForNewRecord(context, content?.id_club)
+
             try {
                 const { adminEmail, adminPassword, ...rest } = content || {}
-                const league = await League.create({ ...rest })
+                const league = await League.create({ ...rest, id_club })
 
                 if (adminEmail && adminEmail !== "") {
                     await upsertLeagueAdmin(league.id, adminEmail, adminPassword)
@@ -1699,6 +1712,13 @@ export const resolvers = {
             }
         },
         updateLeague: async (obj, {id, content}, context, info) =>  {
+            // النادي دوريّاته، ومسؤول الدوري دوريّه — وبيانات الدخول فيه بيانات حسابه هو.
+            const current = await League.findByPk(id)
+            await assertLeagueScope(context, current)
+            if (callerRole(context) !== SUPER_ADMIN && content && "id_club" in content) {
+                if (!sameId(content.id_club, current.id_club)) forbid("لا يُنقل الدوري إلى نادٍ آخر")
+            }
+
             try {
                 // League admins can't touch an ended league at all; the super
                 // admin keeps access to the league record itself as an escape
@@ -1723,6 +1743,8 @@ export const resolvers = {
             }
         },
         setLeagueAdmin: async (obj, {idLeague, email, password}, context, info) => {
+            await assertLeagueScope(context, idLeague, { leagueAdmin: false })
+
             try {
                 assertNotLeagueAdmin(context) // league admin can't reassign their own login
                 assertNotMatchOfficial(context)
@@ -1735,6 +1757,8 @@ export const resolvers = {
             }
         },
         clearLeagueAdmin: async (obj, {idLeague}, context, info) => {
+            await assertLeagueScope(context, idLeague, { leagueAdmin: false })
+
             try {
                 assertNotLeagueAdmin(context)
                 assertNotMatchOfficial(context)
@@ -1892,6 +1916,9 @@ export const resolvers = {
         },
 
         createMatch: async (obj, {content}, context, info) =>  {
+            // المباراة تولّد حساب دخولٍ لمسؤولها، فلا تُنشأ إلا في دوريّ المستدعي.
+            await assertLeagueScope(context, content?.id_league)
+
             try {
                 assertNotMatchOfficial(context)
                 await assertLeaguesNotEnded(content?.id_league)

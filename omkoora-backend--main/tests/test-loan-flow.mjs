@@ -104,9 +104,12 @@ console.log(`${c.cyan}▶ Transfer resolver (create / update)${c.reset}`);
 
     const update = sliceFn(src, "updateTransfer");
     assert(/Transfer\.findByPk\(\s*id\s*\)/.test(update), "updateTransfer loads the transfer first");
+    // The player is the stored transfer's own. The request used to be able to name
+    // another one, and a rejection then wrote «accepted» on that player instead.
     assert(
-        /content\.id_player\s*\|\|\s*transfer\.id_player/.test(update),
-        "updateTransfer falls back to the stored id_player"
+        /subjectId\s*=\s*isTech\s*\?\s*transfer\.id_technical_apparatus\s*:\s*transfer\.id_player/.test(update)
+            && !/content\.id_player/.test(update),
+        "updateTransfer reads the player from the stored transfer, never from the request"
     );
 
     // The destination team is no longer `content.id_team_to || transfer.id_team_to`:

@@ -376,7 +376,8 @@ export const resolvers = {
                 if (payment && myTeam && payment.id_team !== myTeam) {
                     throw new ApolloError("هذا الدفع لا يخصّ فريقك", "FORBIDDEN_PAYMENT");
                 }
-                if (payment && !myTeam && idClub && payment.id_club !== idClub) {
+                // ومن لا فريق له ولا نادي لا يسدّد عن أحد — كما في submitPaymentsReceipt.
+                if (!myTeam && (!idClub || (payment && payment.id_club !== idClub))) {
                     throw new ApolloError("هذا الدفع لا يخصّ ناديك", "FORBIDDEN_PAYMENT");
                 }
 

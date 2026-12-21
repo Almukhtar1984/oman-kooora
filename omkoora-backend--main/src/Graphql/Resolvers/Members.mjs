@@ -13,6 +13,10 @@ import { muscatDate } from "../../Helpers/omanTime.mjs";
 import { isLockedForCaller, LOCKED_MESSAGE, LOCKED_CODE } from "../../Helpers/memberLock.mjs";
 import {alreadyExistUser, hashPassword} from "../../Helpers/index.mjs";
 import {CreateNotificationTeam} from "../../Helpers/index.mjs"
+import {
+    CLUB, SUPER_ADMIN, TEAM, assertRole, assertTeamScope, callerRole, clubOfAccount, forbid, sameId,
+} from "../../Helpers/accessScope.mjs";
+import { credentialsPatch } from "../../Helpers/accountAccess.mjs";
 
 dotenv.config();
 
@@ -260,6 +264,9 @@ export const resolvers = {
                 return new ApolloError("Invalid role", "INVALID_ROLE");
             }
 
+            // والحساب يعمل للفريق الذي يُكتب فيه، فلا يكتبه النادي في فريق غيره.
+            await assertTeamScope(context, content?.id_team);
+
             const onePerson = await Person.findOne({ where: {card_number: content.user.person.card_number, phone: content.user.person.phone} })
             if (onePerson) {
                 if (onePerson.card_number === content.user.person.card_number) {
@@ -335,7 +342,22 @@ export const resolvers = {
             }
         },
 
-        updateAdminMember: async (obj, {id, idPerson, content}, context, info) =>  {
+        // idPerson باقٍ في الطلب لأن الشاشة ترسله، ولا يُعتمد: صاحب السجلّ من السجلّ نفسه.
+        updateAdminMember: async (obj, {id, content}, context, info) =>  {
+            assertRole(context, [SUPER_ADMIN, CLUB], "تعديل مديري الفرق من صلاحيات النادي");
+            const record = await Members.findByPk(id);
+            await assertTeamScope(context, record?.id_team, {}, "هذا العضو ليس في فرق ناديك");
+            if (!record) forbid("هذا العضو غير موجود", "NOT_FOUND");
+            const idPerson = record.id_person;
+
+            const { account, patch: userPatch } = await credentialsPatch(idPerson, TEAM, content.user || {});
+            const byClub = callerRole(context) === CLUB;
+            // وقد يكون عضواً في فريقٍ هنا ومديراً لفريقٍ في نادٍ آخر: حسابه لذاك النادي.
+            if (byClub && Object.keys(userPatch).length
+                && !sameId(await clubOfAccount(account), await clubOfAccount(context.user))) {
+                forbid("حساب هذا العضو يعمل لنادٍ آخر — بريده وكلمة مروره لا يُغيَّران من هنا");
+            }
+
             try {
                 let personResult = null
                 if (content.user && content.user.person) {
@@ -348,6 +370,8 @@ export const resolvers = {
                 // nested user payload before passing it through.
                 const memberPatch = {...content};
                 delete memberPatch.user;
+                // النقل بين الفرق طلبٌ له طريقه، لا حقلٌ في هذا النموذج.
+                if (byClub) delete memberPatch.id_team;
                 // Empty strings on DATE columns make MySQL throw
                 // ER_TRUNCATED_WRONG_VALUE — normalize to null so the form
                 // can keep its "" defaults for optional date fields.
@@ -355,24 +379,15 @@ export const resolvers = {
                 if (memberPatch.membership_date_end === "") memberPatch.membership_date_end = null;
                 const memberResult = await Members.update(memberPatch, { where: { id } });
 
-                // Build a User-only patch. Email is updated when supplied;
-                // password is only touched when the caller explicitly sent a
+                // Password is only touched when the caller explicitly sent a
                 // new non-empty value, otherwise the existing hash stays put.
                 // (The previous version had a typo — `passwor` — and ended up
                 // overwriting password with an empty string on every save,
                 // which silently locked the manager out.)
                 let userResult = null;
-                if (content.user) {
-                    const userPatch = {};
-                    if (content.user.email !== undefined && content.user.email !== null) {
-                        userPatch.email = content.user.email;
-                    }
-                    if (content.user.password && content.user.password !== "") {
-                        userPatch.password = await hashPassword(content.user.password);
-                    }
-                    if (Object.keys(userPatch).length > 0) {
-                        userResult = await User.update(userPatch, { where: { id_person: idPerson } });
-                    }
+                if (userPatch.password) userPatch.password = await hashPassword(userPatch.password);
+                if (Object.keys(userPatch).length > 0) {
+                    userResult = await User.update(userPatch, { where: { id_person: idPerson, role: TEAM } });
                 }
 
                 return {

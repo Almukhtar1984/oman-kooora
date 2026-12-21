@@ -8,6 +8,7 @@ import {
 import sequelize from 'sequelize';
 
 import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
+import { actingClubId } from "../../Helpers/accessScope.mjs";
 import { advanceFlow, flowFor, suggestedAmountFor } from "../../Helpers/requestFlowRunner.mjs";
 import {
     STAGES, stageInfo, flowLabelFor, eventLabelFor, isDone, requestTypeLabel, availableActions, requestTypeInfo, suggestedFee,
@@ -26,8 +27,10 @@ const { Op } = sequelize;
 // طرفٌ ثانٍ: الفريق الذي يُخرج اللاعب وناديه. هؤلاء يَرون الخط، فالطلب طلبهم
 // أيضاً — بل الفريق المُعير هو من قدّمه. ويملك النادي منهم قراره في سلسلة
 // الناديين حين يحين دوره فيها ("chain")، وإلا فهو مراقب يرى ولا يحرّك.
+//
+// والنادي هنا حساب النادي وحده: فريقٌ من فرقه ليس هو، ولا يبتّ باسمه في طلب فريقٍ آخر.
 const callerOf = async (context) => {
-    const [idClub, idTeam] = await Promise.all([callerClubId(context), callerTeamId(context)]);
+    const [idClub, idTeam] = await Promise.all([actingClubId(context), callerTeamId(context)]);
     return { idClub, idTeam };
 };
 

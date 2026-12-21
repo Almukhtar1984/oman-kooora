@@ -1,18 +1,55 @@
-import { ApolloError, AuthenticationError, ForbiddenError } from 'apollo-server-express';
+import { ApolloError } from 'apollo-server-express';
 import sequelize from 'sequelize';
 import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
 
-import {Permission, User,Person} from '../../Models/index.mjs';
+import {ClubManagement, Permission, User,Person} from '../../Models/index.mjs';
 import {createWriteStream} from "fs";
 import {__dirname} from "../../app.mjs";
+import {
+    CLUB, SUPER_ADMIN, assertRole, callerRole, clubOfAccount, forbid, sameId,
+} from "../../Helpers/accessScope.mjs";
 
 
 dotenv.config();
 
 
 const {Op, col} = sequelize;
+
+// أقسام الصلاحيات كما تُخزَّن: لكل قسمٍ أرقام ما يُسمح به فيه.
+const SECTIONS = [
+    "teams", "members", "technicals", "players", "transfer_players", "loan_players", "assembly", "inbox",
+    "outbox", "meeting", "blogs", "forms", "permissions", "complaints", "expenses", "leagues",
+];
+const MANAGER = "1";    // club_management.role: كامل الصلاحيات بصفته، لا بسجلّ صلاحياته
+
+/**
+ * من يمنح الصلاحيات، ولمن: السوبر أدمن لكل حساب، والنادي لحسابات ناديه وفرقه.
+ *
+ * ولا يوسّع أحدٌ صلاحية نفسه: المشرف الذي أُعطي بعض الأقسام يحفظ نموذجه ويُنقص منه،
+ * ولا يزيد. والمدير يملك كامل الصلاحيات أصلاً، فلا يزيده سجلّه شيئاً.
+ *
+ * @param {object} target   صاحب الصلاحية
+ * @param {object} content  ما يُراد حفظه
+ * @param {object} [stored] سجلّه القائم
+ */
+const assertMayGrant = async (context, target, content, stored = null) => {
+    if (callerRole(context) !== CLUB) return;
+    const { user } = context;
+    if (!sameId(await clubOfAccount(user), await clubOfAccount(target))) {
+        forbid("هذا الحساب ليس من حسابات ناديك");
+    }
+    if (!sameId(target.id, user.id)) return;
+
+    const management = await ClubManagement.findOne({ where: { id_person: user.id_person } });
+    if (String(management?.role) === MANAGER) return;
+    const widens = SECTIONS.some((section) => {
+        const has = String(stored?.[section] || "").split(",");
+        return (content[section] || []).some((grant) => grant && !has.includes(String(grant)));
+    });
+    if (widens) forbid("لا توسّع صلاحيات حسابك — يطلبها مدير ناديك");
+};
 
 export const resolvers = {
     Query: {
@@ -67,29 +104,14 @@ export const resolvers = {
 
     Mutation: {
         createPermission: async (obj, {content}, context, info) =>  {
-            try {
-                // The @auth directive on this mutation is currently commented
-                // out in Schemas/Permission.mjs, so enforce auth + a tier check
-                // inline. Without these guards any anonymous caller could grant
-                // arbitrary permissions to any user (including a super-admin).
-                const { user, isAuth } = context;
-                if (!isAuth || !user) {
-                    return new AuthenticationError("Authentication required");
-                }
-                if (user.role !== "1" && user.role !== "2") {
-                    return new ForbiddenError("Only admins can manage permissions");
-                }
-                if (!content?.id_user) {
-                    return new ApolloError("id_user is required", "BAD_USER_INPUT");
-                }
-                const targetUser = await User.findByPk(content.id_user);
-                if (!targetUser) {
-                    return new ApolloError("Target user not found", "USER_NOT_EXIST");
-                }
-                if (targetUser.role === "1") {
-                    return new ForbiddenError("Cannot manage super-admin permissions");
-                }
+            assertRole(context, [SUPER_ADMIN, CLUB], "منح الصلاحيات من صلاحيات النادي");
+            if (!content?.id_user) forbid("id_user is required", "BAD_USER_INPUT");
+            const targetUser = await User.findByPk(content.id_user);
+            if (!targetUser) forbid("Target user not found", "USER_NOT_EXIST");
+            if (targetUser.role === "1") forbid("Cannot manage super-admin permissions");
+            await assertMayGrant(context, targetUser, content);
 
+            try {
                 return await Permission.create({
                     teams: (content.teams || []).join(','),
                     members: (content.members || []).join(','),
@@ -118,23 +140,14 @@ export const resolvers = {
         },
 
         updatePermission: async (obj, {id, content}, context, info) =>  {
-            try {
-                const { user, isAuth } = context;
-                if (!isAuth || !user) {
-                    return new AuthenticationError("Authentication required");
-                }
-                if (user.role !== "1" && user.role !== "2") {
-                    return new ForbiddenError("Only admins can manage permissions");
-                }
-                const existing = await Permission.findByPk(id);
-                if (!existing) {
-                    return new ApolloError("Permission not found", "PERMISSION_NOT_FOUND");
-                }
-                const targetUser = await User.findByPk(existing.id_user);
-                if (targetUser && targetUser.role === "1") {
-                    return new ForbiddenError("Cannot manage super-admin permissions");
-                }
+            assertRole(context, [SUPER_ADMIN, CLUB], "منح الصلاحيات من صلاحيات النادي");
+            const existing = await Permission.findByPk(id);
+            const targetUser = existing ? await User.findByPk(existing.id_user) : null;
+            if (!existing) forbid("Permission not found", "PERMISSION_NOT_FOUND");
+            if (targetUser?.role === "1") forbid("Cannot manage super-admin permissions");
+            await assertMayGrant(context, targetUser, content, existing);
 
+            try {
                 let result = await Permission.update({
                     teams: (content.teams || []).join(','),
                     members: (content.members || []).join(','),

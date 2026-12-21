@@ -5,6 +5,8 @@ import {v4 as UUID} from "uuid";
 import path from "path";
 import {__dirname} from "../../app.mjs";
 import {createWriteStream, existsSync, mkdirSync, readdirSync, unlinkSync, rmSync, statSync} from "fs";
+import { assertTeamScope } from "../../Helpers/accessScope.mjs";
+import { isPlainFileName } from "../../Helpers/privateFiles.mjs";
 
 export const resolvers = {
     Query: {
@@ -104,6 +106,12 @@ export const resolvers = {
         },
 
         updateEvent: async (obj, {id, content}, context, info) => {
+            // فعالية فريقٍ من فرق النادي، أو فعالية الفريق نفسه — ولا تُنقل إلى فريق غيره.
+            const stored = await Event.findByPk(id);
+            for (const idTeam of new Set([stored?.id_team, content.id_team ?? stored?.id_team])) {
+                await assertTeamScope(context, idTeam, { team: true }, "هذه الفعالية لا تخصّ ناديك أو فريقك");
+            }
+
             try {
                 const images = await content.images;
                 const { deletedImages } = content;
@@ -122,7 +130,8 @@ export const resolvers = {
                     if (!folderName.includes(',') && !folderName.includes('.')) {
                         const folderPath = path.join(__dirname, `./../uploads/events/${folderName}`);
                         if (existsSync(folderPath)) {
-                            deletedImages.forEach(img => {
+                            // أسماء صورٍ من مجلد الفعالية (imageList)، لا مسارات: ما خرج عنه لا يُحذف.
+                            deletedImages.filter(isPlainFileName).forEach(img => {
                                 const filePath = path.join(folderPath, img);
                                 if (existsSync(filePath)) {
                                     unlinkSync(filePath);

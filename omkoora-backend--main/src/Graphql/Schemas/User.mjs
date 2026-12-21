@@ -21,14 +21,14 @@ export const typeDefs = gql`
     extend type Mutation {
         authenticateUser(content: loginInfo): AuthUser!
 
+        # من يُنشئ الحسابات ويعدّلها ويوقفها: يُفحص الدور والنطاق في الـ resolver — و @auth
+        # يسأل عن الدخول وحده.
         createUser(content: contentUser!): User! @auth(requires: user)
 
         addPersonImage (id: ID, image: Upload): Image @auth(requires: user)
         deletePerson(id: ID!): statusDelete @auth(requires: user)
 
         updateUser (id: ID!, content: contentUser!): statusUpdate @auth(requires: user)
-
-        updateAnyUser (id: ID!, content: contentAnyUser!): statusUpdate @auth(requires: user)
 
         deleteUser ( id: ID! ): statusDelete @auth(requires: user)
 
@@ -132,16 +132,6 @@ export const typeDefs = gql`
         email_verify:   String
     }
     
-    input contentAnyUser {
-        name:           String
-        phone:          String
-        email:          String
-        newPassword:    String
-
-        id_street:      [ID]
-        id_service:     ID
-    }
-
     input contentUpdateMyProfile {
         name:               String
         phone:              String

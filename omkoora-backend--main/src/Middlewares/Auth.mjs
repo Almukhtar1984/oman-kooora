@@ -74,6 +74,13 @@ export const AuthMiddleware = async (req, res, next) => {
         return next();
     }
 
+    // A stopped account (activeUser) loses its session too, not only the next
+    // sign-in — the same rule authenticateUser applies.
+    if (!authUser.activation) {
+        req.isAuth = false;
+        return next();
+    }
+
     const user = serializeUser(authUser)
 
     // A suspended team — stopped by its club, or past its registration end —
