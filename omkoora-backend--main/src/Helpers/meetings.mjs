@@ -87,9 +87,11 @@ export const PARTICIPANT_ROLES = [
 ];
 export const PARTICIPANT_ROLE_VALUES = PARTICIPANT_ROLES.map((r) => r.value);
 
+// «سيحضر» لا «مؤكد الحضور»: الرد على الدعوة وعدٌ بالحضور، والحضور الفعلي يُسجَّل يوم
+// الاجتماع. الأولى قرأها العميل حضوراً مسجَّلاً فلم يسجّله (2026-12-21).
 export const INVITATION_RESPONSES = [
     { value: "pending",  label: "بانتظار الرد" },
-    { value: "accepted", label: "مؤكد الحضور" },
+    { value: "accepted", label: "سيحضر" },
     { value: "declined", label: "معتذر" },
 ];
 export const INVITATION_RESPONSE_VALUES = INVITATION_RESPONSES.map((r) => r.value);
@@ -389,7 +391,7 @@ export const responseProblem = (meeting, participant, response, note = "") => {
     if (problem) return problem;
     if (!participant) return "الدعوة غير موجودة";
     if (!participant.invited_at) return "لم تُرسل الدعوة بعد";
-    if (!["accepted", "declined"].includes(response)) return "اختر: تأكيد الحضور أو الاعتذار";
+    if (!["accepted", "declined"].includes(response)) return "اختر: سيحضر أو يعتذر";
     if (text(note).length > LIMITS.responseNote) return "الملاحظة أطول من 255 حرفاً";
     return null;
 };
@@ -414,6 +416,37 @@ export const attendanceProblem = (meeting, entries = [], now = new Date()) => {
         if (text(entry.note).length > LIMITS.attendanceNote) return "ملاحظة الحضور أطول من 255 حرفاً";
     }
     return null;
+};
+
+/**
+ * الحضور الفعلي لم يُسجَّل بعد — وعليه تنتظر القرارات والمحضر. ومن سُجّلوا كلهم غائبين
+ * لم ينعقد اجتماعهم.
+ */
+export const attendanceMissing = (meeting, participants = []) => {
+    if (!meeting || isLegacyMeeting(meeting) || effectiveStatus(meeting) === "cancelled") return false;
+    return effectiveStatus(meeting) !== "held" || !(participants || []).some((p) => p.attendance === "present");
+};
+
+/**
+ * ما يُقال في تبويبي القرارات والمحضر حين ينتظران الحضور: متى يُسجَّل، ومن يسجّله — أو
+ * null. جملةٌ واحدة لكل من يفتح الاجتماع: من يسجّله، ومن لا يملك إلا الاطلاع.
+ */
+export const attendanceHint = (meeting, caller, participants = [], now = new Date()) => {
+    if (!attendanceMissing(meeting, participants)) return null;
+    const then = "ثم تُضاف القرارات ويُعدّ المحضر";
+    const date = effectiveDate(meeting);
+    if (date && date > muscatDate(now)) return `يُسجَّل الحضور يوم الاجتماع، ${arabicDay(date)}، ${then}.`;
+    if (canEditMeeting(meeting, caller, participants)) {
+        return (participants || []).some((p) => p.attendance)
+            ? `سُجّل الحضور بلا حاضرٍ واحد. سجّل من حضر فعلاً، ${then}.`
+            : `سجّل من حضر الاجتماع فعلاً، ${then}. الرد على الدعوة وحده لا يكفي.`;
+    }
+    // رئيسٌ أو مقررٌ حسابه خارج النادي أو الفريق صاحب الاجتماع: لا يُقال له «يسجّله المقرر».
+    const mine = participantOf(participants, caller)?.role;
+    const recorder = mine === "chair" || mine === "secretary"
+        ? `من يملك تعديل الاجتماعات في ${parseScopeKey(meetingScopeKey(meeting))?.type === "team" ? "الفريق" : "النادي"}`
+        : (participants || []).some((p) => p.role === "secretary") ? "رئيس الاجتماع أو مقرره" : "رئيس الاجتماع";
+    return `يسجّل الحضور ${recorder}، ${then}.`;
 };
 
 /** ملخّص الحضور كما يظهر في المحضر لاحقاً. */
@@ -457,6 +490,14 @@ export const weekdayOf = (date) => {
     return WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
 };
 
+const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+/** «2026-12-24» → «الخميس 24 ديسمبر 2026» — كما تكتبه اللوحتان. */
+export const arabicDay = (date) => {
+    if (!isValidDate(date)) return "";
+    const [year, month, day] = date.split("-").map(Number);
+    return `${weekdayOf(date)} ${day} ${MONTHS[month - 1]} ${year}`;
+};
+
 const fit = (body, max = 255) => (body.length <= max ? body : `${body.slice(0, max - 1)}…`);
 
 /** نص إشعار الدعوة — عمود الإشعار 255 حرفاً. */
@@ -481,7 +522,7 @@ export const changeNotice = (meeting, status) => {
 };
 
 export const responseNotice = (meeting, participant) => {
-    const verb = participant?.response === "accepted" ? "أكّد حضور" : "اعتذر عن حضور";
+    const verb = participant?.response === "accepted" ? "سيحضر" : "اعتذر عن حضور";
     return fit(`${text(participant?.name)} ${verb} اجتماع «${text(meeting?.subject)}» (${meeting?.reference || ""})`);
 };
 

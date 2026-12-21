@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
     schedule: vi.fn(),
     respond: vi.fn(),
     invite: vi.fn(),
+    attend: vi.fn(),
     listFilter: null as any,
 }));
 
@@ -44,7 +45,7 @@ vi.mock("../../graphql", () => {
     useSetMeetingStatus: mutation(vi.fn()),
     useSendMeetingInvitations: mutation(h.invite),
     useRespondMeetingInvitation: mutation(h.respond),
-    useRecordMeetingAttendance: mutation(vi.fn()),
+    useRecordMeetingAttendance: mutation(h.attend),
     useSaveMeetingAgendaItem: mutation(vi.fn()),
     useDeleteMeetingAgendaItem: mutation(vi.fn()),
     useReorderMeetingAgenda: mutation(vi.fn()),
@@ -111,7 +112,7 @@ const meeting = (extra: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-    h.push.mockReset(); h.schedule.mockReset(); h.respond.mockReset(); h.invite.mockReset();
+    h.push.mockReset(); h.schedule.mockReset(); h.respond.mockReset(); h.invite.mockReset(); h.attend.mockReset();
     h.query = {}; h.dashboard = dashboard(); h.list = [meeting()]; h.invitations = []; h.details = null;
 });
 
@@ -162,7 +163,7 @@ describe("صفحة الاجتماعات", () => {
         expect(screen.queryByRole("tab", { name: "كل الاجتماعات" })).not.toBeInTheDocument();
         expect(screen.getByText("اجتماع النادي مع رؤساء الفرق")).toBeInTheDocument();
         expect(screen.getByText("من نادي التجربة")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /تأكيد الحضور/ })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /سأحضر/ })).toBeInTheDocument();
     });
 });
 
@@ -172,7 +173,7 @@ describe("الرد على الدعوة", () => {
         h.dashboard = dashboard({ canView: false });
         h.invitations = [meeting({ myParticipation: { id: "p1", response: "pending", responseLabel: "بانتظار الرد" }, permissions: { canRespond: true } })];
         wrap(<MeetingsHome />);
-        fireEvent.click(screen.getByRole("button", { name: /تأكيد الحضور/ }));
+        fireEvent.click(screen.getByRole("button", { name: /سأحضر/ }));
         await waitFor(() => expect(h.respond).toHaveBeenCalledWith({ variables: { idParticipant: "p1", response: "accepted", note: null } }));
 
         fireEvent.click(screen.getByRole("button", { name: /اعتذار/ }));
@@ -251,9 +252,110 @@ describe("صفحة الاجتماع", () => {
         });
         wrap(<MeetingView id="m1" />);
         expect(screen.getByText("دعوتك لهذا الاجتماع")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /تأكيد الحضور/ })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /سأحضر/ })).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: /تعديل/ })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: /إرسال الدعوات/ })).not.toBeInTheDocument();
+    });
+
+    // ما حدث للعميل في 2026-12-21: كلهم «سيحضر»، والاجتماع اليوم، ولا قرار ولا محضر — والخطوة
+    // الناقصة تسجيل الحضور الفعلي، ولم يكن في التبويبين زرٌّ يوصل إليها.
+    describe("الحضور من تبويبي القرارات والمحضر", () => {
+        const HINT = "سجّل من حضر الاجتماع فعلاً، ثم تُضاف القرارات ويُعدّ المحضر. الرد على الدعوة وحده لا يكفي.";
+        const person = (id: string, name: string, response: string, extra: Record<string, unknown> = {}) => ({
+            id, role: "member", roleLabel: "عضو", source: "member", sourceLabel: "إدارة الفريق", source_id: id, name, title: null, hasAccount: true, isMe: false,
+            invited_at: "2026-12-20 10:00", response, responseLabel: { accepted: "سيحضر", declined: "معتذر", pending: "بانتظار الرد" }[response], response_note: null, responded_at: null,
+            attendance: null, attendanceLabel: null, check_in: null, check_out: null, attendance_note: null, ...extra,
+        });
+        const people = [person("p1", "أحمد سعيد", "accepted"), person("p2", "سالم ناصر", "accepted"), person("p3", "ناصر علي", "declined"), person("p4", "خالد حمد", "pending")];
+        const waiting = (perms: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => details({
+            participants: people, attendance: { invited: 4, accepted: 2, declined: 1, pending: 1, present: 0, absent: 0, excused: 0, unmarked: 4 },
+            permissions: { canEdit: true, canDelete: true, canInvite: true, canAttend: true, canRespond: false, attendanceHint: HINT, ...perms }, ...extra,
+        });
+        // التبويبات كلها في الصفحة، والظاهر منها واحد.
+        // وgetByRole يحسب ظهور كل عنصرٍ في الصفحة: تُقرأ التبويبات والأزرار من صفاتها، فلا تطول.
+        const selected = () => document.querySelector('[role="tab"][data-active]')!.textContent;
+        const panel = () => within(Array.from(document.querySelectorAll<HTMLElement>('[role="tabpanel"]')).find((el) => getComputedStyle(el).display !== "none")!);
+        const press = (name: string) => fireEvent.click(panel().getByText(name).closest("button")!);
+        const choose = (person: string, label: string) => fireEvent.click(within(screen.getByLabelText(`حضور ${person}`)).getByLabelText(label));
+        const picked = (name: string) => screen.getByLabelText(`حضور ${name}`).querySelector<HTMLInputElement>("input:checked")?.value;
+
+        for (const [tab, label] of [["decisions", "القرارات"], ["minutes", "المحضر"]]) {
+            it(`من «${label}»: الزر يفتح التسجيل ومن ردّ «سيحضر» محدَّدٌ حاضراً، وحفظٌ واحد يعيده إلى «${label}» مفتوحاً للإضافة`, async () => {
+                h.query = { tab };
+                h.details = waiting();
+                h.attend.mockImplementation(async () => {
+                    h.details = waiting({ attendanceHint: null, canAddDecision: true, canCreateMinutes: true }, {
+                        status: "held", statusLabel: "منعقد", participants: people.map((p) => (p.response === "accepted" ? { ...p, attendance: "present", attendanceLabel: "حاضر" } : p)),
+                    });
+                    return { data: {} };
+                });
+                wrap(<MeetingView id="m1" />);
+                expect(selected()).toContain(label);
+                expect(panel().getByText(HINT)).toBeVisible();
+                press("تسجيل الحضور");
+
+                expect(selected()).toContain("المدعوّون والحضور");
+                expect(people.map((p) => picked(p.name))).toEqual(["present", "present", undefined, undefined]);
+                // ويبقى قابلاً للتعديل: سالم لم يحضر.
+                choose("سالم ناصر", "غائب");
+                press("حفظ الحضور (2)");
+
+                await waitFor(() => expect(selected()).toContain(label));
+                const sent = h.attend.mock.calls[0][0].variables;
+                expect(sent.id).toBe("m1");
+                expect(sent.entries.map((e: any) => [e.idParticipant, e.attendance])).toEqual([["p1", "present"], ["p2", "absent"]]);
+                expect(panel().getByText(tab === "decisions" ? "إضافة قرار أو توصية" : "إعداد المحضر")).toBeVisible();
+                expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+            });
+        }
+
+        it("إن لم يحضر أحد بقي في الحضور: القرارات والمحضر لم يُفتحا", async () => {
+            h.query = { tab: "decisions" };
+            h.details = waiting({}, { participants: [person("p4", "خالد حمد", "pending")] });
+            h.attend.mockResolvedValue({ data: {} });
+            wrap(<MeetingView id="m1" />);
+            press("تسجيل الحضور");
+            expect(panel().getByText("حفظ الحضور (0)").closest("button")).toBeDisabled();
+            choose("خالد حمد", "غائب");
+            press("حفظ الحضور (1)");
+            await waitFor(() => expect(screen.queryByText(/حفظ الحضور/)).not.toBeInTheDocument());
+            expect(selected()).toContain("المدعوّون والحضور");
+        });
+
+        it("من لا يسجّل الحضور: الجملة وحدها بلا زر — من يسجّله، أو يوم الاجتماع", () => {
+            for (const hint of ["يسجّل الحضور رئيس الاجتماع أو مقرره، ثم تُضاف القرارات ويُعدّ المحضر.", "يُسجَّل الحضور يوم الاجتماع، الخميس 24 ديسمبر 2026، ثم تُضاف القرارات ويُعدّ المحضر."]) {
+                for (const tab of ["decisions", "minutes"]) {
+                    h.query = { tab };
+                    h.details = waiting({ canAttend: false, attendanceHint: hint });
+                    const view = wrap(<MeetingView id="m1" />);
+                    expect(panel().getByText(hint)).toBeVisible();
+                    expect(panel().queryByText("تسجيل الحضور")).not.toBeInTheDocument();
+                    view.unmount();
+                }
+            }
+        });
+
+        it("ما سُجّل من قبل يُفتح كما حُفظ، بلا تحديدٍ تلقائي", () => {
+            h.details = waiting({ attendanceHint: null }, { status: "held", participants: [{ ...people[0], attendance: "absent", attendanceLabel: "غائب" }, people[1]] });
+            wrap(<MeetingView id="m1" />);
+            expect(screen.getByText("غائب")).toBeVisible();
+            expect(screen.getByText("ردّه على الدعوة: سيحضر")).toBeVisible();
+            press("تعديل الحضور");
+            expect([picked("أحمد سعيد"), picked("سالم ناصر")]).toEqual(["absent", undefined]);
+            expect(panel().getByText("حفظ الحضور (0)").closest("button")).toBeDisabled();
+        });
+
+        it("الرد «سيحضر» لا يُقرأ حضوراً: المؤشر والشارة وشريط الدعوة، وبعد التسجيل يُقرأ الحضور", () => {
+            const mine = { id: "p1", role: "member", response: "accepted", responseLabel: "سيحضر", response_note: null, invited_at: "2026-12-20 10:00" };
+            h.details = waiting({}, { participants: [{ ...people[0], isMe: true }, ...people.slice(1)], myParticipation: mine });
+            const view = wrap(<MeetingView id="m1" />);
+            expect(screen.getAllByText("سيحضر").length).toBeGreaterThanOrEqual(3);
+            expect(screen.queryByText(/مؤكد الحضور|أكّد الحضور/)).not.toBeInTheDocument();
+            view.unmount();
+            h.details = waiting({ attendanceHint: null }, { status: "held", participants: [{ ...people[0], isMe: true, attendance: "present", attendanceLabel: "حاضر" }], myParticipation: mine });
+            wrap(<MeetingView id="m1" />);
+            expect(within(screen.getByText("دعوتك لهذا الاجتماع").parentElement!).getByText("حاضر")).toBeVisible();
+        });
     });
 
     it("السجل السابق يُعرض بأسمائه كما كُتبت", () => {

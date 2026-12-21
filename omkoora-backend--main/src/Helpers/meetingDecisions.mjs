@@ -131,8 +131,36 @@ export const pendingActionOf = (decision, { meeting, caller, participants = [] }
 export const writeProblem = (meeting, minutes = null) => {
     if (!meeting) return "الاجتماع غير موجود";
     if (M.isLegacyMeeting(meeting)) return "هذا سجلٌّ سابق بلا قرارات";
-    if (M.effectiveStatus(meeting) !== "held") return "تُسجَّل القرارات بعد انعقاد الاجتماع — سجّل الحضور أولاً";
+    if (M.effectiveStatus(meeting) === "cancelled") return "الاجتماع ملغى — لا تُسجَّل له قرارات";
+    if (M.effectiveStatus(meeting) !== "held") return "تُسجَّل القرارات بعد تسجيل من حضر الاجتماع فعلاً";
     return MM.meetingLockReason(minutes);
+};
+
+// ───────────────────────── من صفحة القرارات أو المحاضر إلى اجتماعها ─────────────────────────
+
+export const WRITE_PURPOSES = ["decisions", "minutes"];
+
+/**
+ * «إضافة قرار» و«إعداد محضر» من الصفحتين العامتين: هل يُختار هذا الاجتماع؟
+ * ready (يُكتب الآن) | attendance (ينتظر تسجيل الحضور) | upcoming (لم يأتِ يومه) | null.
+ */
+export const writeState = (purpose, { meeting, minutes = null, caller, participants = [] }, now = new Date()) => {
+    if (!WRITE_PURPOSES.includes(purpose) || !canWriteDecisions(meeting, caller, participants)) return null;
+    if (M.isLegacyMeeting(meeting) || M.effectiveStatus(meeting) === "cancelled") return null;
+    // ما أُعدّ محضره يُكمَل من قائمة المحاضر؛ وما اعتُمد محضره لا تُضاف إليه قرارات.
+    if (purpose === "minutes" ? Boolean(minutes) : Boolean(MM.meetingLockReason(minutes))) return null;
+    const problem = purpose === "minutes" ? MM.createProblem(meeting, participants) : writeProblem(meeting, minutes);
+    if (!problem) return "ready";
+    return M.effectiveDate(meeting) > M.muscatDate(now) ? "upcoming" : "attendance";
+};
+
+/** الأحدث أولاً — فاجتماع اليوم في رأس القائمة وإن لم يُسجَّل حضوره — ثم القادمة، الأقرب فالأبعد. */
+export const meetingsToWrite = (purpose, rows, now = new Date()) => {
+    const key = ({ meeting }) => `${M.effectiveDate(meeting) || ""} ${M.normalizeTime(meeting.start_time) || ""} ${meeting.reference || ""}`;
+    const listed = (rows || []).map((row) => ({ ...row, state: writeState(purpose, row, now) })).filter((row) => row.state);
+    const upcoming = listed.filter((row) => row.state === "upcoming").sort((a, b) => key(a).localeCompare(key(b)));
+    const others = listed.filter((row) => row.state !== "upcoming").sort((a, b) => key(b).localeCompare(key(a)));
+    return [...others, ...upcoming];
 };
 
 const dueProblem = (value, meeting) => {

@@ -103,13 +103,19 @@ const decisionRows = async (context, caller, meetings) => {
     return rows;
 };
 
-const dashboardDecisions = (dash, context) => {
-    dash.__decisionCounts ??= (async () => {
-        const caller = await meetingCaller(context);
+/** اجتماعات اللوحة: نطاق المستدعي، وما يشارك فيه من غيره — مرةً للمؤشرات كلها. */
+const dashboardMeetings = (dash, context) => {
+    dash.__allMeetings ??= (async () => {
         const ids = new Set(dash.__meetings.map((meeting) => String(meeting.id)));
-        const others = (await listMeetings(caller, null)).filter((meeting) => !ids.has(String(meeting.id)));
-        return MD.decisionCounts(await decisionRows(context, caller, [...dash.__meetings, ...others]));
+        const others = (await listMeetings(await meetingCaller(context), null)).filter((meeting) => !ids.has(String(meeting.id)));
+        return [...dash.__meetings, ...others];
     })();
+    return dash.__allMeetings;
+};
+
+const dashboardDecisions = (dash, context) => {
+    dash.__decisionCounts ??= (async () =>
+        MD.decisionCounts(await decisionRows(context, await meetingCaller(context), await dashboardMeetings(dash, context))))();
     return dash.__decisionCounts;
 };
 
@@ -253,6 +259,18 @@ export const resolvers = {
             } catch (error) { rethrow("meetingDecisions", error); }
         },
 
+        meetingsToWrite: async (obj, { purpose }, context) => {
+            try {
+                if (!MD.WRITE_PURPOSES.includes(purpose)) throw refuse("اختيارٌ غير معروف", "INVALID_INPUT");
+                const caller = await meetingCaller(context);
+                const meetings = await listMeetings(caller, await scopeForList(context));
+                const rows = await Promise.all(meetings.map(async (meeting) => ({
+                    meeting, caller, participants: await participantsFor(meeting), minutes: await minutesOf(meeting),
+                })));
+                return MD.meetingsToWrite(purpose, rows).slice(0, 300);
+            } catch (error) { rethrow("meetingsToWrite", error); }
+        },
+
         meetingDecisionPeople: async (obj, { idMeeting }, context) => {
             try {
                 const { meeting, caller, participants } = await viewable(context, idMeeting);
@@ -338,6 +356,12 @@ export const resolvers = {
 
     MeetingDashboard: {
         decisions: (dash, args, context) => dashboardDecisions(dash, context),
+        canWrite: async (dash, args, context) => {
+            const caller = await meetingCaller(context);
+            if (dash.canView && M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit)) return true;
+            const meetings = await dashboardMeetings(dash, context);
+            return meetings.some((meeting) => !M.isLegacyMeeting(meeting) && MD.canWriteDecisions(meeting, caller, meeting.__participants));
+        },
     },
 
     DecisionCounts: {

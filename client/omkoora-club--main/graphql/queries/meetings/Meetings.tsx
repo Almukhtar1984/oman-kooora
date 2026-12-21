@@ -10,7 +10,7 @@ export const MeetingDashboard = gql`
             minutesDraft minutesPending minutesApproved minutesMine
             receivesTeamMinutes teamMinutesWaiting
             decisions { total new inProgress completed late cancelled closing mine assigned }
-            canView canCreate canManageTypes
+            canView canCreate canManageTypes canWrite
             nextMeeting { id reference subject meeting_date weekday start_time end_time location mode modeLabel }
         }
     }
@@ -49,6 +49,15 @@ export const MyMeetingInvitations = gql`
     }
 `;
 
+export const MeetingsToWrite = gql`
+    query MeetingsToWrite($purpose: String!) {
+        meetingsToWrite(purpose: $purpose) {
+            state
+            meeting { id reference subject meeting_date weekday start_time meetingType { id name } }
+        }
+    }
+`;
+
 export const MeetingDetails = gql`
     query MeetingDetails($id: ID) {
         meeting(id: $id) {
@@ -73,7 +82,7 @@ export const MeetingDetails = gql`
             }
             files { id label mime size_bytes isImage createdAt }
             attachment { id content }
-            permissions { canEdit canDelete canInvite canAttend canRespond lockReason canCreateMinutes minutesBlocker canAddDecision decisionsBlocker }
+            permissions { canEdit canDelete canInvite canAttend attendanceHint canRespond lockReason canCreateMinutes minutesBlocker canAddDecision decisionsBlocker }
             decisions {
                 id reference kind kindLabel text priority priorityLabel issued status statusLabel daysLate progress dueDate awaitingClosure
                 idAgendaItem agendaTitle responsibleKey responsible { name title hasAccount isMe } permissions { canEdit canDelete }

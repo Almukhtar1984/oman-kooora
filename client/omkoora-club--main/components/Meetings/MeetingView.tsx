@@ -12,7 +12,7 @@ import {
 import { useDeleteMeeting, useMeetingDetails, useSendMeetingInvitations } from "../../graphql";
 import { formatArabicDate, formatMeetingDay, LOG_LABELS, placeOf, timeRange } from "../../lib/helpers/meetings";
 import { getImageUrl } from "../../lib/helpers/image";
-import { ReferenceBadge, ResponseBadge, StatusBadge } from "./MeetingBadges";
+import { AttendanceBadge, ReferenceBadge, ResponseBadge, StatusBadge } from "./MeetingBadges";
 import { InvitationActions } from "./InvitationActions";
 import { MeetingFormModal } from "./MeetingFormModal";
 import { MeetingFiles } from "./MeetingFiles";
@@ -46,6 +46,9 @@ export const MeetingView = ({ id }: { id: string }) => {
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [picked, setPicked] = useState<string | null>(null);
     const [unsaved, setUnsaved] = useState(false);
+    // تسجيل الحضور يُفتح من تبويبه، أو من القرارات أو المحضر حين ينتظرانه: وبعد الحفظ يعود إليهما.
+    const [recording, setRecording] = useState(false);
+    const [returnTo, setReturnTo] = useState<string | null>(null);
     // ?tab=minutes من قائمة المحاضر ومن التنبيه يفتح المحضر مباشرةً؛ و?tab=decisions القرارات.
     const asked = router.query.tab;
     const tab = picked || (asked === "minutes" || asked === "decisions" ? asked : "participants");
@@ -72,8 +75,19 @@ export const MeetingView = ({ id }: { id: string }) => {
     const legacy = Boolean(meeting.isLegacy);
     const perms = meeting.permissions || {};
     const mine = meeting.myParticipation;
+    const me = (meeting.participants || []).find((p: any) => p.isMe);
     const notInvited = (meeting.participants || []).filter((p: any) => !p.invited_at).length;
     const owner = meeting.club?.name || meeting.team?.name;
+
+    const record = (value: boolean, from: string | null = null) => {
+        setRecording(value);
+        setReturnTo(from);
+        if (from) setPicked("participants");
+    };
+    const recorded = (held: boolean) => {
+        if (held && returnTo) setPicked(returnTo);
+        record(false);
+    };
 
     const leave = () => {
         if (unsaved && typeof window !== "undefined" && !window.confirm("في المحضر تعديلات لم تُحفظ. الخروج بلا حفظ؟")) return;
@@ -181,13 +195,15 @@ export const MeetingView = ({ id }: { id: string }) => {
                     ) : null}
                 </Paper>
 
-                {/* بعد انعقاد الاجتماع يُقرأ الحضور لا الرد: الدعوة التي لم يُردّ عليها لا تُعرض. */}
-                {mine?.invited_at && !legacy && (perms.canRespond || mine.response !== "pending") ? (
+                {/* بعد انعقاد الاجتماع يُقرأ الحضور لا الرد: «سيحضر» لا تبقى على اجتماعٍ مضى، والدعوة التي لم يُردّ عليها لا تُعرض. */}
+                {mine?.invited_at && !legacy && (perms.canRespond || me?.attendance || mine.response !== "pending") ? (
                     <Paper withBorder radius="md" p="md" mb="md" sx={{ borderColor: "#93C5FD", background: "#EFF6FF" }}>
                         <Group position="apart" spacing="sm">
                             <Group spacing="xs">
                                 <Text weight={600}>دعوتك لهذا الاجتماع</Text>
-                                <ResponseBadge response={mine.response} label={mine.responseLabel} />
+                                {me?.attendance
+                                    ? <AttendanceBadge attendance={me.attendance} label={me.attendanceLabel} />
+                                    : <ResponseBadge response={mine.response} label={mine.responseLabel} />}
                                 {mine.response_note ? <Text size="xs" color="dimmed">({mine.response_note})</Text> : null}
                             </Group>
                             {perms.canRespond ? <InvitationActions idParticipant={mine.id} response={mine.response} /> : null}
@@ -220,16 +236,17 @@ export const MeetingView = ({ id }: { id: string }) => {
                                 {meeting.log?.length ? <Tabs.Tab value="log" icon={<History size={16} />}>السجل</Tabs.Tab> : null}
                             </Tabs.List>
                             <Tabs.Panel value="participants">
-                                <ParticipantsPanel meeting={meeting} canEdit={Boolean(perms.canEdit)} canAttend={Boolean(perms.canAttend)} />
+                                <ParticipantsPanel meeting={meeting} canEdit={Boolean(perms.canEdit)} canAttend={Boolean(perms.canAttend)}
+                                    recording={recording && Boolean(perms.canAttend)} onRecording={record} onSaved={recorded} />
                             </Tabs.Panel>
                             <Tabs.Panel value="agenda">
                                 <AgendaPanel meeting={meeting} canEdit={Boolean(perms.canEdit) && meeting.status !== "cancelled"} />
                             </Tabs.Panel>
                             <Tabs.Panel value="decisions">
-                                <DecisionsPanel meeting={meeting} />
+                                <DecisionsPanel meeting={meeting} onRecordAttendance={() => record(true, "decisions")} />
                             </Tabs.Panel>
                             <Tabs.Panel value="minutes">
-                                <MinutesPanel meeting={meeting} onDirtyChange={setUnsaved} />
+                                <MinutesPanel meeting={meeting} onDirtyChange={setUnsaved} onRecordAttendance={() => record(true, "minutes")} />
                             </Tabs.Panel>
                             <Tabs.Panel value="files">
                                 <MeetingFiles files={meeting.files || []} idMeeting={meeting.id} canEdit={Boolean(perms.canEdit)} />

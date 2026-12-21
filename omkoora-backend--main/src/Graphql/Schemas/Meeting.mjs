@@ -187,6 +187,8 @@ export const typeDefs = gql`
         canDelete:   Boolean!
         canInvite:   Boolean!
         canAttend:   Boolean!
+        "القرارات والمحضر ينتظران الحضور الفعلي: متى يُسجَّل ومن يسجّله — أو null."
+        attendanceHint: String
         canRespond:  Boolean!
     }
 

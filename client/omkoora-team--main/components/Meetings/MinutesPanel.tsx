@@ -11,6 +11,7 @@ import {
     useMeetingMinutes, useMeetingMinutesVersion, useReopenMeetingMinutes, useReturnMeetingMinutes,
 } from "../../graphql";
 import { MINUTES_COLORS, MINUTES_STEPS, NOTE_LABELS, PENDING_LABELS, signaturesSummary, stepIndex } from "../../lib/helpers/minutes";
+import { AttendancePrompt } from "./AttendancePrompt";
 import { ClubSubmission } from "./ClubSubmission";
 import { MinutesDocument, MinutesVersionModal, printMinutes } from "./MinutesDocument";
 import { MinutesEditor } from "./MinutesEditor";
@@ -29,9 +30,9 @@ const ASKS: Record<string, { title: string; hint: string; label?: string; action
     delete: { title: "حذف مسودة المحضر", hint: "يُحذف ما كُتب في المسودة. بيانات الاجتماع وحضوره وجدول أعماله تبقى.", action: "حذف المسودة", color: "red" },
 };
 
-type Props = { meeting: any; onDirtyChange?: (dirty: boolean) => void };
+type Props = { meeting: any; onDirtyChange?: (dirty: boolean) => void; onRecordAttendance?: () => void };
 
-export const MinutesPanel = ({ meeting, onDirtyChange }: Props) => {
+export const MinutesPanel = ({ meeting, onDirtyChange, onRecordAttendance }: Props) => {
     const compact = useMediaQuery("(max-width: 600px)");
     const { data, loading, error } = useMeetingMinutes(meeting.id);
     const [create, { loading: creating }] = useCreateMeetingMinutes();
@@ -72,6 +73,8 @@ export const MinutesPanel = ({ meeting, onDirtyChange }: Props) => {
                         <Text size="sm" color="dimmed" align="center">يُملأ المحضر من بيانات الاجتماع: الحضور والغياب، وجدول الأعمال، والمناقشات.</Text>
                         <Button leftIcon={<FileText size={16} />} loading={creating} onClick={start}>إعداد المحضر</Button>
                     </>
+                ) : perms.attendanceHint && !meeting.minutes ? (
+                    <AttendancePrompt hint={perms.attendanceHint} onRecord={perms.canAttend ? onRecordAttendance : null} />
                 ) : (
                     <Text size="sm" color="dimmed" align="center">
                         {perms.minutesBlocker || (meeting.minutes ? `المحضر ${meeting.minutes.reference} ${meeting.minutes.statusLabel} — يظهر هنا بعد اعتماده.` : "لم يُعدّ محضر هذا الاجتماع بعد.")}

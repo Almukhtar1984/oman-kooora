@@ -1,8 +1,8 @@
 // نظام الاجتماعات — قرارات الواجهة المحضة (الملف نفسه في لوحتي النادي والفريق).
 import { describe, expect, it } from "vitest";
 import {
-    addGuest, attendanceDraft, attendanceEntries, attendanceProblemOf, emptyForm, formatArabicDate, formatMeetingDay,
-    formatTime, formFromMeeting, formProblems, holderOf, markAllPresent, meetingFileUrl, normalizeArabic, peopleOptions,
+    addGuest, attendanceDraft, attendanceEntries, attendanceProblemOf, attendanceStart, emptyForm, formatArabicDate, formatMeetingDay,
+    formatTime, formFromMeeting, formProblems, holderOf, markAllPresent, matchesMeeting, meetingFileUrl, normalizeArabic, peopleOptions,
     placeOf, removeParticipant, setChair, setMembers, setSecretary, timeRange, toMeetingInput, type PersonOption,
 } from "../../lib/helpers/meetings";
 import { feedSortKey, mergeFeeds } from "../../lib/helpers/notificationFeed";
@@ -115,9 +115,26 @@ describe("الحضور", () => {
             { idParticipant: "a", attendance: "present", check_in: null, check_out: null, note: null },
         ]);
     });
+    it("بداية التسجيل: من ردّ «سيحضر» حاضرٌ، وغيره بلا تحديد", () => {
+        const invited = [{ id: "a", response: "accepted" }, { id: "b", response: "declined" }, { id: "c", response: "pending" }];
+        const draft = attendanceStart(invited);
+        expect(Object.values(draft).map((row) => row.attendance)).toEqual(["present", null, null]);
+        expect(attendanceEntries(draft, invited).map((e) => e.idParticipant)).toEqual(["a"]);
+    });
+    it("وما سُجّل حضوره من قبل يُفتح كما حُفظ", () => {
+        const draft = attendanceStart([{ id: "a", response: "accepted", attendance: null }, { id: "b", response: "accepted", attendance: "absent" }]);
+        expect(Object.values(draft).map((row) => row.attendance)).toEqual([null, "absent"]);
+    });
     it("وقت الانصراف بعد وقت الحضور", () => {
         expect(attendanceProblemOf({ attendance: "present", check_in: "19:00", check_out: "18:00", note: "" })).toBe("وقت الانصراف بعد وقت الحضور");
         expect(attendanceProblemOf({ attendance: "present", check_in: "18:00", check_out: "19:00", note: "" })).toBeNull();
+    });
+});
+
+describe("اختيار الاجتماع من الصفحة العامة", () => {
+    const meeting = { subject: "اجتماع اللجنة المالية", reference: "MTG-2026-0012", meeting_date: "2026-12-21", weekday: "الإثنين", meetingType: { name: "لجنة" } };
+    it("البحث بالعنوان والرقم والتاريخ، بلا همزاتٍ وبأرقامٍ عربية", () => {
+        expect(["", "الماليه", "0012", "٠٠١٢", "2026-12-21", "ديسمبر لجنة", "الرياضية"].map((q) => matchesMeeting(meeting, q))).toEqual([true, true, true, true, true, true, false]);
     });
 });
 

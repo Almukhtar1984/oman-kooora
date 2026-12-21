@@ -10,6 +10,8 @@ export const typeDefs = gql`
         meetingDecision(id: ID!): MeetingDecision! @auth(requires: user)
         "متابعة القرارات: ما أُسند إلى المستدعي، وقرارات الاجتماعات التي يراها — بالبحث والتصفية."
         meetingDecisions(filter: DecisionFilter): DecisionList! @auth(requires: user)
+        "اجتماعاتٌ يكتب المستدعي قراراتها أو محضرها، ليختار أحدها من الصفحة العامة: الأحدث أولاً ثم القادمة. purpose: decisions | minutes."
+        meetingsToWrite(purpose: String!): [MeetingToWrite!]! @auth(requires: user)
         "من يُكلَّف: المشاركون في الاجتماع أولاً، ثم سجلات النادي أو الفريق."
         meetingDecisionPeople(idMeeting: ID!): [DecisionPerson!]! @auth(requires: user)
         "رابطٌ موقّع صالح دقائق لمرفق قرارٍ أو مستند إنجاز."
@@ -53,6 +55,14 @@ export const typeDefs = gql`
 
     extend type MeetingDashboard {
         decisions: DecisionCounts!
+        "يكتب القرارات والمحاضر: بصلاحية التعديل، أو رئيساً أو مقرراً لاجتماعٍ ما — يُظهر «إضافة قرار» و«إعداد محضر»."
+        canWrite:  Boolean!
+    }
+
+    type MeetingToWrite {
+        "ready | attendance (ينتظر تسجيل الحضور) | upcoming (لم يأتِ يومه)"
+        state:   String!
+        meeting: Meeting!
     }
 
     extend type Message {

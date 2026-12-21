@@ -2,18 +2,20 @@ import {
     Alert, Badge, Box, Button, Group, Menu, Paper, SegmentedControl, SimpleGrid, Stack, Text, TextInput, ActionIcon,
 } from "@mantine/core";
 import { TimeInput } from "@mantine/dates";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, Checks, Clock, DotsVertical, X } from "tabler-icons-react";
 import { useRecordMeetingAttendance, useRespondMeetingInvitation } from "../../graphql";
 import {
-    ATTENDANCE_OPTIONS, attendanceDraft, attendanceEntries, attendanceProblemOf, AttendanceRow, formatTime, markAllPresent,
+    ATTENDANCE_OPTIONS, attendanceDraft, attendanceEntries, attendanceProblemOf, AttendanceRow, attendanceStart, formatTime, markAllPresent,
 } from "../../lib/helpers/meetings";
 import { AttendanceBadge, ResponseBadge } from "./MeetingBadges";
 import { errorText, toast } from "./feedback";
 
-// المدعوّون والحضور (وثيقة العميل، القسم 5): من دُعي، ومن أكّد ومن اعتذر، ثم يوم
+// المدعوّون والحضور (وثيقة العميل، القسم 5): من دُعي، ومن سيحضر ومن اعتذر، ثم يوم
 // الاجتماع: الحضور الفعلي والغياب والاعتذار ووقت الحضور والانصراف والملاحظات — وهي
 // القائمة التي يقرؤها المحضر لاحقاً. الملف نفسه في اللوحتين.
+//
+// الرد على الدعوة «سيحضر»، والحضور الفعلي «حضر» و«حاضر»: لا يُقرأ أحدهما مكان الآخر.
 
 const ROLE_COLORS: Record<string, string> = { chair: "indigo", secretary: "cyan", member: "gray", guest: "grape" };
 
@@ -24,21 +26,37 @@ const Stat = ({ label, value, color }: { label: string; value: number; color: st
     </Paper>
 );
 
-type Props = { meeting: any; canEdit: boolean; canAttend: boolean };
+type Props = {
+    meeting: any;
+    canEdit: boolean;
+    canAttend: boolean;
+    /** وضع التسجيل عند صفحة الاجتماع: يفتحه أيضاً تبويبا القرارات والمحضر. */
+    recording: boolean;
+    onRecording: (recording: boolean) => void;
+    /** بعد الحفظ: هل في الاجتماع حاضرٌ واحد على الأقل؟ */
+    onSaved: (held: boolean) => void;
+};
 
-export const ParticipantsPanel = ({ meeting, canEdit, canAttend }: Props) => {
+export const ParticipantsPanel = ({ meeting, canEdit, canAttend, recording, onRecording, onSaved }: Props) => {
     const participants: any[] = useMemo(() => meeting?.participants || [], [meeting?.participants]);
     const summary = meeting?.attendance || {};
-    const [recording, setRecording] = useState(false);
     const [draft, setDraft] = useState<Record<string, AttendanceRow>>({});
     const [record, { loading: saving }] = useRecordMeetingAttendance();
     const [respond] = useRespondMeetingInvitation();
 
-    useEffect(() => { if (!recording) setDraft(attendanceDraft(participants)); }, [participants, recording]);
+    // ما بدأ تسجيله في يد المستخدم: تحديث البيانات من تحته لا يمحوه.
+    const started = useRef(false);
+    useEffect(() => {
+        if (recording && started.current) return;
+        started.current = recording;
+        setDraft(recording ? attendanceStart(participants) : attendanceDraft(participants));
+    }, [participants, recording]);
 
     const changed = useMemo(() => attendanceEntries(draft, participants), [draft, participants]);
     const rowProblem = Object.values(draft).map(attendanceProblemOf).find(Boolean) || null;
     const marked = participants.some((p) => p.attendance);
+    const preselected = !marked && participants.some((p) => p.response === "accepted");
+    const held = Object.values(draft).some((row) => row.attendance === "present");
 
     const setRow = (id: string, patch: Partial<AttendanceRow>) =>
         setDraft((current) => ({ ...current, [id]: { ...current[id], ...patch } }));
@@ -48,7 +66,7 @@ export const ParticipantsPanel = ({ meeting, canEdit, canAttend }: Props) => {
         try {
             await record({ variables: { id: meeting.id, entries: changed } });
             toast().success("تم حفظ الحضور");
-            setRecording(false);
+            onSaved(held);
         } catch (error) {
             toast().error(errorText(error));
         }
@@ -67,7 +85,7 @@ export const ParticipantsPanel = ({ meeting, canEdit, canAttend }: Props) => {
         <Stack>
             <SimpleGrid cols={marked ? 6 : 4} breakpoints={[{ maxWidth: "md", cols: 3 }, { maxWidth: "xs", cols: 2 }]}>
                 <Stat label="مدعوّ" value={summary.invited || 0} color="#1E3A8A" />
-                <Stat label="أكّد الحضور" value={summary.accepted || 0} color="teal" />
+                <Stat label="سيحضر" value={summary.accepted || 0} color="teal" />
                 <Stat label="اعتذر" value={summary.declined || 0} color="orange" />
                 <Stat label="بانتظار الرد" value={summary.pending || 0} color="gray" />
                 {marked ? <Stat label="حضر" value={summary.present || 0} color="teal" /> : null}
@@ -76,17 +94,19 @@ export const ParticipantsPanel = ({ meeting, canEdit, canAttend }: Props) => {
 
             {canAttend ? (
                 <Group position="apart">
-                    <Text size="sm" color="dimmed">
-                        {recording ? "حدّد لكل مشارك: حاضر أو غائب أو معتذر، ووقت حضوره وانصرافه عند الحاجة." : "يوم الاجتماع: سجّل الحضور الفعلي."}
+                    <Text size="sm" color="dimmed" sx={{ flex: "1 1 260px" }}>
+                        {!recording ? (meeting?.permissions?.attendanceHint || "لتصحيح ما سُجّل من الحضور والغياب.")
+                            : preselected ? "من ردّ «سيحضر» محدَّدٌ حاضراً: صحّح من لم يحضر منهم، وحدّد من حضر من غيرهم، ثم احفظ."
+                                : "حدّد لكل مشارك: حاضر أو غائب أو معتذر، ووقت حضوره وانصرافه عند الحاجة."}
                     </Text>
                     {recording ? (
                         <Group spacing="xs">
                             <Button size="xs" variant="light" leftIcon={<Checks size={14} />} onClick={() => setDraft((d) => markAllPresent(d))}>الكل حاضر</Button>
-                            <Button size="xs" variant="default" onClick={() => { setRecording(false); setDraft(attendanceDraft(participants)); }}>إلغاء</Button>
+                            <Button size="xs" variant="default" onClick={() => onRecording(false)}>إلغاء</Button>
                             <Button size="xs" loading={saving} disabled={!changed.length || Boolean(rowProblem)} onClick={save}>حفظ الحضور ({changed.length})</Button>
                         </Group>
                     ) : (
-                        <Button size="xs" leftIcon={<Clock size={14} />} onClick={() => setRecording(true)}>تسجيل الحضور</Button>
+                        <Button size="xs" leftIcon={<Clock size={14} />} onClick={() => onRecording(true)}>{marked ? "تعديل الحضور" : "تسجيل الحضور"}</Button>
                     )}
                 </Group>
             ) : null}
@@ -109,6 +129,8 @@ export const ParticipantsPanel = ({ meeting, canEdit, canAttend }: Props) => {
                                         {[p.title, p.sourceLabel, p.hasAccount ? null : "بلا حساب في المنصة"].filter(Boolean).join(" · ")}
                                     </Text>
                                     {p.response_note ? <Text size="xs" color="orange" mt={2}>عذره: {p.response_note}</Text> : null}
+                                    {/* بعد تسجيل الحضور يُقرأ الحضور في الشارة، والرد سطرٌ تحته: «سيحضر» بجانب «غائب» يُربك. */}
+                                    {p.attendance && p.invited_at && p.response !== "pending" ? <Text size="xs" color="dimmed" mt={2}>ردّه على الدعوة: {p.responseLabel}</Text> : null}
                                     {!recording && (p.check_in || p.check_out) ? (
                                         <Text size="xs" color="dimmed" mt={2}>
                                             {p.check_in ? `حضر ${formatTime(p.check_in)}` : ""}{p.check_in && p.check_out ? " · " : ""}{p.check_out ? `انصرف ${formatTime(p.check_out)}` : ""}
@@ -117,10 +139,9 @@ export const ParticipantsPanel = ({ meeting, canEdit, canAttend }: Props) => {
                                     {!recording && p.attendance_note ? <Text size="xs" color="dimmed" mt={2}>ملاحظة: {p.attendance_note}</Text> : null}
                                 </Box>
                                 <Group spacing={6} noWrap>
-                                    {/* بعد تسجيل الحضور يكفي الحضور: «بانتظار الرد» بجانب «حاضر» لا معنى له. */}
                                     {!p.invited_at
                                         ? <Badge size="sm" color="gray" variant="outline">لم تُرسل الدعوة</Badge>
-                                        : p.attendance && p.response === "pending" ? null : <ResponseBadge response={p.response} label={p.responseLabel} />}
+                                        : p.attendance ? null : <ResponseBadge response={p.response} label={p.responseLabel} />}
                                     {!recording ? <AttendanceBadge attendance={p.attendance} label={p.attendanceLabel} /> : null}
                                     {canEdit && p.invited_at && !recording && meeting?.permissions?.canInvite ? (
                                         <Menu withinPortal position="bottom-end">
@@ -129,7 +150,7 @@ export const ParticipantsPanel = ({ meeting, canEdit, canAttend }: Props) => {
                                             </Menu.Target>
                                             <Menu.Dropdown>
                                                 <Menu.Label>تسجيل ردّه نيابةً عنه</Menu.Label>
-                                                <Menu.Item icon={<Check size={14} />} onClick={() => onBehalf(p, "accepted")}>أكّد الحضور</Menu.Item>
+                                                <Menu.Item icon={<Check size={14} />} onClick={() => onBehalf(p, "accepted")}>سيحضر</Menu.Item>
                                                 <Menu.Item icon={<X size={14} />} onClick={() => onBehalf(p, "declined")}>اعتذر</Menu.Item>
                                             </Menu.Dropdown>
                                         </Menu>

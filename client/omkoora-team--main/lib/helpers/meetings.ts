@@ -112,6 +112,22 @@ export const normalizeArabic = (value?: string | null): string => String(value ?
     .replace(/\s+/g, " ")
     .trim();
 
+// ───────────────────────── «إضافة قرار» و«إعداد محضر» من الصفحة العامة ─────────────────────────
+
+export type WritePurpose = "decisions" | "minutes";
+
+/** ما يُقال بجانب الاجتماع في قائمة الاختيار؛ والجاهز (ready) لا يحتاج كلاماً. */
+export const WRITE_NOTES: Record<string, { label: string; color: string }> = {
+    attendance: { label: "ينتظر تسجيل الحضور", color: "orange" },
+    upcoming: { label: "لم يأتِ يومه بعد", color: "gray" },
+};
+
+/** كل كلمةٍ في البحث موجودة في عنوان الاجتماع أو رقمه أو تاريخه أو نوعه. */
+export const matchesMeeting = (meeting: any, query: string): boolean => {
+    const haystack = normalizeArabic([meeting?.subject, meeting?.reference, meeting?.meeting_date, formatMeetingDay(meeting), meeting?.meetingType?.name].filter(Boolean).join(" "));
+    return normalizeArabic(query).split(" ").filter(Boolean).every((word) => haystack.includes(word));
+};
+
 // ───────────────────────── المدعوّون ─────────────────────────
 
 export type PersonOption = {
@@ -307,6 +323,19 @@ export const attendanceDraft = (participants: any[]): Record<string, AttendanceR
         check_out: p.check_out || "",
         note: p.attendance_note || "",
     }]));
+
+/**
+ * بداية التسجيل: من ردّ «سيحضر» يُحدَّد حاضراً، ويبقى قابلاً للتعديل. وما سُجّل حضوره من قبل
+ * يُفتح كما حُفظ: التصحيح لا يزيد حاضراً لم يخترْه أحد.
+ */
+export const attendanceStart = (participants: any[]): Record<string, AttendanceRow> => {
+    const draft = attendanceDraft(participants);
+    if ((participants || []).some((p) => p.attendance)) return draft;
+    for (const p of participants || []) {
+        if (p.response === "accepted") draft[p.id] = { ...draft[p.id], attendance: "present" };
+    }
+    return draft;
+};
 
 /** ما تغيّر وحده يُرسل: MeetingAttendanceInput[]. */
 export const attendanceEntries = (draft: Record<string, AttendanceRow>, participants: any[]) => {

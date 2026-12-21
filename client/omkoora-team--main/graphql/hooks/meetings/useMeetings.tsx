@@ -1,7 +1,7 @@
 import { useLazyQuery, useMutation, useQuery } from "@apollo/client";
 import {
     AddMeetingFiles, DeleteMeeting, DeleteMeetingAgendaItem, DeleteMeetingFile, DeleteMeetingType, EditMeeting,
-    MeetingAccess, MeetingCommittees, MeetingDashboard, MeetingDetails, MeetingFileLink, MeetingPeople, MeetingTypes, MeetingsList, MyMeetingInvitations,
+    MeetingAccess, MeetingCommittees, MeetingDashboard, MeetingDetails, MeetingFileLink, MeetingPeople, MeetingTypes, MeetingsList, MeetingsToWrite, MyMeetingInvitations,
     RecordMeetingAttendance, ReorderMeetingAgenda, RespondMeetingInvitation, SaveMeetingAgendaItem, SaveMeetingType,
     ScheduleMeeting, SendMeetingInvitations, SetMeetingStatus,
 } from "../../";
@@ -19,6 +19,10 @@ export const useMeetingsList = (filter: Record<string, unknown>, skip = false) =
 
 export const useMyMeetingInvitations = (pendingOnly = false, skip = false) =>
     useQuery(MyMeetingInvitations, { variables: { pendingOnly }, fetchPolicy: "cache-and-network", skip });
+
+/** اجتماعاتٌ يكتب المستخدم قراراتها أو محضرها — لاختيار أحدها من الصفحة العامة. */
+export const useMeetingsToWrite = (purpose: "decisions" | "minutes") =>
+    useQuery(MeetingsToWrite, { variables: { purpose }, fetchPolicy: "cache-and-network" });
 
 export const useMeetingDetails = (id?: string | null) =>
     useQuery(MeetingDetails, { variables: { id }, skip: !id, fetchPolicy: "cache-and-network" });

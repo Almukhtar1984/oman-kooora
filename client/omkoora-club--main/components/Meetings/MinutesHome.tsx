@@ -1,14 +1,15 @@
-import { Badge, Box, Center, Container, Group, Loader, Paper, Select, SimpleGrid, Stack, Tabs, Text, TextInput, Title, UnstyledButton } from "@mantine/core";
+import { Badge, Box, Button, Center, Container, Group, Loader, Paper, Select, SimpleGrid, Stack, Tabs, Text, TextInput, Title, UnstyledButton } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { useDebouncedValue } from "@mantine/hooks";
 import { useRouter } from "next/router";
 import React, { useMemo, useState } from "react";
-import { Calendar, CalendarEvent, Check, FileText, Search, User } from "tabler-icons-react";
+import { Calendar, CalendarEvent, Check, FileText, Plus, Search, User } from "tabler-icons-react";
 import { useMeetingDashboard, useMeetingMinutesList, useMeetingTypes } from "../../graphql";
 import { formatMeetingDay, fromDateString, toDateString } from "../../lib/helpers/meetings";
 import { isMinutesTab, MINUTES_COLORS, MINUTES_TABS, MinutesTab, PENDING_LABELS } from "../../lib/helpers/minutes";
 import { SUBMISSION_COLORS } from "../../lib/helpers/teamMinutes";
 import { KpiCard } from "./KpiCard";
+import { PickMeetingModal } from "./PickMeetingModal";
 import { SectionNav } from "./SectionNav";
 
 // محاضر الاجتماعات والأرشيف (وثيقة العميل، الأقسام 2 و3 و12 و13): ما ينتظر المستخدم أولاً،
@@ -50,6 +51,7 @@ export const MinutesHome = () => {
     const [idType, setIdType] = useState<string | null>(null);
     const [from, setFrom] = useState("");
     const [to, setTo] = useState("");
+    const [picking, setPicking] = useState(false);
     const { data: dashData, loading: dashLoading } = useMeetingDashboard();
     const dash = dashData?.meetingDashboard;
     const { data: typesData } = useMeetingTypes(false);
@@ -79,10 +81,13 @@ export const MinutesHome = () => {
     return (
         <Box py="xl" sx={{ backgroundColor: "#F9FAFB", minHeight: "calc(100vh - 64px)" }}>
             <Container size="xl">
-                <Box mb="md">
-                    <Title order={2} color="#1E3A8A" weight={700}>محاضر الاجتماعات</Title>
-                    <Text color="gray.6">إعداد المحاضر واعتمادها وتوقيعها، وأرشيف المعتمد منها</Text>
-                </Box>
+                <Group position="apart" mb="md" align="flex-end">
+                    <Box>
+                        <Title order={2} color="#1E3A8A" weight={700}>محاضر الاجتماعات</Title>
+                        <Text color="gray.6">إعداد المحاضر واعتمادها وتوقيعها، وأرشيف المعتمد منها</Text>
+                    </Box>
+                    {dash?.canWrite ? <Button leftIcon={<Plus size={18} />} onClick={() => setPicking(true)}>إعداد محضر</Button> : null}
+                </Group>
                 <SectionNav active="minutes" dash={dash} />
 
                 <SimpleGrid cols={kpis.length} mb="lg" spacing="sm" breakpoints={[{ maxWidth: "md", cols: Math.min(2, kpis.length), spacing: "xs" }]}>
@@ -113,13 +118,14 @@ export const MinutesHome = () => {
                         <Stack align="center" spacing={6} py="xl">
                             <FileText size={48} color="#CED4DA" strokeWidth={1.5} />
                             <Text color="dimmed" align="center">
-                                {filtered ? "لا محاضر تطابق البحث" : tab === "mine" ? "لا محاضر تنتظر إجراءً منك" : "لا محاضر هنا. يُعدّ المحضر من صفحة الاجتماع بعد انعقاده."}
+                                {filtered ? "لا محاضر تطابق البحث" : tab === "mine" ? "لا محاضر تنتظر إجراءً منك" : "لا محاضر هنا. يُعدّ محضر الاجتماع بعد تسجيل حضوره."}
                             </Text>
                         </Stack>
                     )}
                     {total > items.length ? <Text size="xs" color="dimmed" mt="sm">تظهر أول {items.length} من {total} — ضيّق البحث لترى البقية.</Text> : null}
                 </Paper>
             </Container>
+            <PickMeetingModal purpose="minutes" opened={picking} onClose={() => setPicking(false)} />
         </Box>
     );
 };

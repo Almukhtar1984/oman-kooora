@@ -135,6 +135,24 @@ check("ملخّص الحضور", M.attendanceSummary([
     { response: "pending", attendance: "absent" }, { response: "pending" },
 ]), { invited: 4, accepted: 1, declined: 1, pending: 2, present: 1, absent: 1, excused: 1, unmarked: 1 });
 
+// ── القرارات والمحضر ينتظران الحضور: من يسجّله ومتى (العميل، 2026-12-21) ──
+//
+// رئيس الاجتماع رأى «مؤكد الحضور» على الجميع فظنّ الحضور مسجَّلاً، ولم يجد ما يضيف به قراراً.
+
+const hint = (caller, meeting = clubMeeting, who = parts, now = dayOf) => M.attendanceHint(meeting, caller, who, now);
+check("الرد «سيحضر»، والحضور «حاضر»: لا يُقرأ أحدهما مكان الآخر", [M.responseLabel("accepted"), M.attendanceLabel("present")], ["سيحضر", "حاضر"]);
+check("وإشعار المنظّم كذلك", M.responseNotice(clubMeeting, { name: "سالم", response: "accepted" }), "سالم سيحضر اجتماع «مجلس الإدارة» (MTG-2026-0001)");
+check("لمن يسجّله: سجّل من حضر، والرد وحده لا يكفي", hint(viewer), "سجّل من حضر الاجتماع فعلاً، ثم تُضاف القرارات ويُعدّ المحضر. الرد على الدعوة وحده لا يكفي.");
+check("وقبل يومه: متى يُفتح، بيومه وتاريخه", hint(viewer, clubMeeting, parts, new Date("2026-12-19T10:00:00Z")), "يُسجَّل الحضور يوم الاجتماع، الأحد 20 ديسمبر 2026، ثم تُضاف القرارات ويُعدّ المحضر.");
+check("ويومه بتوقيت مسقط: 20:30 UTC ليلته يومُه", hint(viewer, clubMeeting, parts, new Date("2026-12-19T20:30:00Z")) === hint(viewer), true);
+check("ولمن لا يسجّله: من يسجّله", hint(teamA1), "يسجّل الحضور رئيس الاجتماع أو مقرره، ثم تُضاف القرارات ويُعدّ المحضر.");
+check("ولا يُذكر مقررٌ لاجتماعٍ بلا مقرر", hint(teamA1, clubMeeting, [parts[0], parts[2]]), "يسجّل الحضور رئيس الاجتماع، ثم تُضاف القرارات ويُعدّ المحضر.");
+check("ومقررٌ حسابه في فريق لا يُقال له «يسجّله المقرر»", hint(teamA1, clubMeeting, [parts[0], { ...parts[2], role: "secretary" }]), "يسجّل الحضور من يملك تعديل الاجتماعات في النادي، ثم تُضاف القرارات ويُعدّ المحضر.");
+check("سُجّل الجميع غائبين: لم ينعقد", /^سُجّل الحضور بلا حاضرٍ واحد/.test(hint(viewer, clubMeeting, parts.map((p) => ({ ...p, attendance: "absent" })))), true);
+check("وبعد تسجيل حاضرٍ لا جملة، ولا لملغىً ولا لسجلٍّ سابق", [
+    hint(viewer, held, [{ ...parts[0], attendance: "present" }]), hint(viewer, { ...clubMeeting, status: "cancelled" }), hint(clubA, legacy),
+], [null, null, null]);
+
 // ── حالة الاجتماع ──
 
 check("الإلغاء يحتاج سبباً", M.statusChangeProblem(clubMeeting, "cancelled"), "اكتب سبب الإلغاء");

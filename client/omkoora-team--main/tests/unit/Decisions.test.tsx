@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 20_000 });
 
 const h = vi.hoisted(() => ({
+    toWrite: [] as any[], purpose: "",
     push: vi.fn(), query: {} as Record<string, unknown>, decision: null as any, dashboard: null as any, list: [] as any[], filter: null as any, report: null as any,
     save: vi.fn(), remove: vi.fn(), update: vi.fn(), assign: vi.fn(), close: vi.fn(), giveBack: vi.fn(), cancel: vi.fn(), reactivate: vi.fn(), fetchReport: vi.fn(),
     error: vi.fn(), message: null as any, compact: false,
@@ -23,6 +24,7 @@ vi.mock("../../graphql", () => {
         useMeetingDecisions: (filter: any) => { h.filter = filter; return { data: { meetingDecisions: { total: h.list.length, items: h.list, responsibles: [] } }, loading: false }; },
         useMeetingDecisionPeople: () => ({ data: { meetingDecisionPeople: [{ key: "participant:1", group: "المشاركون في الاجتماع", name: "خالد سعيد", title: null, hasAccount: true }] }, loading: false }),
         useMeetingDecisionFileLink: () => [vi.fn()], useDeleteMeetingDecisionFile: mutation(vi.fn()),
+        useMeetingsToWrite: (purpose: string) => { h.purpose = purpose; return { data: { meetingsToWrite: h.toWrite }, loading: false }; },
         useMeetingDashboard: () => ({ data: { meetingDashboard: h.dashboard }, loading: false }), useMeetingTypes: () => ({ data: { meetingTypes: [] } }),
         useMeetingReport: () => [h.fetchReport, { data: h.report ? { meetingReport: h.report } : undefined, loading: false }],
         useSaveMeetingDecision: mutation(h.save), useDeleteMeetingDecision: mutation(h.remove), useUpdateMeetingDecision: mutation(h.update), useAssignMeetingDecision: mutation(h.assign),
@@ -180,5 +182,41 @@ describe("التقارير", () => {
         wrap(<ReportsHome />);
         expect(h.fetchReport).not.toHaveBeenCalled();
         expect(screen.getByText(/لمن له صلاحية عرض/)).toBeTruthy();
+    });
+});
+
+describe("«إضافة قرار» من الصفحة العامة", () => {
+    const row = (id: string, state: string, subject: string, extra: Record<string, unknown> = {}) => ({ state, meeting: { id, reference: `MTG-2026-000${id}`, subject, meeting_date: "2026-12-21", weekday: "الإثنين", start_time: "18:00", meetingType: { id: "t", name: "دوري" }, ...extra } });
+
+    it("لمن يكتب وحده", () => {
+        h.dashboard = { ...h.dashboard, canWrite: false };
+        wrap(<DecisionsHome />);
+        expect(button("إضافة قرار")).toBeNull();
+    });
+    it("يختار اجتماعه فيُفتح على تبويبه، ومن ينتظر حضوره ظاهرٌ بملاحظته", async () => {
+        h.dashboard = { ...h.dashboard, canWrite: true };
+        h.toWrite = [row("1", "attendance", "اجتماع اليوم"), row("2", "ready", "اجتماع الأسبوع الماضي"), row("3", "upcoming", "اجتماع الغد")];
+        wrap(<DecisionsHome />);
+        fireEvent.click(button("إضافة قرار")!);
+        const dialog = await screen.findByRole("dialog");
+        expect(h.purpose).toBe("decisions");
+        const rows = within(dialog).getAllByLabelText(/^اختيار/);
+        expect(rows.map((r) => /ينتظر تسجيل الحضور|لم يأتِ يومه بعد/.exec(r.textContent || "")?.[0])).toEqual(["ينتظر تسجيل الحضور", undefined, "لم يأتِ يومه بعد"]);
+        fireEvent.click(rows[0]);
+        expect(h.push).toHaveBeenCalledWith("/meetings/1?tab=decisions");
+    });
+    it("والبحث حين تكثر، وبلا اجتماعات يُدلّ على صفحتها", async () => {
+        h.dashboard = { ...h.dashboard, canWrite: true };
+        h.toWrite = ["1", "2", "3", "4", "5", "6"].map((id) => row(id, "ready", `اجتماع ${id}`));
+        const view = wrap(<DecisionsHome />);
+        fireEvent.click(button("إضافة قرار")!);
+        fireEvent.change(await screen.findByLabelText("بحث عن الاجتماع"), { target: { value: "٠٠٠٤" } });
+        expect(screen.getAllByLabelText(/^اختيار/)).toHaveLength(1);
+        view.unmount();
+        h.toWrite = [];
+        wrap(<DecisionsHome />);
+        fireEvent.click(button("إضافة قرار")!);
+        fireEvent.click((await screen.findByText("صفحة الاجتماعات")).closest("button")!);
+        expect(h.push).toHaveBeenCalledWith("/meetings");
     });
 });

@@ -92,8 +92,8 @@ export const canCommentMinutes = (minutes, meeting, caller, participants = []) =
 export const createProblem = (meeting, participants = []) => {
     if (!meeting) return "الاجتماع غير موجود";
     if (M.isLegacyMeeting(meeting)) return "هذا سجلٌّ سابق — لا يُعدّ له محضر";
-    if (M.effectiveStatus(meeting) !== "held") return "يُعدّ المحضر بعد انعقاد الاجتماع — سجّل الحضور أولاً";
-    if (!participants.some((p) => p.attendance === "present")) return "سجّل الحضور أولاً: يظهر في المحضر تلقائياً";
+    if (M.effectiveStatus(meeting) === "cancelled") return "الاجتماع ملغى — لا يُعدّ له محضر";
+    if (M.attendanceMissing(meeting, participants)) return "يُعدّ المحضر بعد تسجيل من حضر الاجتماع فعلاً";
     return null;
 };
 

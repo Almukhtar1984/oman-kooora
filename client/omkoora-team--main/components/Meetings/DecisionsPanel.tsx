@@ -3,6 +3,7 @@ import Link from "next/link";
 import React, { useState } from "react";
 import { Gavel, Pencil, Plus, Trash } from "tabler-icons-react";
 import { useDeleteMeetingDecision, useMeetingDecision } from "../../graphql";
+import { AttendancePrompt } from "./AttendancePrompt";
 import { DecisionBadges, DecisionProgress, DueDate } from "./DecisionBits";
 import { DecisionFormModal } from "./DecisionFormModal";
 import { errorText, toast } from "./feedback";
@@ -10,8 +11,12 @@ import { errorText, toast } from "./feedback";
 // قرارات الاجتماع وتوصياته (وثيقة العميل، القسم 8): تُسجَّل بعد انعقاده، وتدخل محضره
 // تلقائياً، وتصير نافذةً باعتماده. الملف نفسه في اللوحتين.
 
-export const DecisionsPanel = ({ meeting }: { meeting: any }) => {
+type Props = { meeting: any; onRecordAttendance?: () => void };
+
+export const DecisionsPanel = ({ meeting, onRecordAttendance }: Props) => {
     const perms = meeting.permissions || {};
+    // ينقصه تسجيل الحضور: يُقال من يسجّله ومتى، ولمن يسجّله زرّه.
+    const waiting = !perms.canAddDecision && meeting.status !== "held" ? perms.attendanceHint : null;
     const decisions: any[] = meeting.decisions || [];
     const [form, setForm] = useState<{ id: string | null } | null>(null);
     const [dropping, setDropping] = useState<any>(null);
@@ -67,7 +72,8 @@ export const DecisionsPanel = ({ meeting }: { meeting: any }) => {
             {!decisions.length ? (
                 <Stack align="center" spacing={6} py="lg">
                     <Gavel size={44} color="#CED4DA" strokeWidth={1.5} />
-                    <Text size="sm" color="dimmed" align="center">{perms.decisionsBlocker || "لم تُسجَّل قرارات لهذا الاجتماع بعد."}</Text>
+                    {waiting ? <AttendancePrompt hint={waiting} onRecord={perms.canAttend ? onRecordAttendance : null} />
+                        : <Text size="sm" color="dimmed" align="center">{perms.decisionsBlocker || "لم تُسجَّل قرارات لهذا الاجتماع بعد."}</Text>}
                 </Stack>
             ) : perms.decisionsBlocker ? <Text size="xs" color="dimmed">{perms.decisionsBlocker}</Text> : null}
 

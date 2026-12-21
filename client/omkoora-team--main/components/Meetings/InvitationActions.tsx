@@ -4,8 +4,8 @@ import { Check, X } from "tabler-icons-react";
 import { useRespondMeetingInvitation } from "../../graphql";
 import { errorText, toast } from "./feedback";
 
-// تأكيد الحضور أو الاعتذار عن دعوة اجتماع (وثيقة العميل، القسم 5) — بملاحظةٍ اختيارية
-// للاعتذار. الملف نفسه في اللوحتين.
+// الرد على دعوة اجتماع: «سأحضر» أو اعتذار (وثيقة العميل، القسم 5) — بملاحظةٍ اختيارية
+// للاعتذار. وهو ردٌّ لا حضور: الحضور الفعلي يسجّله الرئيس أو المقرر. الملف نفسه في اللوحتين.
 
 type Props = {
     idParticipant: string;
@@ -23,7 +23,7 @@ export const InvitationActions = ({ idParticipant, response, compact = false, on
     const send = async (value: "accepted" | "declined", text?: string) => {
         try {
             await respond({ variables: { idParticipant, response: value, note: text?.trim() || null } });
-            toast().success(value === "accepted" ? "تم تأكيد الحضور" : "تم تسجيل الاعتذار");
+            toast().success(value === "accepted" ? "وصل ردّك: ستحضر الاجتماع" : "تم تسجيل الاعتذار");
             setDeclining(false);
             setNote("");
         } catch (error) {
@@ -43,7 +43,7 @@ export const InvitationActions = ({ idParticipant, response, compact = false, on
                     loading={loading}
                     onClick={() => send("accepted")}
                 >
-                    تأكيد الحضور
+                    سأحضر
                 </Button>
                 <Button
                     size={size}

@@ -780,6 +780,7 @@ export const resolvers = {
                 canDelete: !M.deleteProblem(meeting, caller),
                 canInvite: canEdit && !M.invitationProblem(meeting),
                 canAttend: canEdit && !M.attendanceProblem(meeting, []),
+                attendanceHint: M.attendanceHint(meeting, caller, participants),
                 canRespond: Boolean(mine?.invited_at) && !M.responseProblem(meeting, mine, "accepted"),
                 // لمن كان سيعدّل لولا القفل؛ والقارئ لا يعنيه.
                 lockReason: mayEdit ? lockReason : null,

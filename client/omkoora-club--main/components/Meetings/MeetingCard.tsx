@@ -67,7 +67,7 @@ export const MeetingCard = ({ meeting, onOpen, invitation = false }: Props) => {
                 {!legacy && attendance?.invited ? (
                     <Group spacing="xs">
                         <Text size="xs" color="dimmed">مدعوّ {attendance.invited}</Text>
-                        <Text size="xs" color="teal">· أكّد {attendance.accepted}</Text>
+                        {!attendance.present ? <Text size="xs" color="teal">· سيحضر {attendance.accepted}</Text> : null}
                         {attendance.declined ? <Text size="xs" color="orange">· اعتذر {attendance.declined}</Text> : null}
                         {attendance.present ? <Text size="xs" color="teal">· حضر {attendance.present}</Text> : null}
                     </Group>

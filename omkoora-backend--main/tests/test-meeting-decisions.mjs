@@ -77,6 +77,26 @@ check("الإدخال السليم", [input(), input({ due_date: "2026-12-10" })
 check("والمرفوض", [input({ text: " " }), input({ kind: "x" }), input({ priority: "x" }), input({ due_date: "2026-12-09" }), input({ due_date: "2026-02-31" }), input({ text: "س".repeat(5001) })].map(Boolean), [true, true, true, true, true, true]);
 check("النافذ لا يُحذف", [MD.deleteProblem(decision({ issued_at: null })), Boolean(MD.deleteProblem(decision()))], [null, true]);
 
+check("والملغى يُقال إنه ملغى، لا «سجّل الحضور»", [MD.writeProblem({ ...meeting, status: "cancelled" }), MM.createProblem({ ...meeting, status: "cancelled" }, participants)].map((p) => /^الاجتماع ملغى/.test(p)), [true, true]);
+
+// ── «إضافة قرار» و«إعداد محضر» من الصفحة العامة (العميل، 2026-12-21) ──
+const today = on("2026-12-21");
+const unmarked = participants.map((p) => ({ ...p, attendance: null }));
+const pick = (id, extra = {}, more = {}) => ({ meeting: { ...meeting, id, meeting_date: "2026-12-21", ...extra }, minutes: null, caller: secretary, participants: unmarked, ...more });
+const state = (purpose, extra, more) => MD.writeState(purpose, pick("m", extra, more), today);
+check("اجتماع اليوم ينتظر حضوره: يظهر في القائمتين بملاحظته", ["decisions", "minutes"].map((x) => state(x, { status: "scheduled" })), ["attendance", "attendance"]);
+check("والمؤجَّل الذي حلّ يومه كذلك", state("decisions", { status: "postponed" }), "attendance");
+check("والمنعقد المسجَّل جاهز", ["decisions", "minutes"].map((x) => state(x, {}, { participants })), ["ready", "ready"]);
+check("وما لم يأتِ يومه يُقال ذلك", ["decisions", "minutes"].map((x) => state(x, { status: "scheduled", meeting_date: "2026-12-22" })), ["upcoming", "upcoming"]);
+check("ولا الملغى ولا السجل السابق ولا غرضٌ مجهول", [state("decisions", { status: "cancelled" }), state("minutes", { status: null, scope_key: null }), state("other", {}, { participants })], [null, null, null]);
+check("ما أُعدّ محضره ليس في «إعداد محضر»، ومسودته تقبل القرارات", ["minutes", "decisions"].map((x) => state(x, {}, { participants, minutes: minutes("draft") })), [null, "ready"]);
+check("وما اعتُمد محضره أو أُرسل لا تُضاف إليه قرارات", ["review", "approval", "approved"].map((x) => state("decisions", {}, { participants, minutes: minutes(x) })), [null, null, null]);
+check("ولمن يكتب وحده: الرئيس والمقرر، لا العضو ولا العارض ولا المنصة ولا نادٍ آخر", [head, secretary, doer, member, viewer, admin, otherHead].map((caller) => state("decisions", {}, { participants, caller })), ["ready", "ready", null, null, null, null, null]);
+check("الأحدث أولاً ولو كان ينتظر حضوره، ثم القادمة الأقرب فالأبعد", MD.meetingsToWrite("decisions", [
+    pick("old", { meeting_date: "2026-11-01" }, { participants }), pick("far", { status: "scheduled", meeting_date: "2027-01-05" }), pick("today", { status: "scheduled" }),
+    pick("gone", { status: "cancelled" }), pick("near", { status: "scheduled", meeting_date: "2026-12-23" }),
+], today).map((r) => `${r.meeting.id}:${r.state}`), ["today:attendance", "old:ready", "near:upcoming", "far:upcoming"]);
+
 // ── التنفيذ ──
 const upd = (d, v, files = 0) => MD.updateProblem(d, v, { files });
 check("تحديثٌ سليم", [upd(decision(), { status: "in_progress", progress: 30 }), upd(decision(), { status: "new", note: "ملاحظة" }), upd(decision(), { status: "done", note: "تم" }), upd(decision(), { status: "done" }, 1)], [null, null, null, null]);

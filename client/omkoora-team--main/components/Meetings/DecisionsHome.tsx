@@ -3,12 +3,13 @@ import { DateInput } from "@mantine/dates";
 import { useDebouncedValue, useMediaQuery } from "@mantine/hooks";
 import { useRouter } from "next/router";
 import React, { useMemo, useState } from "react";
-import { Adjustments, Calendar, ChevronLeft, Gavel, Search } from "tabler-icons-react";
+import { Adjustments, Calendar, ChevronLeft, Gavel, Plus, Search } from "tabler-icons-react";
 import { useMeetingDashboard, useMeetingDecisions, useMeetingTypes } from "../../graphql";
 import { fromDateString, normalizeArabic, toDateString } from "../../lib/helpers/meetings";
 import { ACTION_LABELS, DECISION_TABS, DecisionTab, isDecisionTab, KIND_OPTIONS, PRIORITY_OPTIONS, statusColor } from "../../lib/helpers/decisions";
 import { DecisionBadges, DecisionProgress, DecisionReference, DecisionStatus, DueDate } from "./DecisionBits";
 import { KpiCard } from "./KpiCard";
+import { PickMeetingModal } from "./PickMeetingModal";
 import { SectionNav } from "./SectionNav";
 
 // متابعة القرارات (وثيقة العميل، الأقسام 3 و9 و12): ما أُسند إلى المستخدم، وقرارات الاجتماعات
@@ -64,6 +65,7 @@ export const DecisionsHome = () => {
     const [from, setFrom] = useState("");
     const [to, setTo] = useState("");
     const [showFilters, setShowFilters] = useState(false);
+    const [picking, setPicking] = useState(false);
     const { data: dashData, loading: dashLoading } = useMeetingDashboard();
     const dash = dashData?.meetingDashboard;
     const counts = dash?.decisions || {};
@@ -98,10 +100,13 @@ export const DecisionsHome = () => {
     return (
         <Box py="xl" sx={{ backgroundColor: "#F9FAFB", minHeight: "calc(100vh - 64px)" }}>
             <Container size="xl">
-                <Box mb="md">
-                    <Title order={2} color="#1E3A8A" weight={700}>القرارات والتوصيات</Title>
-                    <Text color="gray.6">متابعة تنفيذ ما صدر عن الاجتماعات</Text>
-                </Box>
+                <Group position="apart" mb="md" align="flex-end">
+                    <Box>
+                        <Title order={2} color="#1E3A8A" weight={700}>القرارات والتوصيات</Title>
+                        <Text color="gray.6">متابعة تنفيذ ما صدر عن الاجتماعات</Text>
+                    </Box>
+                    {dash?.canWrite ? <Button leftIcon={<Plus size={18} />} onClick={() => setPicking(true)}>إضافة قرار</Button> : null}
+                </Group>
                 <SectionNav active="decisions" dash={dash} />
 
                 <SimpleGrid cols={5} mb="lg" spacing="sm" breakpoints={[{ maxWidth: "md", cols: 3, spacing: "xs" }, { maxWidth: "xs", cols: 2, spacing: "xs" }]}>
@@ -150,13 +155,14 @@ export const DecisionsHome = () => {
                         <Stack align="center" spacing={6} py="xl">
                             <Gavel size={48} color="#CED4DA" strokeWidth={1.5} />
                             <Text color="dimmed" align="center">
-                                {filtered ? "لا قرارات تطابق البحث" : tab === "mine" ? "لا قرارات تنتظر إجراءً منك" : tab === "all" ? "لا قرارات بعد. تُسجَّل من صفحة الاجتماع بعد انعقاده، وتُتابَع هنا." : "لا قرارات هنا"}
+                                {filtered ? "لا قرارات تطابق البحث" : tab === "mine" ? "لا قرارات تنتظر إجراءً منك" : tab === "all" ? "لا قرارات بعد. تُسجَّل للاجتماع بعد تسجيل حضوره، وتُتابَع هنا." : "لا قرارات هنا"}
                             </Text>
                         </Stack>
                     )}
                     {(list?.total || 0) > items.length ? <Text size="xs" color="dimmed" mt="sm">تظهر أول {items.length} من {list.total} — ضيّق البحث لترى البقية.</Text> : null}
                 </Paper>
             </Container>
+            <PickMeetingModal purpose="decisions" opened={picking} onClose={() => setPicking(false)} />
         </Box>
     );
 };
