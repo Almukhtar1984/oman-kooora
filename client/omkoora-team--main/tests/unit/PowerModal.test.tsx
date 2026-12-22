@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
     updateUser: vi.fn(),
     updatePermission: vi.fn(),
+    createPermission: vi.fn(),
     updateAdminMember: vi.fn(),
     getMember: vi.fn(),
     memberResult: { data: undefined as any, loading: false, error: undefined },
@@ -16,6 +17,7 @@ vi.mock("../../graphql", () => ({
     useMember: () => [h.getMember, h.memberResult],
     useUpdateUser: () => [h.updateUser],
     useUpdatePermission: () => [h.updatePermission],
+    useAddPermission: () => [h.createPermission],
     useUpdateAdminMember: () => [h.updateAdminMember],
 }));
 
@@ -136,5 +138,33 @@ describe("<UpdatePowerModal /> (team app) — صلاحيات الأخبار", ()
 
         await waitFor(() => expect(h.updateUser).toHaveBeenCalled());
         expect(savedPermission()?.blogs).toEqual([""]);
+    });
+});
+
+describe("<UpdatePowerModal /> (team app) — حسابٌ بلا صلاحيات، والشكاوى والمصاريف", () => {
+    const submit = async () => {
+        renderModal();
+        await screen.findByText("صلاحيات الاخبار");
+        fireEvent.submit(document.getElementById("submit_form")!);
+        await waitFor(() => expect(h.updateUser).toHaveBeenCalled());
+        h.updateUser.mock.calls[0]?.[0]?.onCompleted?.({ updateUser: { id: "u-1" } });
+    };
+
+    it("keeps the complaints and expenses permissions when the form is saved untouched", async () => {
+        await submit();
+        const saved = h.updatePermission.mock.calls[0]?.[0]?.variables?.content;
+        expect(saved?.complaints).toEqual(FULL.split(","));
+        expect(saved?.expenses).toEqual(FULL.split(","));
+    });
+
+    it("creates the missing permission row for an account that has none", async () => {
+        const bare = member();
+        bare.person.user.permission = null as any;
+        h.memberResult = { data: { member: bare }, loading: false, error: undefined };
+        await submit();
+        expect(h.updatePermission).not.toHaveBeenCalled();
+        const created = h.createPermission.mock.calls[0]?.[0]?.variables?.content;
+        expect(created?.id_user).toBe("u-1");
+        expect(created?.members).toEqual([]);
     });
 });

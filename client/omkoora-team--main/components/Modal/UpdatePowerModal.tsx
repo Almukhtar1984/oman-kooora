@@ -3,7 +3,7 @@ import {Calendar, Check, Plus, X} from "tabler-icons-react";
 import React, {useEffect, useState} from "react";
 import TextInput from "../Input/TextInput";
 import Modal, { Props as ModalProps } from "./Modal";
-import {AllMembersHasAccount, useMember, useUpdateAdminMember, useUpdatePermission, useUpdateUser} from "../../graphql";
+import {AllMembersHasAccount, useAddPermission, useMember, useUpdateAdminMember, useUpdatePermission, useUpdateUser} from "../../graphql";
 import useStore from "../../store/useStore";
 import {DateInput, DatePicker} from "@mantine/dates";
 import { useForm } from '@mantine/form';
@@ -31,6 +31,8 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
     const [idPermissions, setIdPermissions] = useState("");
     const [updateUser] = useUpdateUser();
     const [updatePermission] = useUpdatePermission();
+    // حسابٌ أُنشئ ولم تُحفظ صلاحياته (كانت تُرفض للفريق): «تعديل» يُنشئ له سطرها.
+    const [createPermission] = useAddPermission();
 
     const [members, setMembers] = useState<string[]>([]);
     const [technicals, setTechnicals] = useState<string[]>([]);
@@ -78,18 +80,21 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
             const permission = member?.person?.user?.permission
             setIdPermissions(permission?.id)
 
-            setMembers(permission?.members?.split(","))
-            setTechnicals(permission?.technicals?.split(","))
-            setPlayers(permission?.players?.split(","))
-            setAssembly(permission?.assembly?.split(","))
-            setInbox(permission?.inbox?.split(","))
-            setOutbox(permission?.outbox?.split(","))
-            setMeeting(permission?.meeting?.split(","))
-            setForms(permission?.forms?.split(","))
+            setMembers(permission?.members?.split(",") || [])
+            setTechnicals(permission?.technicals?.split(",") || [])
+            setPlayers(permission?.players?.split(",") || [])
+            setAssembly(permission?.assembly?.split(",") || [])
+            setInbox(permission?.inbox?.split(",") || [])
+            setOutbox(permission?.outbox?.split(",") || [])
+            setMeeting(permission?.meeting?.split(",") || [])
+            setForms(permission?.forms?.split(",") || [])
+            // الشكاوى والمصاريف لها خانات في النموذج، وكانت لا تُحمَّل فيمحوها كل حفظ.
+            setComplaints(permission?.complaints?.split(",") || [])
+            setExpenses(permission?.expenses?.split(",") || [])
             setBlogs(permission?.blogs?.split(",") || [])
             setTransferPlayers(permission?.transfer_players?.split(",") || [])
             setLoanPlayers(permission?.loan_players?.split(",") || [])
-            setPermissions(permission?.permissions?.split(","))
+            setPermissions(permission?.permissions?.split(",") || [])
             setLeagues(permission?.leagues?.split(",") || [])
         }
     }, [dataMember])
@@ -108,35 +113,40 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
                 }
             },
             onCompleted: ({updateUser}) => {
-                updatePermission({
-                    variables: {
-                        id: idPermissions,
-                        content: {
-                            teams:      [],
-                            members:      members,
-                            technicals:      technicals,
-                            players:      players,
-                            transfer_players:      transferPlayers,
-                            loan_players:      loanPlayers,
-                            assembly:      assembly,
-                            inbox:      inbox,
-                            outbox:      outbox,
-                            meeting:      meeting,
-                            blogs:      blogs,
-                            forms:      forms,
-                            permissions:      permissions,
+                const content = {
+                    teams:      [],
+                    members:      members,
+                    technicals:      technicals,
+                    players:      players,
+                    transfer_players:      transferPlayers,
+                    loan_players:      loanPlayers,
+                    assembly:      assembly,
+                    inbox:      inbox,
+                    outbox:      outbox,
+                    meeting:      meeting,
+                    blogs:      blogs,
+                    forms:      forms,
+                    permissions:      permissions,
 
-                            complaints: complaints,
-                            expenses: expenses,
-                            leagues: leagues,
-                        }
-                    },
-                    onCompleted: ({createPermission}) => {
+                    complaints: complaints,
+                    expenses: expenses,
+                    leagues: leagues,
+                }
+                const done = {
+                    onCompleted: () => {
                         notyf?.success({message: "تمت التعديل بنجاح", duration: 10000});
                         closeModal();
                     },
+                    onError: (error: any) => {
+                        notyf?.error({message: error?.message || "تعذّر حفظ الصلاحيات", duration: 10000});
+                    },
                     refetchQueries: [AllMembersHasAccount],
-                })
+                }
+                if (idPermissions) {
+                    updatePermission({ variables: { id: idPermissions, content }, ...done })
+                } else {
+                    createPermission({ variables: { content: { ...content, id_user: idUser } }, ...done })
+                }
             },
             onError: ({graphQLErrors}) => {
                 console.log(graphQLErrors)

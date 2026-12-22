@@ -14,7 +14,7 @@ import {alreadyExistUser, hashPassword} from "../../Helpers/index.mjs";
 import {CreateNotificationTeam} from "../../Helpers/index.mjs"
 import {
     CLUB, SUPER_ADMIN, TEAM, assertMayRegisterInto, assertRecordScope, assertRecordsScope, assertRole, assertStatusByCaller, assertTeamScope,
-    callerRole, clubOfAccount, forbid, keepTeam, sameId,
+    callerRole, clubOfAccount, forbid, keepTeam, mayManageTeam, sameId,
 } from "../../Helpers/accessScope.mjs";
 import { credentialsPatch } from "../../Helpers/accountAccess.mjs";
 
@@ -131,8 +131,9 @@ export const resolvers = {
             }
         },
 
+        // حسابات أعضاء الفريق (صفحة «الصلاحيات»): لفريقه وناديه، لا لغيرهما.
         allMembersHasAccount: async (obj, {idTeam}, context, info) =>  {
-            if (!idTeam) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
+            if (!idTeam || !(await mayManageTeam(context, idTeam, { team: true }))) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
             try {
                 return await Members.findAll({
                     where: {

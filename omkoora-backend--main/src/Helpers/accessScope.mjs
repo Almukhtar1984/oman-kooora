@@ -212,3 +212,17 @@ export const assertOwnersScope = async (context, { id_club, id_team } = {}, mess
 export const mayManageOwners = async (context, owners = {}) => {
     try { await assertOwnersScope(context, owners); return true; } catch { return false; }
 };
+
+
+/**
+ * حسابٌ يقرأ المستدعي صلاحياته: حسابه، أو حسابٌ في ناديه (للنادي) أو في فريقه (للفريق)،
+ * والسوبر أدمن كل حساب.
+ */
+export const mayReadAccount = async (context, account) => {
+    const role = callerRole(context);
+    if (!account || !role) return false;
+    if (role === SUPER_ADMIN || sameId(account.id, context.user.id)) return true;
+    if (role === CLUB) return sameId(await clubOfAccount(account), await clubOfAccount(context.user));
+    if (role === TEAM) return sameId(await teamOfAccount(account), await teamOfAccount(context.user));
+    return false;
+};

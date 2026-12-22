@@ -4,21 +4,14 @@ import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
 
-import {ClubManagement, Permission, User,Person} from '../../Models/index.mjs';
+import {ClubManagement, Members, Permission, User,Person} from '../../Models/index.mjs';
 import {createWriteStream} from "fs";
 import {__dirname} from "../../app.mjs";
 import {
-    CLUB, SUPER_ADMIN, TEAM, assertRole, callerRole, clubOfAccount, forbid, mayManageClub, mayManageTeam, sameId, teamOfAccount,
+    CLUB, SUPER_ADMIN, TEAM, assertRole, callerRole, clubOfAccount, forbid, mayManageClub, mayManageTeam, mayReadAccount, sameId,
+    teamOfAccount,
 } from "../../Helpers/accessScope.mjs";
 
-/** حسابٌ يقرأ المستدعي صلاحياته: حسابه، أو حسابٌ في ناديه (للنادي) أو فريقه (للفريق). */
-const mayReadAccount = async (context, account) => {
-    const role = callerRole(context);
-    if (role === SUPER_ADMIN || sameId(account.id, context?.user?.id)) return true;
-    if (role === CLUB) return sameId(await clubOfAccount(account), await clubOfAccount(context.user));
-    if (role === TEAM) return sameId(await teamOfAccount(account), await teamOfAccount(context.user));
-    return false;
-};
 
 
 dotenv.config();
@@ -32,6 +25,60 @@ const SECTIONS = [
     "outbox", "meeting", "blogs", "forms", "permissions", "complaints", "expenses", "leagues",
 ];
 const MANAGER = "1";    // club_management.role: كامل الصلاحيات بصفته، لا بسجلّ صلاحياته
+
+// مفاتيح صفحات لوحة الفريق — ما يمنحه الفريق لحساباته. والثلاثة الباقية (الفرق، والانتقالات،
+// والإعارات) يمنحها النادي: لا يكتبها الفريق، ولا يمحوها تعديله.
+const TEAM_SECTIONS = [
+    "members", "technicals", "players", "assembly", "inbox", "outbox", "meeting", "blogs", "forms",
+    "permissions", "complaints", "expenses", "leagues",
+];
+const CLUB_GRANTED = SECTIONS.filter((section) => !TEAM_SECTIONS.includes(section));
+
+// من يملك لوحة الفريق كلها بصفته، لا بسجلّ صلاحياته: رئيس الفريق (كما تقرّر اللوحة
+// والمراسلات)، والحساب الأساسي الذي يُنشأ مع الفريق (classification «manager»).
+const TEAM_HEADS = ["رئيس", "manager"];
+// صفحة «الصلاحيات» في لوحة الفريق: 2 إضافة، 3 تعديل (pages/powers.tsx، TeamManagement.tsx).
+const GRANT_KEY = { create: "2", update: "3" };
+
+const keysOf = (value) => String(value ?? "").split(",").filter(Boolean);
+
+/** هل هذا الحساب رأسُ فريقه؟ — من سطر عضويته الذي يُقرأ منه فريقه (teamOfAccount). */
+const isTeamHead = async (account) => {
+    if (!account?.id_person) return false;
+    const member = await Members.findOne({ where: { id_person: account.id_person }, attributes: ["classification"] });
+    return TEAM_HEADS.includes(String(member?.classification ?? ""));
+};
+
+/**
+ * الفريق يمنح صلاحيات حسابات فريقه — لا حسابه هو، ولا حساباً من فريقٍ آخر أو نادياً.
+ *
+ * رأس الفريق بلا حدّ؛ وغيره يمنح بمفتاح «الصلاحيات» في سجلّه، ولا يمنح أكثر مما عنده،
+ * ولا يمسّ صلاحيات رأس الفريق.
+ *
+ * @param {"create"|"update"} action
+ */
+const assertTeamMayGrant = async (context, target, content, action) => {
+    const { user } = context;
+    if (String(target?.role) !== TEAM) forbid("يمنح الفريق صلاحيات حسابات فريقه وحدها");
+    if (sameId(target.id, user.id)) forbid("لا تعدّل صلاحيات حسابك — يعدّلها رئيس فريقك");
+    if (!sameId(await teamOfAccount(target), await teamOfAccount(user))) forbid("هذا الحساب ليس من حسابات فريقك");
+    if (await isTeamHead(user)) return;
+
+    const own = await Permission.findOne({ where: { id_user: user.id } });
+    if (!keysOf(own?.permissions).includes(GRANT_KEY[action])) forbid("منح الصلاحيات ليس من صلاحيات حسابك");
+    if (await isTeamHead(target)) forbid("صلاحيات رئيس الفريق والحساب الأساسي لا تُعدَّل من هنا");
+    const wider = TEAM_SECTIONS.some((section) =>
+        (content[section] || []).some((grant) => grant && !keysOf(own?.[section]).includes(String(grant))));
+    if (wider) forbid("لا تمنح صلاحيةً ليست عندك");
+};
+
+/** سطر الصلاحيات كما يُحفظ. والفريق لا يكتب مفاتيح النادي: تبقى كما كانت، أو فارغة. */
+const permissionRow = (context, content, stored = null) => Object.fromEntries(SECTIONS.map((section) => [
+    section,
+    callerRole(context) === TEAM && CLUB_GRANTED.includes(section)
+        ? String(stored?.[section] ?? "")
+        : (content[section] || []).join(","),
+]));
 
 /**
  * من يمنح الصلاحيات، ولمن: السوبر أدمن لكل حساب، والنادي لحسابات ناديه وفرقه.
@@ -117,34 +164,22 @@ export const resolvers = {
 
     Mutation: {
         createPermission: async (obj, {content}, context, info) =>  {
-            assertRole(context, [SUPER_ADMIN, CLUB], "منح الصلاحيات من صلاحيات النادي");
+            assertRole(context, [SUPER_ADMIN, CLUB, TEAM], "منح الصلاحيات من صلاحيات النادي والفريق");
             if (!content?.id_user) forbid("id_user is required", "BAD_USER_INPUT");
             const targetUser = await User.findByPk(content.id_user);
             if (!targetUser) forbid("Target user not found", "USER_NOT_EXIST");
             if (targetUser.role === "1") forbid("Cannot manage super-admin permissions");
+            if (callerRole(context) === TEAM) {
+                await assertTeamMayGrant(context, targetUser, content, "create");
+                // سطرٌ ثانٍ لحسابٍ واحد لا يُقرأ منه شيء (يُقرأ الأول): يُعدَّل القائم.
+                if (await Permission.findOne({ where: { id_user: targetUser.id } })) {
+                    forbid("لهذا الحساب صلاحيات — عدّلها من «تعديل»", "PERMISSION_EXISTS");
+                }
+            }
             await assertMayGrant(context, targetUser, content);
 
             try {
-                return await Permission.create({
-                    teams: (content.teams || []).join(','),
-                    members: (content.members || []).join(','),
-                    technicals: (content.technicals || []).join(','),
-                    players: (content.players || []).join(','),
-                    transfer_players: (content.transfer_players || []).join(','),
-                    loan_players: (content.loan_players || []).join(','),
-                    assembly: (content.assembly || []).join(','),
-                    inbox: (content.inbox || []).join(','),
-                    outbox: (content.outbox || []).join(','),
-                    meeting: (content.meeting || []).join(','),
-                    blogs: (content.blogs || []).join(','),
-                    forms: (content.forms || []).join(','),
-                    permissions: (content.permissions || []).join(','),
-                    complaints: (content.complaints || []).join(','),
-                    expenses: (content.expenses || []).join(','),
-                    leagues: (content.leagues || []).join(','),
-
-                    id_user:   content.id_user
-                })
+                return await Permission.create({ ...permissionRow(context, content), id_user: content.id_user })
             } catch (error) {
                 console.log(error)
                 // logger.error(`Permission.createPermission: ${error?.message || error}`)
@@ -153,32 +188,16 @@ export const resolvers = {
         },
 
         updatePermission: async (obj, {id, content}, context, info) =>  {
-            assertRole(context, [SUPER_ADMIN, CLUB], "منح الصلاحيات من صلاحيات النادي");
+            assertRole(context, [SUPER_ADMIN, CLUB, TEAM], "منح الصلاحيات من صلاحيات النادي والفريق");
             const existing = await Permission.findByPk(id);
             const targetUser = existing ? await User.findByPk(existing.id_user) : null;
             if (!existing) forbid("Permission not found", "PERMISSION_NOT_FOUND");
             if (targetUser?.role === "1") forbid("Cannot manage super-admin permissions");
+            if (callerRole(context) === TEAM) await assertTeamMayGrant(context, targetUser, content, "update");
             await assertMayGrant(context, targetUser, content, existing);
 
             try {
-                let result = await Permission.update({
-                    teams: (content.teams || []).join(','),
-                    members: (content.members || []).join(','),
-                    technicals: (content.technicals || []).join(','),
-                    players: (content.players || []).join(','),
-                    transfer_players: (content.transfer_players || []).join(','),
-                    loan_players: (content.loan_players || []).join(','),
-                    assembly: (content.assembly || []).join(','),
-                    inbox: (content.inbox || []).join(','),
-                    outbox: (content.outbox || []).join(','),
-                    meeting: (content.meeting || []).join(','),
-                    blogs: (content.blogs || []).join(','),
-                    forms: (content.forms || []).join(','),
-                    permissions: (content.permissions || []).join(','),
-                    complaints: (content.complaints || []).join(','),
-                    expenses: (content.expenses || []).join(','),
-                    leagues: (content.leagues || []).join(','),
-                }, { where: { id } })
+                let result = await Permission.update(permissionRow(context, content, existing), { where: { id } })
 
                 return {
                     status: result[0] === 1

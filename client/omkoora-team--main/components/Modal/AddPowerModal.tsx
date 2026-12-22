@@ -135,6 +135,10 @@ export const AddPowerModal = ({ id, existingMember, setExistingMember, ...props 
                         notyf?.open({message: "تمت الاضافة بنجاح", type:"success", duration: 10000});
                         closeModal();
                     },
+                    // أُنشئ الحساب ولم تُحفظ صلاحياته: تُضبط من «تعديل».
+                    onError: (error: any) => {
+                        notyf?.open({message: error?.message || "أُنشئ الحساب ولم تُحفظ صلاحياته — اضبطها من «تعديل»", type:"error", duration: 10000});
+                    },
                     // refetchQueries: [AllClubManagement],
                 })
             },
@@ -145,6 +149,9 @@ export const AddPowerModal = ({ id, existingMember, setExistingMember, ...props 
 
                 if (graphQLErrors?.[0]?.extensions?.code == "PHONE_NUMBER_ALREADY_EXISTS") {
                     notyf?.open({message: "رقم الهاتف موجود مسبقا", type:"error", duration: 10000});
+                } else if (graphQLErrors?.[0]?.extensions?.code != "CARD_NUMBER_ALREADY_EXISTS") {
+                    // رسالة الخادم نفسها: البريد مستعمل، أو صاحب الحساب ليس من أعضاء الفريق…
+                    notyf?.open({message: graphQLErrors?.[0]?.message || "تعذّر إنشاء الحساب", type:"error", duration: 10000});
                 }
             }
         })

@@ -28,7 +28,8 @@ import { findPersonByCredentials, minimalPerson } from "../../Helpers/personLook
 import { grantPii } from "../../Helpers/piiAccess.mjs";
 import { canReadPii, cardLastDigits } from "../../Helpers/piiScope.mjs";
 import {
-    SUPER_ADMIN, CLUB, TEAM, assertPersonScope, assertRole, callerRole, clubOfAccount, forbid, mayManageTeam, sameId, teamOfAccount,
+    SUPER_ADMIN, CLUB, TEAM, assertPersonScope, assertRole, callerRole, clubOfAccount, forbid, mayManageTeam, mayReadAccount, sameId,
+    teamOfAccount,
 } from "../../Helpers/accessScope.mjs";
 import {
     ACCOUNT_ROLES, accountEmailPatch, assertNotLastSuperAdmin, hiddenAccountEmail,
@@ -262,7 +263,10 @@ export const resolvers = {
                 throw new ApolloError(error)
             }
         },
-        permission: async ({id}, {}, context, info) =>  {
+        // صلاحيات الحساب: لصاحبه، ولناديه أو فريقه (accessScope.mayReadAccount).
+        permission: async (account, {}, context, info) =>  {
+            const {id} = account
+            if (!(await mayReadAccount(context, account))) return null
             try {
                 return await Permission.findOne({
                     where: {
