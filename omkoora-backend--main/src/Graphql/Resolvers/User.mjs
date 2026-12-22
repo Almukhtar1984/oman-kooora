@@ -28,8 +28,8 @@ import { findPersonByCredentials, minimalPerson } from "../../Helpers/personLook
 import { grantPii } from "../../Helpers/piiAccess.mjs";
 import { canReadPii, cardLastDigits } from "../../Helpers/piiScope.mjs";
 import {
-    SUPER_ADMIN, CLUB, TEAM, assertPersonScope, assertRole, callerRole, clubOfAccount, forbid, mayManageTeam, mayReadAccount, sameId,
-    teamOfAccount,
+    SUPER_ADMIN, CLUB, TEAM, assertPersonScope, assertRole, callerRole, clubOfAccount, forbid, mayEditTeamAccount, mayManageTeam,
+    mayReadAccount, sameId, teamOfAccount,
 } from "../../Helpers/accessScope.mjs";
 import {
     ACCOUNT_ROLES, accountEmailPatch, assertNotLastSuperAdmin, hiddenAccountEmail,
@@ -507,16 +507,14 @@ export const resolvers = {
             }
         },
 
-        // صاحب الحساب يغيّر بريده وكلمة مروره، والفريق ما لحسابٍ من حساباته، والسوبر أدمن
+        // صاحب الحساب يغيّر بريده وكلمة مروره، والفريق ما لحسابٍ من حساباته (رأسه، أو من له
+        // «تعديل» في صفحة الصلاحيات ولا يمسّ حساب الرأس — mayEditTeamAccount)، والسوبر أدمن
         // كل شيء. وما عدا البريد وكلمة المرور (الدور، الشخص، التفعيل) للسوبر أدمن وحده:
         // يُتجاهل من غيره ولا يُسقط حفظه، فقد ترسله شاشةٌ بقيمته الحالية.
         updateUser: async (obj, {id, content}, context, info) =>  {
             const byOwner = callerRole(context) === SUPER_ADMIN;
             const target = await User.findByPk(id);
-            const allowed = byOwner || sameId(id, context?.user?.id) || (
-                callerRole(context) === TEAM && String(target?.role) === TEAM
-                && sameId(await teamOfAccount(target), await teamOfAccount(context.user))
-            );
+            const allowed = byOwner || sameId(id, context?.user?.id) || await mayEditTeamAccount(context, target);
             if (!allowed) forbid("لا تغيّر إلا بيانات حسابك");
             if (!target) return new ApolloError('User not found', 'USER_NOT_EXIST');
 

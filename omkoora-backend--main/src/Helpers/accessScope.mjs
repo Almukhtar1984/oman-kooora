@@ -19,7 +19,7 @@
 
 import { ApolloError } from "apollo-server-express";
 
-import { ClubManagement, League, Members, Players, Team, TechnicalApparatus } from "../Models/index.mjs";
+import { ClubManagement, League, Members, Permission, Players, Team, TechnicalApparatus } from "../Models/index.mjs";
 import { callerClubId, callerTeamId } from "./clubScope.mjs";
 import { isLockedForCaller, LOCKED_CODE, LOCKED_MESSAGE } from "./memberLock.mjs";
 import { clientIp, registrationThrottle } from "./authThrottle.mjs";
@@ -226,3 +226,38 @@ export const mayReadAccount = async (context, account) => {
     if (role === TEAM) return sameId(await teamOfAccount(account), await teamOfAccount(context.user));
     return false;
 };
+
+// ── رأس الفريق، ومن يدير حسابات الفريق ──
+
+// من يملك لوحة الفريق كلها بصفته، لا بسجلّ صلاحياته: رئيس الفريق (كما تقرّر اللوحة
+// والمراسلات)، والحساب الأساسي الذي يُنشأ مع الفريق (classification «manager»).
+export const TEAM_HEADS = ["رئيس", "manager"];
+// صفحة «الصلاحيات» في لوحة الفريق: 2 إضافة، 3 تعديل (pages/powers.tsx، TeamManagement.tsx).
+export const POWERS_KEY = { create: "2", update: "3" };
+
+export const keysOf = (value) => String(value ?? "").split(",").filter(Boolean);
+
+/** هل هذا الحساب رأسُ فريقه؟ — من سطر عضويته الذي يُقرأ منه فريقه (teamOfAccount). */
+export const isTeamHead = async (account) => {
+    if (!account?.id_person) return false;
+    const member = await Members.findOne({ where: { id_person: account.id_person }, attributes: ["classification"] });
+    return TEAM_HEADS.includes(String(member?.classification ?? ""));
+};
+
+/** مفاتيح سطر صلاحيات الحساب في قسمٍ واحد. */
+export const ownKeys = async (account, section) =>
+    keysOf((await Permission.findOne({ where: { id_user: account?.id } }))?.[section]);
+
+/**
+ * حساب الفريق يعدّل بريد حسابٍ آخر من فريقه وكلمة مروره (صفحة «الصلاحيات»):
+ * رأس الفريق لكل حسابات فريقه، وغيره بمفتاح «تعديل» في صفحة الصلاحيات، ولا يمسّ حساب
+ * رأس الفريق — وإلا دخل بحسابه.
+ */
+export const mayEditTeamAccount = async (context, target) => {
+    const { user } = context || {};
+    if (callerRole(context) !== TEAM || String(target?.role) !== TEAM || sameId(target.id, user.id)) return false;
+    if (!sameId(await teamOfAccount(target), await teamOfAccount(user))) return false;
+    if (await isTeamHead(user)) return true;
+    return (await ownKeys(user, "permissions")).includes(POWERS_KEY.update) && !(await isTeamHead(target));
+};
+

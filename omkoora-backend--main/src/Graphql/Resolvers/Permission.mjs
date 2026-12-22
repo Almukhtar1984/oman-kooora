@@ -4,12 +4,12 @@ import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
 
-import {ClubManagement, Members, Permission, User,Person} from '../../Models/index.mjs';
+import {ClubManagement, Permission, User,Person} from '../../Models/index.mjs';
 import {createWriteStream} from "fs";
 import {__dirname} from "../../app.mjs";
 import {
-    CLUB, SUPER_ADMIN, TEAM, assertRole, callerRole, clubOfAccount, forbid, mayManageClub, mayManageTeam, mayReadAccount, sameId,
-    teamOfAccount,
+    CLUB, POWERS_KEY, SUPER_ADMIN, TEAM, assertRole, callerRole, clubOfAccount, forbid, isTeamHead, keysOf, mayManageClub, mayManageTeam,
+    mayReadAccount, sameId, teamOfAccount,
 } from "../../Helpers/accessScope.mjs";
 
 
@@ -34,21 +34,6 @@ const TEAM_SECTIONS = [
 ];
 const CLUB_GRANTED = SECTIONS.filter((section) => !TEAM_SECTIONS.includes(section));
 
-// من يملك لوحة الفريق كلها بصفته، لا بسجلّ صلاحياته: رئيس الفريق (كما تقرّر اللوحة
-// والمراسلات)، والحساب الأساسي الذي يُنشأ مع الفريق (classification «manager»).
-const TEAM_HEADS = ["رئيس", "manager"];
-// صفحة «الصلاحيات» في لوحة الفريق: 2 إضافة، 3 تعديل (pages/powers.tsx، TeamManagement.tsx).
-const GRANT_KEY = { create: "2", update: "3" };
-
-const keysOf = (value) => String(value ?? "").split(",").filter(Boolean);
-
-/** هل هذا الحساب رأسُ فريقه؟ — من سطر عضويته الذي يُقرأ منه فريقه (teamOfAccount). */
-const isTeamHead = async (account) => {
-    if (!account?.id_person) return false;
-    const member = await Members.findOne({ where: { id_person: account.id_person }, attributes: ["classification"] });
-    return TEAM_HEADS.includes(String(member?.classification ?? ""));
-};
-
 /**
  * الفريق يمنح صلاحيات حسابات فريقه — لا حسابه هو، ولا حساباً من فريقٍ آخر أو نادياً.
  *
@@ -65,7 +50,7 @@ const assertTeamMayGrant = async (context, target, content, action) => {
     if (await isTeamHead(user)) return;
 
     const own = await Permission.findOne({ where: { id_user: user.id } });
-    if (!keysOf(own?.permissions).includes(GRANT_KEY[action])) forbid("منح الصلاحيات ليس من صلاحيات حسابك");
+    if (!keysOf(own?.permissions).includes(POWERS_KEY[action])) forbid("منح الصلاحيات ليس من صلاحيات حسابك");
     if (await isTeamHead(target)) forbid("صلاحيات رئيس الفريق والحساب الأساسي لا تُعدَّل من هنا");
     const wider = TEAM_SECTIONS.some((section) =>
         (content[section] || []).some((grant) => grant && !keysOf(own?.[section]).includes(String(grant))));

@@ -98,6 +98,21 @@ for (const who of ["coach-b1", "coach-a2", "lost-team"]) {
     check("والنادي يمنح مفاتيحه كما كان", [club.error, saved?.teams, saved?.transfer_players], [null, "1,2", "1"]);
 }
 
+title("بريد حسابات الفريق وكلمة مرورها (updateUser)");
+{
+    // الحساب نفسه يدخل بهما، فمن يغيّرهما لحسابٍ يدخل به: الحدّ نفسه الذي في منح الصلاحيات.
+    const updateUser = "mutation ($id: ID!) { updateUser(id: $id, content: {email: \"new@x.test\", password: \"new-pw\"}) { status } }";
+    const change = async (who, id) => outcome(await asUser(who, updateUser, { id }));
+    check("مشرفٌ بلا «تعديل» في صفحة الصلاحيات لا يغيّر حساب غيره", await change("u-sub-a1", "u-helper-a1"), "FORBIDDEN");
+    check("ومن له «تعديل» يغيّر حساب مشرفٍ آخر في فريقه", await change("u-helper-a1", "u-sub-a1"), "OK");
+    check("ولا يغيّر حساب الحساب الأساسي", await change("u-helper-a1", "u-coach-a1"), "FORBIDDEN");
+    check("ولا حساب رئيس الفريق", await change("u-helper-a1", "u-head-a1"), "FORBIDDEN");
+    check("ورئيس الفريق يغيّر حساب فريقه", await change("u-head-a1", "u-helper-a1"), "OK");
+    check("والحساب الأساسي كذلك", await change("u-coach-a1", "u-sub-a1"), "OK");
+    check("وفريقٌ آخر لا يغيّر", [await change("u-coach-b1", "u-sub-a1"), await change("u-coach-a2", "u-sub-a1")], ["FORBIDDEN", "FORBIDDEN"]);
+    check("وصاحب الحساب يغيّر حسابه كما كان", await change("u-sub-a1", "u-sub-a1"), "OK");
+}
+
 title("القراءة");
 {
     const list = "{ allMembersHasAccount(idTeam: \"a1\") { id person { user { permission { id } } } } }";
