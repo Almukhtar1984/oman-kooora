@@ -2,7 +2,15 @@ import db from "../src/Config/DBContact.mjs";
 import { Club, Team, Person, User, ClubManagement, Permission, Members, Players, Assembly } from "../src/Models/index.mjs";
 import { hashPassword } from "../src/Helpers/Password.mjs";
 
-const PW = "Test@12345";
+// كلمة مرور حسابات التجربة من البيئة، لا من الكود: كانت مكتوبةً هنا، فكان كل من يقرأ
+// المستودع يدخل بها. والسكربت يرفض العمل بلا كلمة مرور قوية.
+const PW = process.env.SEED_TEST_PASSWORD || "";
+if (PW.length < 12) {
+  console.error("فشل: اضبط SEED_TEST_PASSWORD (12 حرفاً على الأقل) قبل تشغيل السكربت");
+  process.exit(1);
+}
+// حساب السوبر أدمن التجريبي أُوقف على الموقع (2026-12-22): لا يُنشأ ولا يُعاد تفعيله إلا بطلبٍ صريح.
+const WITH_SUPER = process.argv.includes("--with-super");
 const grant = "1,2,3,4,5,6,7,8,9,10";
 let seq = 700000;
 const mkPerson = (first, extra = {}) => Person.create({
@@ -47,8 +55,10 @@ const run = async () => {
 
   // 4) الحسابات (كلها بكلمة مرور معروفة)
   // سوبر آدمن (يرى المنصة كاملة)
-  const superP = (await Person.findOne({ where: { card_number: "TESTX-SUPER" } })) || await mkPerson("مدير النظام", { card_number: "TESTX-SUPER" });
-  await ensureUser("test.super@omkooora.com", "1", superP.id);
+  if (WITH_SUPER) {
+    const superP = (await Person.findOne({ where: { card_number: "TESTX-SUPER" } })) || await mkPerson("مدير النظام", { card_number: "TESTX-SUPER" });
+    await ensureUser("test.super@omkooora.com", "1", superP.id);
+  }
 
   // مدير نادٍ (تطبيق النادي)
   let clubP = await Person.findOne({ where: { card_number: "TESTX-CLUB" } });
@@ -64,9 +74,9 @@ const run = async () => {
 
   console.log("\n================ حزمة الاختبار جاهزة ================");
   console.log("النادي التجريبي:", club.name, "| الفرق:", teamA.name + "، " + teamB.name);
-  console.log("كلمة المرور للجميع:", PW);
+  console.log("كلمة المرور للجميع: قيمة SEED_TEST_PASSWORD");
   console.log("\n| الدور        | البريد                     | التطبيق              |");
-  console.log("| سوبر آدمن     | test.super@omkooora.com    | super-admin.omkooora |");
+  if (WITH_SUPER) console.log("| سوبر آدمن     | test.super@omkooora.com    | super-admin.omkooora |");
   console.log("| مدير نادٍ      | test.club@omkooora.com     | club.omkooora        |");
   console.log("| مدير فريق      | test.team@omkooora.com     | team.omkooora        |");
   console.log("====================================================\n");
