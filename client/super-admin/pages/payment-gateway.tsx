@@ -85,7 +85,13 @@ const PaymentGateway = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mode, data]);
 
-    const clubs = (clubsData?.allClub || []).map((club: any) => ({ value: club.id, label: club.name }));
+    const clubs = (clubsData?.allClub || [])
+        .filter((club: any) => club?.id && String(club.name || "").trim())
+        .map((club: any) => ({ value: String(club.id), label: String(club.name).trim() }))
+        .sort((a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, "ar"));
+    const savedClubId = account?.id_club ? String(account.id_club) : null;
+    const savedClubName = clubs.find((club: { value: string }) => club.value === savedClubId)?.label;
+    const [savingClub, setSavingClub] = useState(false);
 
     const run = async (work: () => Promise<string | undefined>, fallback: string) => {
         try {
@@ -103,12 +109,29 @@ const PaymentGateway = () => {
             variables: {
                 content: {
                     mode, ...typed, integration_card: card.trim(), integration_omannet: omannet.trim(),
-                    ...(mode === "test" ? { id_club: clubId || "" } : {}),
                 },
             },
         });
         return result?.data?.savePaymentGateway?.message || "حُفظت الإعدادات";
     }, "تعذّر الحفظ");
+
+    // نادي التجربة يُحفظ لحظة اختياره، لا ينتظر «حفظ» المفاتيح.
+    const onClub = async (value: string | null) => {
+        const previous = clubId;
+        setClubId(value);
+        setSavingClub(true);
+        try {
+            await save({ variables: { content: { mode: "test", id_club: value || "" } } });
+            const name = clubs.find((club: { value: string }) => club.value === value)?.label;
+            notyf().success(name ? `حُفظ: الزرّ لفرق «${name}» وحدها` : "حُفظ: بلا نادٍ — الزرّ لكل الفرق");
+            await refetch();
+        } catch (failure: any) {
+            setClubId(previous);
+            notyf().error(failure?.message || "تعذّر حفظ النادي");
+        } finally {
+            setSavingClub(false);
+        }
+    };
 
     const onActive = (active: boolean) => run(async () => {
         const result = await setActive({ variables: { mode, active } });
@@ -155,6 +178,33 @@ const PaymentGateway = () => {
                             }))}
                         />
 
+                        {mode === "test" && (
+                            <Paper p="lg" radius="md" withBorder>
+                                <Group spacing={8} mb={4} noWrap>
+                                    <IconInfoCircle size={18} color="#f08c00" />
+                                    <Text weight={600} color="gray.8">نادي التجربة</Text>
+                                </Group>
+                                <Text size="xs" color="gray.6" mb="sm">
+                                    بطاقات Paymob التجريبية منشورة للجميع ولا يُخصم بها مال. اختر النادي الذي تجرّب عليه،
+                                    فلا يظهر زرّ «ادفع إلكترونياً» إلا لفرقه. يُحفظ لحظة الاختيار.
+                                </Text>
+                                <Select
+                                    aria-label="نادي التجربة"
+                                    placeholder="اكتب اسم النادي للبحث…"
+                                    data={clubs} value={clubId} onChange={onClub}
+                                    searchable clearable disabled={savingClub}
+                                    nothingFound="لا نادي بهذا الاسم"
+                                    withinPortal dropdownPosition="bottom" maxDropdownHeight={300} zIndex={400}
+                                    rightSection={savingClub ? <Loader size="xs" /> : undefined}
+                                />
+                                <Text size="xs" mt={6} weight={500} color={savedClubId ? "teal.7" : "orange.7"}>
+                                    {savedClubId
+                                        ? `محفوظ: يظهر الزرّ لفرق «${savedClubName || "النادي المختار"}» وحدها`
+                                        : "لم يُختر نادٍ: إن فُعّل الوضع التجريبي ظهر الزرّ لكل الفرق"}
+                                </Text>
+                            </Paper>
+                        )}
+
                         <Paper p="md" radius="md" withBorder>
                             <Group position="apart" noWrap>
                                 <Box>
@@ -173,19 +223,6 @@ const PaymentGateway = () => {
                                 />
                             </Group>
                         </Paper>
-
-                        {mode === "test" && (
-                            <Alert icon={<IconInfoCircle size={18} />} color="yellow" radius="md">
-                                <Text size="sm">
-                                    الوضع التجريبي ببطاقات Paymob التجريبية ولا يُخصم مال. اختر نادي التجربة حتى لا يظهر الزرّ لبقية الفرق.
-                                </Text>
-                                <Select
-                                    mt="sm" label="يظهر لفرق هذا النادي وحده" placeholder="كل الأندية"
-                                    data={clubs} value={clubId} onChange={setClubId}
-                                    searchable clearable nothingFound="لا نادي بهذا الاسم"
-                                />
-                            </Alert>
-                        )}
 
                         <Paper p="lg" radius="md" withBorder>
                             <Text weight={600} color="gray.8">مفاتيح الوضع {MODE_LABEL[mode]}</Text>
