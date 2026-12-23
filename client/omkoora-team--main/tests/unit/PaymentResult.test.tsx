@@ -25,7 +25,7 @@ vi.mock("../../graphql", () => ({
 import PaymentResult, { paymentRef } from "../../pages/payment/result/[[...ref]]";
 
 const payment = (over: any = {}) => ({
-    id: "tx-1", status: "pending", amount: 25.5, label: "إعارة لاعب", gateway_txn_id: null, paid_at: null,
+    id: "tx-1", status: "pending", amount: 25.5, label: "رسوم إعارة لاعب", gateway_txn_id: null, paid_at: null,
     test: false, unapplied: false, ...over,
 });
 const show = (over: any) => { h.result = { data: { onlinePayment: over && payment(over) }, loading: false, error: undefined }; };

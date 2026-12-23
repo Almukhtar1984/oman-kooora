@@ -346,6 +346,13 @@ for (const status of ["submitted", "accepted"]) {
 check("ومطالبةٌ بلا مبلغ", await codeOf(() => start(addClaim({ amount: 0 }))), "AMOUNT_INVALID");
 check("ولا معاملةَ لما رُفض", T.txs.rows.length, 1);
 
+// الغرامة اسمها «غرامة» لا «رسوم غرامة» (main، 2026-12-22).
+calls = [];
+const fine = addClaim({ fee_type: "fine", amount: 10, note: "تأخر عن موعد" });
+await start(fine);
+check("والغرامة تُدفع باسمها", [calls[0].body.items[0].name, calls[0].body.amount], ["غرامة", 10000]);
+check("وتُقرأ نتيجتها باسمها", (await Q.onlinePayment({}, { ref: txOf(fine).id }, team1())).label, "غرامة");
+
 gateway["/v1/intention/"] = () => [500, { detail: "boom" }];
 const broken = addClaim();
 check("وتعثّر Paymob يُقال ولا تتأثر المطالبة", [await codeOf(() => start(broken)), broken.status, txOf(broken).status], ["GATEWAY_UNAVAILABLE", "waiting", "failed"]);
@@ -484,7 +491,7 @@ await start(shown.claim);
 t = txOf(shown.claim);
 const before = JSON.stringify(T.txs.rows);
 check("القراءة برقمها، وبرقمنا عند Paymob، وبرقم طلبها", (await Promise.all([t.id, t.special_reference, t.gateway_order_id].map((ref) => Q.onlinePayment({}, { ref }, team1())))).map((r) => [r.id, r.status, r.amount, r.label]),
-    Array(3).fill([t.id, "pending", 25.5, "إعارة لاعب"]));
+    Array(3).fill([t.id, "pending", 25.5, "رسوم إعارة لاعب"]));
 check("ولا يراها فريقٌ آخر", await Q.onlinePayment({}, { ref: t.id }, team2()), null);
 check("والقراءة لا تغيّر شيئاً", JSON.stringify(T.txs.rows), before);
 

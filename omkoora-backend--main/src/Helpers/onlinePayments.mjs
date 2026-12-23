@@ -19,7 +19,7 @@ import { CreateDirectNotification } from "./Notification.mjs";
 import { onGatewayPaid } from "./requestFlowRunner.mjs";
 import { decryptSecret } from "./Secrets.mjs";
 import {
-    canPayOnline, feeLabel, METHOD_ONLINE, METHOD_ONLINE_TEST, PAYMENT_SUBMITTED, PAYMENT_WAITING,
+    canPayOnline, claimName, METHOD_ONLINE, METHOD_ONLINE_TEST, PAYMENT_SUBMITTED, PAYMENT_WAITING,
 } from "./clubFees.mjs";
 import {
     checkoutUrl, CURRENCY, intentionBody, matchProblem, PROVIDER, readTransaction, toMinorUnits, verifyHmac,
@@ -183,7 +183,7 @@ const afterSettle = async ({ outcome, tx, claim }, facts) => {
         if (outcome !== "paid" && outcome !== "paid_unapplied" && outcome !== "second_charge") return;
 
         const team = await Team.findByPk(tx.id_team);
-        const what = claim ? `رسوم ${feeLabel(claim.fee_type)}` : "رسوم";
+        const what = claim ? claimName(claim.fee_type) : "رسوم";
         const sum = `${Number(tx.amount)} ر.ع`;
         void CreateDirectNotification({
             id_club: tx.id_club,
@@ -276,7 +276,7 @@ export const startPayment = async ({ idPayment, idTeam, idUser, origin }) => {
             amountMinor: tx.amount_minor,
             integrationIds: keys.integrationIds,
             reference: tx.special_reference,
-            label: `رسوم ${feeLabel(claim.fee_type)}`,
+            label: claimName(claim.fee_type),
             teamName: team?.name,
             clubName: club?.name,
             email: user?.email,

@@ -52,7 +52,7 @@ export default function PaymentResult() {
         <Link href="/payments" passHref legacyBehavior><Button component="a" variant={variant}>{label}</Button></Link>
     );
 
-    const what = payment ? `${payment.label ? `رسوم ${payment.label}: ` : ""}${Number(payment.amount).toLocaleString("en-US")} ر.ع` : "";
+    const what = payment ? `${payment.label ? `${payment.label}: ` : ""}${Number(payment.amount).toLocaleString("en-US")} ر.ع` : "";
 
     let view;
     if (!router.isReady || (ref && loading && !data)) {

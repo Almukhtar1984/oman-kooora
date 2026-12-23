@@ -5,25 +5,28 @@ import logger from "../../Config/logger.mjs";
 import { testKeys } from "../../Config/paymob.mjs";
 import { Club, PaymentGatewayAccount, PaymentGatewayEvent, RequestPayment } from '../../Models/index.mjs';
 import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
-import { feeLabel } from "../../Helpers/clubFees.mjs";
+import { assertRole, forbid, SUPER_ADMIN, TEAM } from "../../Helpers/accessScope.mjs";
+import { claimName } from "../../Helpers/clubFees.mjs";
 import {
     accountKeys, activeAccount, findTeamTransaction, inquire, missingKeys, redirectionUrl, startPayment, webhookUrl,
 } from "../../Helpers/onlinePayments.mjs";
 import { keyProblem, lastFour, MODES, normalizeIntegrationId, PROVIDER } from "../../Helpers/paymob.mjs";
 import { decryptSecret, encryptSecret, isEncryptionConfigured } from "../../Helpers/Secrets.mjs";
 
-const SUPER_ADMIN_ROLE = "1";
-
+// حارسا الدور من accessScope.mjs، كبقية الكتابات.
 const requireSuperAdmin = (context) => {
     if (!context?.isAuth || !context?.user) throw new ApolloError("يلزم تسجيل الدخول", "AUTH_REQUIRED");
-    if (context.user.role !== SUPER_ADMIN_ROLE) throw new ApolloError("إعدادات الدفع للسوبر أدمن وحده", "FORBIDDEN");
+    assertRole(context, [SUPER_ADMIN], "إعدادات الدفع للسوبر أدمن وحده");
 };
 
-/** الدفع من حساب الفريق وحده: لا النادي ولا السوبر أدمن يدفع عنه. */
+/**
+ * الدفع من حساب الفريق وحده — وحساباته الفرعية — لمطالبات فريقه: لا النادي ولا السوبر
+ * أدمن يدفع عنه. والمطالبة نفسها تُقاس على فريقه في canPayOnline.
+ */
 const requireTeam = async (context) => {
-    const idTeam = await callerTeamId(context);
-    if (!idTeam) throw new ApolloError("الدفع الإلكتروني من حساب الفريق", "FORBIDDEN_PAYMENT");
-    return idTeam;
+    const message = "الدفع الإلكتروني من حساب الفريق";
+    if (!context?.isAuth || String(context?.user?.role) !== TEAM) forbid(message, "FORBIDDEN_PAYMENT");
+    return (await callerTeamId(context)) || forbid(message, "FORBIDDEN_PAYMENT");
 };
 
 const requireMode = (mode) => {
@@ -59,7 +62,7 @@ const paymentView = async (tx) => {
         id: tx.id,
         status: tx.status,
         amount: Number(tx.amount),
-        label: claim ? feeLabel(claim.fee_type) : null,
+        label: claim ? claimName(claim.fee_type) : null,
         gateway_txn_id: tx.gateway_txn_id || null,
         paid_at: tx.paid_at || null,
         test: tx.mode === "test",

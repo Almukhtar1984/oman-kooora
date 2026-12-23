@@ -35,6 +35,7 @@ export const typeDefs = gql`
         # pending | paid | failed
         status:         String!
         amount:         Float
+        # «رسوم إعارة لاعب»، أو «غرامة».
         label:          String
         gateway_txn_id: String
         paid_at:        Date @date(format: "yyyy-MM-dd HH:mm")
