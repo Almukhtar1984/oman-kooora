@@ -11,7 +11,9 @@ import {
     accountKeys, activeAccount, findTeamTransaction, inquire, missingKeys, redirectionUrl, startPayment, webhookUrl,
 } from "../../Helpers/onlinePayments.mjs";
 import { keyProblem, lastFour, MODES, normalizeIntegrationId, PROVIDER } from "../../Helpers/paymob.mjs";
-import { accountForClaim, OWNER_PLATFORM, PLATFORM_IDS, platformAccountId } from "../../Helpers/paymentAccounts.mjs";
+import {
+    accountForClaim, changedKeysPatch, keyChange, OWNER_PLATFORM, PLATFORM_IDS, platformAccountId,
+} from "../../Helpers/paymentAccounts.mjs";
 import { PAYMENT_WAITING } from "../../Helpers/clubFees.mjs";
 import { decryptSecret, encryptSecret, isEncryptionConfigured } from "../../Helpers/Secrets.mjs";
 
@@ -49,11 +51,11 @@ const refusePlatformLive = (mode) => {
     if (mode === "live") throw new ApolloError(PLATFORM_LIVE_OFF.message, PLATFORM_LIVE_OFF.code);
 };
 
-/** هل تُدفع هذه المطالبة إلكترونياً؟ — سؤالٌ واحد لكل نادٍ في الطلب الواحد. */
-const payableFor = (context, claim) => {
+/** الحساب الذي تُدفع إليه هذه المطالبة، أو null — سؤالٌ واحد لكل نادٍ في الطلب الواحد. */
+const accountFor = (context, claim) => {
     const cache = context.__onlinePayable || (context.__onlinePayable = new Map());
     const key = String(claim.id_club ?? "");
-    if (!cache.has(key)) cache.set(key, accountForClaim(claim).then(Boolean, () => false));
+    if (!cache.has(key)) cache.set(key, accountForClaim(claim).catch(() => null));
     return cache.get(key);
 };
 
@@ -106,7 +108,12 @@ export const resolvers = {
         // زرّ «ادفع إلكترونياً» لهذه المطالبة: تنتظر الدفع، وناديها ربط حساباً مفعّلاً.
         online_payable: async (claim, args, context) => {
             if (claim?.status !== PAYMENT_WAITING) return false;
-            return payableFor(context || {}, claim);
+            return Boolean(await accountFor(context || {}, claim));
+        },
+        // حساب النادي في الوضع التجريبي: الزرّ يقول «تجريبي — بلا مال» (مراجعة 2026-12-27).
+        online_test: async (claim, args, context) => {
+            if (claim?.status !== PAYMENT_WAITING) return false;
+            return (await accountFor(context || {}, claim))?.mode === "test";
         },
     },
 
@@ -184,12 +191,12 @@ export const resolvers = {
                 if (patch.id_club && !(await Club.findByPk(patch.id_club))) throw new ApolloError("النادي غير موجود", "CLUB_NOT_FOUND");
             }
             if (!Object.keys(patch).length) throw new ApolloError("لم تُدخل شيئاً يُحفظ", "NOTHING_TO_SAVE");
-            if (KEY_FIELDS.some((field) => field in patch)) Object.assign(patch, { keys_updated_at: new Date(), last_tested_at: null, last_test_ok: null });
             patch.id_updated_by = context.user.id || null;
 
             const account = await accountOf(mode) || await PaymentGatewayAccount.create({
                 id: platformAccountId(mode), provider: PROVIDER, mode, owner_type: OWNER_PLATFORM, active: false,
             });
+            if (keyChange(account, patch).any) Object.assign(patch, changedKeysPatch());
             // حسابٌ مفعّل لا يُترك ناقصاً: محو رقم التكامل الوحيد يُسقط زرّ الدفع بصمت.
             const missing = missingKeys({ ...account.get({ plain: true }), ...patch });
             if (account.active && missing.length) {

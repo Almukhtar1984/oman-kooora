@@ -70,7 +70,7 @@ function PayForm({ flow, onActed, onError }: Props) {
                     ردّ النادي الإيصال السابق: {payment.decision_note}
                 </Alert>
             )}
-            <PayOnlineButton fullWidth mb="sm" idPayment={payment.id} available={payment.online_payable} explain onError={onError} />
+            <PayOnlineButton fullWidth mb="sm" idPayment={payment.id} available={payment.online_payable} test={payment.online_test} explain onError={onError} />
             <Text size="sm" color="gray.6" mb="sm">
                 حوّل المبلغ كاملاً إلى النادي، ثم ارفع صورة الإيصال ورقم التحويل — بهما يطابق النادي ما وصله.
             </Text>

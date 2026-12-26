@@ -26,7 +26,8 @@ import {
     canPayOnline, claimName, METHOD_ONLINE, METHOD_ONLINE_TEST, PAYMENT_SUBMITTED, PAYMENT_WAITING,
 } from "./clubFees.mjs";
 import {
-    checkoutUrl, CURRENCY, intentionBody, matchProblem, PROVIDER, readTransaction, toMinorUnits, verifyHmac,
+    CHECKOUT_EXPIRES_SECONDS, checkoutUrl, CURRENCY, intentionBody, matchProblem, PROVIDER, readTransaction, toMinorUnits,
+    verifyHmac,
 } from "./paymob.mjs";
 import { COLLECTION_CANCELLED, PAYER_PAID, PURPOSE_COLLECTION, receiptNumber } from "./teamCollections.mjs";
 
@@ -113,7 +114,10 @@ export const settle = async (facts, { accountIds }) => {
 
             const problem = matchProblem(tx, facts, accountIds);
             if (problem) {
-                if (tx.status !== TX_PAID) await tx.update({ attention: problem }, { transaction });
+                // سرّ HMAC بيد كل جهة (2026-12-27): إشعارٌ موقّعٌ بحسابٍ غير حساب المعاملة لا يكتب
+                // عليها شيئاً — يبقى في payment_gateway_events والسجلّ وحدهما. وما سواه موقّعٌ
+                // بحسابها هي، فيُعلَّم لينظر فيه إنسان.
+                if (problem !== "account_mismatch" && tx.status !== TX_PAID) await tx.update({ attention: problem }, { transaction });
                 return { outcome: problem, tx };
             }
             if (tx.status === TX_PAID) {
@@ -266,6 +270,29 @@ export const inquire = async (tx, { now = Date.now() } = {}) => {
         return null;
     }
 };
+
+// ——— تبديل المفاتيح ———
+//
+// دفعةٌ بدأت بالمفاتيح القديمة يصل إشعارها موقّعاً بالسرّ القديم، فلو بُدّلت المفاتيح
+// قبله لرُفض الإشعار، ولسأل الاستعلامُ حساباً آخر (مراجعة 2026-12-27). فقبل التبديل
+// يُسأل Paymob بالمفاتيح المحفوظة عن كل دفعةٍ معلّقة حديثة، ولا يُبدَّل ما بقي منها معلّقاً.
+// «حديثة»: خلال مهلة صفحة الدفع (ساعة) وربع ساعةٍ لتأخّر الإشعار. وبعدها لا تُدفع.
+
+export const IN_FLIGHT_MS = (CHECKOUT_EXPIRES_SECONDS + 15 * 60) * 1000;
+
+export const inFlightTransactions = async (accountId, { now = Date.now() } = {}) =>
+    (await PaymentTransaction.findAll({ where: { id_account: accountId, status: TX_PENDING } }))
+        .filter((tx) => now - new Date(tx.createdAt).getTime() < IN_FLIGHT_MS);
+
+/** يسوّي ما أمكن من الدفعات المعلّقة الحديثة بالمفاتيح الحالية، ويعيد ما بقي معلّقاً. */
+export const settleInFlight = async (accountId, { now = Date.now() } = {}) => {
+    for (const tx of await inFlightTransactions(accountId, { now })) await inquire(tx, { now });
+    return inFlightTransactions(accountId, { now });
+};
+
+/** كم دقيقة حتى تخرج آخر دفعةٍ معلّقة من المهلة. */
+export const minutesUntilSettled = (transactions, now = Date.now()) => Math.max(1, Math.ceil(
+    Math.max(...transactions.map((tx) => IN_FLIGHT_MS - (now - new Date(tx.createdAt).getTime()))) / 60000));
 
 // ——— البدء ———
 

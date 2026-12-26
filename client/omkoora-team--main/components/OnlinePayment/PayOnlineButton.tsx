@@ -17,6 +17,8 @@ interface Props extends Omit<ButtonProps, "children"> {
     available?: boolean | null;
     /** يقول لماذا لا زرّ — في نافذة الدفع ولوحة الطلب، لا في كل سطرٍ من القائمة. */
     explain?: boolean;
+    /** حساب النادي في الوضع التجريبي (online_test): بطاقةٌ تجريبية ولا مال يُدفع. */
+    test?: boolean | null;
     onError: (message: string) => void;
 }
 
@@ -24,7 +26,7 @@ interface Props extends Omit<ButtonProps, "children"> {
  * «ادفع إلكترونياً» — بجانب رفع الإيصال، ولا يظهر ما لم يربط مُصدر المطالبة حسابه.
  * يأخذ الفريق إلى صفحة Paymob: بيانات البطاقة تُكتب هناك ولا تمرّ بالمنصة.
  */
-export function PayOnlineButton({ idPayment, available, explain = false, onError, ...button }: Props) {
+export function PayOnlineButton({ idPayment, available, explain = false, test = false, onError, ...button }: Props) {
     const router = useRouter();
     const known = available !== undefined && available !== null;
     const { data } = useOnlinePaymentAvailable(known);
@@ -52,8 +54,8 @@ export function PayOnlineButton({ idPayment, available, explain = false, onError
     };
 
     return (
-        <Button color="teal" leftIcon={<CreditCard size={14} />} loading={loading || leaving} onClick={pay} {...button}>
-            ادفع إلكترونياً
+        <Button color={test ? "yellow" : "teal"} leftIcon={<CreditCard size={14} />} loading={loading || leaving} onClick={pay} {...button}>
+            {test ? "ادفع إلكترونياً — تجريبي بلا مال" : "ادفع إلكترونياً"}
         </Button>
     );
 }

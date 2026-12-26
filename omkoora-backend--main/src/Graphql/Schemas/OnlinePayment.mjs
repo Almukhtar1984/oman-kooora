@@ -102,5 +102,7 @@ export const typeDefs = gql`
         gateway_txn_id: String
         # تنتظر الدفع، وللنادي الذي أصدرها حسابٌ مفعّل: يظهر «ادفع إلكترونياً».
         online_payable: Boolean!
+        # وحسابه في الوضع التجريبي: «الدفع» ببطاقةٍ تجريبية بلا مال.
+        online_test: Boolean!
     }
 `;

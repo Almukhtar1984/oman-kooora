@@ -7,7 +7,7 @@ import React, { useEffect, useState } from "react";
 
 import { useAdvanceRequestFlow, useAllTeams, useUpdateTransfer } from "../../graphql";
 import { getImageUrl } from "../../lib/helpers/image";
-import { isGatewayPayment } from "../../lib/helpers/onlinePayment";
+import { isGatewayPayment, isTestPayment } from "../../lib/helpers/onlinePayment";
 import { WAIVER_SUGGESTIONS } from "../../lib/helpers/requestFlow";
 import useStore from "../../store/useStore";
 import { PaidOnline } from "../OnlinePayment/PaidOnline";
@@ -192,7 +192,8 @@ function PaymentState({ flow, returnAction, onActed, onError }: any) {
                 </Group>
                 <Badge color={PAYMENT_COLOR[payment.status] || "gray"} variant="light">
                     {payment.status === "submitted" && isGatewayPayment(payment)
-                        ? "دفع الفريق إلكترونياً — اعتمد الطلب"
+                        // التجريبية بلا مال: لا تُدعى إلى اعتمادها (مراجعة 2026-12-27).
+                        ? (isTestPayment(payment) ? "دفعة تجريبية بلا مال — ردّها للانتظار" : "دفع الفريق إلكترونياً — اعتمد الطلب")
                         : PAYMENT_LABEL[payment.status] || payment.status}
                 </Badge>
             </Group>

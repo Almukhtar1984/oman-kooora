@@ -31,7 +31,7 @@ const P = await load("src/Helpers/paymob.mjs");
 const A_ = await load("src/Helpers/paymentAccounts.mjs");
 const { mountPaymobWebhook } = await load("src/Helpers/paymobWebhook.mjs");
 const { modulesOfMutation } = await load("src/Helpers/clubModules.mjs");
-const { encryptSecret } = await load("src/Helpers/Secrets.mjs");
+const { decryptSecret, encryptSecret } = await load("src/Helpers/Secrets.mjs");
 
 // ── شبكة Paymob: لا طلب يخرج ──
 let calls = [], nextOrder = 700100;
@@ -237,7 +237,10 @@ check("وتوقيع نادي أ على الرابط الأول (المنصة و�
 check("ورقم حسابٍ لا يصحّ: 400", await post("/webhooks/paymob/not-an-id", paid, signedA), 400);
 check("ولم يتغيّر شيء", [server.row("PaymentTransaction", txA.id).status, server.row("RequestPayment", "pay-a1").status], ["pending", "waiting"]);
 // معاملة نادي أ يوقّعها نادي ب على رابطه هو: التوقيع صحيحٌ لحسابه، والمعاملة ليست له.
-check("ومعاملة نادي أ بتوقيع نادي ب على رابط نادي ب: تُستلم ولا تُحتسب", [await post(routeB, paid, signedB), server.row("PaymentTransaction", txA.id).attention, server.row("RequestPayment", "pay-a1").status], [200, "account_mismatch", "waiting"]);
+// سرّ كل نادٍ بيده: إشعارٌ موقّعٌ بحساب نادي ب لا يكتب شيئاً على معاملة نادي أ — يبقى في السجلّ وحده.
+const eventsBefore = server.rows("PaymentGatewayEvent").length;
+check("ومعاملة نادي أ بتوقيع نادي ب على رابط نادي ب: تُستلم ولا يُكتب عليها شيء", [await post(routeB, paid, signedB), server.row("PaymentTransaction", txA.id).attention ?? null, server.row("PaymentTransaction", txA.id).status, server.row("RequestPayment", "pay-a1").status], [200, null, "pending", "waiting"]);
+check("ويبقى الإشعار في سجلّ البوابة", server.rows("PaymentGatewayEvent").length - eventsBefore, 1);
 check("وعلى رابط نادي أ بتوقيعه: تُحتسب", [await post(routeA, paid, signedA), server.row("PaymentTransaction", txA.id).status, server.row("RequestPayment", "pay-a1").status, server.row("RequestPayment", "pay-a1").payment_method], [200, "paid", "submitted", "online"]);
 check("ويُقبل الرقم في الاستعلام أيضاً — ولو ألحقت Paymob «?hmac=» به", await post(`/webhooks/paymob?account=${idOf("club", A, "live")}`, paid, signedA), 200);
 
@@ -266,6 +269,76 @@ r = await server.ask(context("manager-a"), ACTIVATE("live"));
 check("ثم يفعّل النادي", [r.error, frozen.active], [null, true]);
 r = await server.ask(context("owner"), SUSPEND(true), { id: "paymob-test" });
 check("ومفتاح الطوارئ لحسابات الجهات (حساب المنصة له صفحته)", r.error?.code, "ACCOUNT_NOT_FOUND");
+
+// ══ مراجعة 2026-12-27 ══
+
+title("تبديل مفاتيح حسابٍ حقيقي مفعّل: يُوقَف، ويُبلَّغ السوبر أدمن والجهة، ويُسجَّل بلا قيم");
+const LIVE_A = idOf("club", A, "live");
+const liveA = () => server.row("PaymentGatewayAccount", LIVE_A);
+const swapped = keysFor("live", "Z");
+routed([accountRow("club", A, "live", "A")]);
+r = await server.ask(context("manager-a"), SAVE, { c: { mode: "live", secret_key: swapped.secret_key, hmac_secret: swapped.hmac_secret } });
+check("الحفظ يقول إن الحساب أُوقف وماذا يفعل", [r.error, /أُوقف الوضع الحقيقي/.test(r.data?.saveMyPaymentAccount?.message), /اختبر الاتصال/.test(r.data?.saveMyPaymentAccount?.message)], [null, true, true]);
+check("والحساب موقوف حتى اختبارٍ ناجح", [liveA().active, liveA().last_test_ok, liveA().last_tested_at], [false, null, null]);
+check("ولا دفع به الآن", (await server.ask(context("coach-a1"), START, { id: "pay-a1" })).error?.code, "ONLINE_PAYMENT_OFF");
+check("والسوبر أدمن يُبلَّغ", server.rows("Notification").some((n) => n.id_user === "u-owner" && n.body.includes("مفاتيح حسابه الحقيقي") && n.body.includes("نادي أ")), true);
+check("والجهة تُبلَّغ: إن لم تكن أنت فتواصل", server.rows("Notification").some((n) => n.id_club === A && n.body.includes("غُيّرت مفاتيح") && n.body.includes("تواصل")), true);
+const logged = server.rows("ActionLog").filter((row) => row.action_name === "saveMyPaymentAccount");
+check("وسجل العمليات: من ومتى وأيّ الخانات", [logged.length, logged[0]?.id_user, logged[0]?.entity_id, logged[0]?.id_club, logged[0]?.action_variables],
+    [1, "u-manager-a", LIVE_A, A, "الوضع الحقيقي — secret_key، hmac_secret — أُوقف الحساب الحقيقي"]);
+check("بلا قيمة مفتاحٍ ولا نصّه المشفّر", [swapped.secret_key, swapped.hmac_secret, liveA().secret_key].some((k) => JSON.stringify(server.rows("ActionLog")).includes(k)), false);
+r = await server.ask(context("manager-a"), ACTIVATE("live"));
+check("وإعادة التفعيل بلا اختبار: TEST_REQUIRED", r.error?.code, "TEST_REQUIRED");
+await server.ask(context("manager-a"), `mutation { testMyPaymentAccount(mode: "live") { ok } }`);
+r = await server.ask(context("manager-a"), ACTIVATE("live"));
+check("وبعد الاختبار يُفعَّل", [r.error, liveA().active], [null, true]);
+
+title("رقم التكامل وحده تغييرٌ كالمفاتيح، وإعادة إرسال المحفوظ ليست تغييراً");
+routed([accountRow("club", A, "live", "A")]);
+r = await server.ask(context("manager-a"), SAVE, { c: { mode: "live", integration_card: "4097558", integration_omannet: "" } });
+check("النموذج يعيد المحفوظ كما هو: يبقى مفعّلاً بلا سجلّ", [r.error, liveA().active, liveA().last_test_ok, server.rows("ActionLog").length], [null, true, true, 0]);
+r = await server.ask(context("manager-a"), SAVE, { c: { mode: "live", integration_card: "5550001" } });
+check("رقم تكاملٍ آخر: يُوقَف ويُصفَّر الاختبار ويُسجَّل", [r.error, liveA().active, liveA().last_test_ok, server.rows("ActionLog")[0]?.action_variables],
+    [null, false, null, "الوضع الحقيقي — integration_card — أُوقف الحساب الحقيقي"]);
+routed([accountRow("club", A, "test", "T")]);
+r = await server.ask(context("manager-a"), SAVE, { c: { mode: "test", integration_card: "777" } });
+const testA = server.row("PaymentGatewayAccount", idOf("club", A, "test"));
+check("وفي التجريبي: يُصفَّر الاختبار ويبقى مفعّلاً (لا مال)، ولا يُبلَّغ السوبر أدمن", [testA.active, testA.last_test_ok, server.rows("Notification").filter((n) => n.id_user === "u-owner").length], [true, null, 0]);
+
+title("دفعاتٌ معلّقة وقت التبديل: تُسوّى بالمفاتيح الحالية، ولا يُبدَّل ما بقي معلّقاً");
+const minutesAgo = (m) => new Date(Date.now() - m * 60000);
+const pendingTx = (over) => ({
+    id: `tx-${Math.random()}`, purpose: "claim", id_payment: "pay-a1", id_team: "a1", id_club: A, id_account: LIVE_A, provider: "paymob",
+    mode: "live", amount: 10, amount_minor: 10000, currency: "OMR", special_reference: `omk-${Math.random()}`, gateway_order_id: "990001",
+    status: "pending", createdAt: minutesAgo(10), ...over,
+});
+server.load({ ...seed(), PaymentGatewayAccount: [accountRow("club", A, "live", "A")], PaymentTransaction: [pendingTx({})] });
+calls = [];
+r = await server.ask(context("manager-a"), SAVE, { c: { mode: "live", secret_key: swapped.secret_key } });
+check("دفعةٌ بدأت قبل عشر دقائق ولم يصل إشعارها: لا يُحفظ", [r.error?.code, /دقيقة/.test(r.error?.message || "")], ["PAYMENTS_IN_FLIGHT", true]);
+check("وسُئل عنها Paymob بمفتاح الـAPI الحالي قبل الرفض", calls.find((c) => c.pathname === "/api/auth/tokens")?.body, { api_key: keysFor("live", "A").api_key });
+check("والمفاتيح كما كانت، والحساب مفعّل", [liveA().active, decryptSecret(liveA().secret_key)], [true, keysFor("live", "A").secret_key]);
+check("ولم يُكتب سجلّ تبديل", server.rows("ActionLog").length, 0);
+server.load({ ...seed(), PaymentGatewayAccount: [accountRow("club", A, "live", "A")], PaymentTransaction: [pendingTx({ createdAt: minutesAgo(120) })] });
+r = await server.ask(context("manager-a"), SAVE, { c: { mode: "live", secret_key: swapped.secret_key } });
+check("ودفعةٌ خرجت من المهلة (ساعتان) لا تمنع", [r.error, liveA().active], [null, false]);
+const settledObj = { amount_cents: 10000, currency: "OMR", id: 4242, success: true, pending: false, is_auth: false, order: { id: 990001, merchant_order_id: null } };
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, options) => (new URL(url).pathname === "/api/ecommerce/orders/transaction_inquiry"
+    ? new Response(JSON.stringify(settledObj), { status: 200 }) : realFetch(url, options));
+const inflight = pendingTx({});
+server.load({ ...seed(), PaymentGatewayAccount: [accountRow("club", A, "live", "A")], PaymentTransaction: [inflight] });
+r = await server.ask(context("manager-a"), SAVE, { c: { mode: "live", secret_key: swapped.secret_key } });
+check("ودفعةٌ نجحت ولم يصل إشعارها: تُسوّى بالمفاتيح الحالية ثم يُحفظ", [r.error, server.row("PaymentTransaction", inflight.id).status, server.row("RequestPayment", "pay-a1").status, liveA().active], [null, "paid", "submitted", false]);
+globalThis.fetch = realFetch;
+
+title("الوضع التجريبي لنادٍ حقيقي: المطالبة تقول ذلك");
+routed([accountRow("club", A, "test", "T")]);
+r = await server.ask(context("coach-a1"), `{ requestPayments { id online_payable online_test } }`);
+check("زرّ مطالبة نادي أ: متاح وتجريبي", r.data.requestPayments.find((p) => p.id === "pay-a1"), { id: "pay-a1", online_payable: true, online_test: true });
+routed([accountRow("club", A, "live", "A")]);
+r = await server.ask(context("coach-a1"), `{ requestPayments { id online_payable online_test } }`);
+check("وفي الحقيقي: متاح وغير تجريبي", r.data.requestPayments.find((p) => p.id === "pay-a1"), { id: "pay-a1", online_payable: true, online_test: false });
 
 title("ما حول ذلك");
 check("حارس الأقسام: «الفرق» للنادي و«المصروفات» للفريق — يكفي أحدهما",

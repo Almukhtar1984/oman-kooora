@@ -140,8 +140,8 @@ const fail = (message, code, extensions) => { throw new ApolloError(message, cod
 
 /**
  * ما يُكتب في صفّ الحساب من نموذج المفاتيح — مشفّراً، ومفحوصاً شكلُه ووضعُه.
- * الفارغ لا يُكتب (يبقى المحفوظ)، ورقم التكامل الفارغ يُمحى. ويُصفَّر آخر اختبارٍ حين
- * تتغيّر المفاتيح: نجاحه كان لمفاتيح أخرى.
+ * الفارغ لا يُكتب (يبقى المحفوظ)، ورقم التكامل الفارغ يُمحى. وما تغيّر فعلاً يقرّره
+ * keyChange بعد قراءة الحساب.
  */
 export const keysPatch = (content, mode) => {
     if (!isEncryptionConfigured()) {
@@ -161,11 +161,24 @@ export const keysPatch = (content, mode) => {
         if (value === undefined) fail("رقم التكامل أرقامٌ فقط", "INTEGRATION_INVALID", { field });
         patch[field] = value;
     }
-    if (KEY_FIELDS.some((field) => field in patch)) {
-        Object.assign(patch, { keys_updated_at: new Date(), last_tested_at: null, last_test_ok: null });
-    }
     return patch;
 };
+
+export const INTEGRATION_FIELDS = ["integration_card", "integration_omannet"];
+
+/**
+ * ما يغيّره الحفظ فعلاً في الحساب: keys — مفتاحٌ كُتب (لا يُقارن بالمحفوظ: المشفّر لا
+ * يُقارن، وإعادة كتابته كتبديله)، integration — رقم تكاملٍ غير المحفوظ. وأيّهما يُصفّر
+ * آخر اختبار: نجاحه كان لحسابٍ آخر قد يكون حساب تاجرٍ آخر (مراجعة 2026-12-27).
+ */
+export const keyChange = (account, patch) => {
+    const keys = KEY_FIELDS.some((field) => field in patch);
+    const integration = INTEGRATION_FIELDS.some((field) => field in patch && (patch[field] || null) !== (account?.[field] || null));
+    return { keys, integration, any: keys || integration };
+};
+
+/** صفرُ الاختبار ووقتُ التعديل حين يتغيّر الحساب. */
+export const changedKeysPatch = () => ({ keys_updated_at: new Date(), last_tested_at: null, last_test_ok: null });
 
 /** حسابٌ مفعّل لا يُترك ناقصاً: محو رقم التكامل الوحيد يُسقط زرّ الدفع بصمت. */
 export const assertStaysComplete = (account, patch) => {

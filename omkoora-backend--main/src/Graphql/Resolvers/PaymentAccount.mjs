@@ -5,15 +5,15 @@ import logger from "../../Config/logger.mjs";
 import { appUrl } from "../../Config/runtime.mjs";
 import { testKeys } from "../../Config/paymob.mjs";
 import {
-    Club, ClubManagement, Notification, PaymentGatewayAccount, PaymentTransaction, Team, User,
+    ActionLog, Club, ClubManagement, Notification, PaymentGatewayAccount, PaymentTransaction, Team, User,
 } from '../../Models/index.mjs';
 import { callerTeamId } from "../../Helpers/clubScope.mjs";
 import { assertRole, callerRole, CLUB, forbid, isTeamHead, SUPER_ADMIN, TEAM } from "../../Helpers/accessScope.mjs";
 import { CreateDirectNotification } from "../../Helpers/Notification.mjs";
-import { redirectionUrl, TX_PAID, webhookUrl } from "../../Helpers/onlinePayments.mjs";
+import { minutesUntilSettled, redirectionUrl, settleInFlight, TX_PAID, webhookUrl } from "../../Helpers/onlinePayments.mjs";
 import {
-    accountKeys, assertStaysComplete, ENTITY_OWNERS, entityAccountId, keysPatch, missingKeys, OWNER_CLUB, OWNER_TEAM,
-    ownerColumns,
+    accountKeys, assertStaysComplete, changedKeysPatch, ENTITY_OWNERS, entityAccountId, INTEGRATION_FIELDS, KEY_FIELDS,
+    keyChange, keysPatch, missingKeys, OWNER_CLUB, OWNER_TEAM, ownerColumns,
 } from "../../Helpers/paymentAccounts.mjs";
 import { MODES, PROVIDER } from "../../Helpers/paymob.mjs";
 
@@ -98,6 +98,30 @@ export const notifySuperAdmins = async (body) => {
     }
 };
 
+/**
+ * سطرٌ في سجل العمليات: من غيّر مفاتيح حساب الدفع ومتى، وأيّ الخانات — بلا قيمها.
+ * وفشله لا يُفشل الحفظ.
+ */
+const logKeyChange = async (context, account, patch, stopped) => {
+    try {
+        const fields = [...KEY_FIELDS, ...INTEGRATION_FIELDS].filter((field) => field in patch);
+        await ActionLog.create({
+            action_name: "saveMyPaymentAccount",
+            action_type: "Update",
+            entity_type: "PaymentGatewayAccount",
+            entity_id: account.id,
+            success: true,
+            id_user: context?.user?.id || null,
+            level: String(context?.user?.role || "4"),
+            id_club: account.owner_type === OWNER_CLUB ? account.id_club : null,
+            id_team: account.owner_type === OWNER_TEAM ? account.id_team : null,
+            action_variables: `الوضع ${MODE_NAME[account.mode]} — ${fields.join("، ")}${stopped ? " — أُوقف الحساب الحقيقي" : ""}`.slice(0, 255),
+        });
+    } catch (error) {
+        logger.error(`PaymentAccount.logKeyChange: ${error?.message || error}`);
+    }
+};
+
 const notifyOwner = (account, body) => CreateDirectNotification({
     ...(account.owner_type === OWNER_TEAM ? { id_team: account.id_team } : { id_club: account.id_club }),
     body: body.slice(0, 255),
@@ -175,8 +199,43 @@ export const resolvers = {
                 id: accountIdOf(owner, mode), provider: PROVIDER, mode, active: false, ...ownerColumns(owner.type, owner.id),
             });
             assertStaysComplete(account, patch);
+            const change = keyChange(account, patch);
+
+            // دفعاتٌ بدأت بالمفاتيح الحالية تُسوّى بها أولاً، ولا تُبدَّل المفاتيح وواحدةٌ معلّقة.
+            if (change.keys) {
+                const waiting = await settleInFlight(account.id);
+                if (waiting.length) {
+                    throw new ApolloError(
+                        `لم تُحفظ المفاتيح: ${waiting.length} دفعة بدأت بالمفاتيح الحالية ولم يصل إشعارها بعد. `
+                        + `تبديلها الآن يرفض إشعارها فلا تُحتسب — أعد الحفظ بعد ${minutesUntilSettled(waiting)} دقيقة على الأكثر`,
+                        "PAYMENTS_IN_FLIGHT",
+                    );
+                }
+            }
+
+            // تبديل مفاتيح حسابٍ حقيقي مفعّل قد يحوّل المال إلى حسابٍ آخر بصمت (مراجعة
+            // 2026-12-27): يُوقَف حتى اختبارٍ ناجح وتفعيلٍ جديد، ويُبلَّغ السوبر أدمن والجهة.
+            const stopsLive = change.any && account.mode === "live" && Boolean(account.active);
+            if (change.any) Object.assign(patch, changedKeysPatch());
+            if (stopsLive) patch.active = false;
             await account.update(patch);
-            return { status: true, message: "حُفظت المفاتيح مشفّرة — اختبر الاتصال ثم فعّل الوضع" };
+
+            if (change.any) {
+                await logKeyChange(context, account, patch, stopsLive);
+                if (account.mode === "live") {
+                    void notifyOwner(account, `غُيّرت مفاتيح حساب الدفع الإلكتروني (الوضع الحقيقي)${stopsLive ? " فأُوقف حتى يُختبر ويُفعَّل من جديد" : ""} — إن لم تكن أنت فتواصل مع إدارة المنصة فوراً`);
+                }
+                if (stopsLive) {
+                    const name = await ownerName(owner);
+                    void notifySuperAdmins(`غيّر ${OWNER_NAME[owner.type]} «${name || "—"}» مفاتيح حسابه الحقيقي في Paymob فأُوقف حتى يُختبر ويُفعَّل من جديد — راجع «حسابات الجهات»`);
+                }
+            }
+            return {
+                status: true,
+                message: stopsLive
+                    ? "حُفظت المفاتيح، وأُوقف الوضع الحقيقي لأنها تغيّرت: اختبر الاتصال ثم فعّله من جديد. حتى ذلك تدفع الفرق برفع الإيصال"
+                    : "حُفظت المفاتيح مشفّرة — اختبر الاتصال ثم فعّل الوضع",
+            };
         }),
 
         testMyPaymentAccount: (obj, { mode }, context) => guarded("testMyPaymentAccount", async () => {

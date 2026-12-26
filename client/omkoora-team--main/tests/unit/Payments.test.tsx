@@ -300,6 +300,12 @@ describe("صفحة المدفوعات (الفريق)", () => {
         expect(h.startOnline.mock.calls[0][0].variables).toEqual({ idPayment: "pay-other" });
     });
 
+    it("وحساب النادي التجريبي: الزرّ يقول «تجريبي بلا مال»", async () => {
+        h.paymentsResult = { data: { requestPayments: [payment({ online_payable: true, online_test: true })] }, loading: false };
+        renderPage();
+        expect(await screen.findByRole("button", { name: "ادفع إلكترونياً — تجريبي بلا مال" })).toBeInTheDocument();
+    });
+
     it("ونافذة الدفع تقول لماذا لا دفع إلكتروني حين لم يربط النادي حسابه", async () => {
         h.online = { onlinePaymentAvailable: true };
         h.paymentsResult = { data: { requestPayments: [payment({ online_payable: false })] }, loading: false };

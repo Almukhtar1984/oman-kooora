@@ -576,3 +576,39 @@ describe("اعتماد إيصال الانتساب والشهادة", () => {
         expect(h.decide.mock.calls[0][0].variables).toEqual({ id: "reg-1", status: "accepted" });
     });
 });
+
+// الوضع التجريبي لنادٍ حقيقي (مراجعة 2026-12-27): دفعةٌ تجريبية بلا مال لا تُعتمد بضغطةٍ واحدة.
+describe("الدفعة التجريبية", () => {
+    const trial = () => payment({ payment_method: "online_test", gateway_txn_id: "555", reference_number: "555", receipt: null });
+
+    it("اعتمادها يُسأل عنه أولاً، ولا يُرسل شيء", async () => {
+        h.paymentsResult = { data: { requestPayments: [trial()] }, loading: false };
+        renderPage();
+        expect(await screen.findByText("دفع تجريبي — لم يُدفع مال")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: /اعتماد الدفع/ }));
+        expect(await screen.findByText(/لم يصل إلى حساب النادي أي مال/)).toBeInTheDocument();
+        expect(h.decide).not.toHaveBeenCalled();
+    });
+
+    it("ورفضها يفتح الرفض بسببٍ جاهز", async () => {
+        h.paymentsResult = { data: { requestPayments: [trial()] }, loading: false };
+        h.decide.mockImplementation((opts: any) => opts.onCompleted?.());
+        renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: /اعتماد الدفع/ }));
+        fireEvent.click(await screen.findByRole("button", { name: "رفضها وإعادتها للانتظار" }));
+        expect(await screen.findByDisplayValue("دفعة تجريبية بلا مال — ادفع المبلغ فعلاً")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "تأكيد الرفض" }));
+        await waitFor(() => expect(h.decide).toHaveBeenCalledTimes(1));
+        expect(h.decide.mock.calls[0][0].variables).toMatchObject({ id: "pay-1", status: "rejected" });
+    });
+
+    it("واعتمادها رغم ذلك بعد التأكيد", async () => {
+        h.paymentsResult = { data: { requestPayments: [trial()] }, loading: false };
+        h.decide.mockImplementation((opts: any) => opts.onCompleted?.());
+        renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: /اعتماد الدفع/ }));
+        fireEvent.click(await screen.findByRole("button", { name: "اعتمادها رغم ذلك" }));
+        await waitFor(() => expect(h.decide).toHaveBeenCalledTimes(1));
+        expect(h.decide.mock.calls[0][0].variables).toEqual({ id: "pay-1", status: "accepted" });
+    });
+});

@@ -1,6 +1,6 @@
 import {
-    ActionIcon, Alert, Badge, Box, Button, Container, CopyButton, Group, Loader, Paper, PasswordInput, SegmentedControl,
-    Stack, Switch, Text, TextInput, ThemeIcon, Title,
+    ActionIcon, Alert, Badge, Box, Button, Container, CopyButton, Group, Loader, Modal, Paper, PasswordInput,
+    SegmentedControl, Stack, Switch, Text, TextInput, ThemeIcon, Title,
 } from "@mantine/core";
 import {
     AlertTriangle, BuildingBank, Check, CircleCheck, Copy, CreditCard, DeviceFloppy, InfoCircle, Lock, PlugConnected,
@@ -75,6 +75,8 @@ export function EntityPaymentAccount() {
     const [card, setCard] = useState("");
     const [omannet, setOmannet] = useState("");
     const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+    // تفعيل التجريبي لجهةٍ حقيقية يُسأل عنه: مطالباتها الحقيقية «تُدفع» به بلا مال (مراجعة 2026-12-27).
+    const [confirmTest, setConfirmTest] = useState(false);
 
     // يفتح على الوضع المفعّل.
     useEffect(() => {
@@ -202,7 +204,11 @@ export function EntityPaymentAccount() {
                                     size="lg" aria-label={`تفعيل الوضع ${MODE_LABEL[mode]}`}
                                     checked={Boolean(account?.active)}
                                     disabled={switching || (!account?.active && (suspended || missing.length > 0 || needsTest))}
-                                    onChange={(event) => onActive(event.currentTarget.checked)}
+                                    onChange={(event) => {
+                                        const on = event.currentTarget.checked;
+                                        if (on && mode === "test") { setConfirmTest(true); return; }
+                                        onActive(on);
+                                    }}
                                 />
                             </Group>
                         </Paper>
@@ -247,6 +253,15 @@ export function EntityPaymentAccount() {
                                 />
                             </Stack>
 
+                            {mode === "live" && account?.active && (
+                                <Alert mt="md" radius="md" color="orange" icon={<AlertTriangle size={18} />}>
+                                    <Text size="sm">
+                                        تغيير أي مفتاح أو رقم تكامل يوقف الوضع الحقيقي حتى تختبر الاتصال وتفعّله من جديد،
+                                        ويُبلَّغ به مدير المنصة — حمايةً من تحويل المال إلى حسابٍ آخر.
+                                    </Text>
+                                </Alert>
+                            )}
+
                             <Group mt="lg" spacing="sm">
                                 <Button leftIcon={<DeviceFloppy size={18} />} loading={saving} onClick={onSave}>حفظ</Button>
                                 <Button
@@ -283,6 +298,24 @@ export function EntityPaymentAccount() {
                     </Stack>
                 )}
             </Container>
+
+            <Modal
+                opened={confirmTest} onClose={() => setConfirmTest(false)} centered
+                title={<Text weight={600}>تفعيل الوضع التجريبي</Text>}
+            >
+                <Stack spacing="sm">
+                    <Text size="sm">
+                        في الوضع التجريبي يستطيع {payers.who} «دفع» {payers.what} الحقيقية ببطاقات Paymob التجريبية — ولا يصل أي مال.
+                    </Text>
+                    <Text size="sm">
+                        كل دفعةٍ منها تظهر «تجريبي — بلا مال». لا تعتمدها: ارفضها فتعود بانتظار الدفع. وأوقف الوضع التجريبي حين تنتهي التجربة.
+                    </Text>
+                    <Group position="right" spacing="xs" mt="xs">
+                        <Button variant="default" onClick={() => setConfirmTest(false)}>تراجع</Button>
+                        <Button color="yellow" onClick={() => { setConfirmTest(false); onActive(true); }}>فهمت — فعّل التجريبي</Button>
+                    </Group>
+                </Stack>
+            </Modal>
         </Box>
     );
 }

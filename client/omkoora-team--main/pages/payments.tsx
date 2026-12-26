@@ -219,7 +219,7 @@ export default function Payments() {
                                     {row.status !== "accepted" && !isPaidOnline(row) && (
                                         <Group spacing="xs" position="right">
                                             {row.status === "waiting" && (
-                                                <PayOnlineButton size="xs" idPayment={row.id} available={row.online_payable} onError={(message) => notyf().error(message)} />
+                                                <PayOnlineButton size="xs" idPayment={row.id} available={row.online_payable} test={row.online_test} onError={(message) => notyf().error(message)} />
                                             )}
                                             <Button
                                                 size="xs"
@@ -263,7 +263,7 @@ export default function Payments() {
                     </Alert>
                     {/* «ادفع الآن» في الرئيسية يفتح هذه النافذة: الدفع بالبطاقة قبل رفع الإيصال. */}
                     {paying?.status === "waiting" && (
-                        <PayOnlineButton fullWidth mb="md" idPayment={paying.id} available={paying.online_payable} explain onError={(message) => notyf().error(message)} />
+                        <PayOnlineButton fullWidth mb="md" idPayment={paying.id} available={paying.online_payable} test={paying.online_test} explain onError={(message) => notyf().error(message)} />
                     )}
                     <Stack spacing="sm">
                         <TextInput

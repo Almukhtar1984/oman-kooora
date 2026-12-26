@@ -15,7 +15,7 @@ import {
 import { getImageUrl } from "../lib/helpers/image";
 import { errorMessage, normalizePin, PIN_LENGTH } from "../lib/helpers/signaturePin";
 import { claimYearOptions, defaultClaimYear } from "../lib/helpers/teamCertificate";
-import { isGatewayPayment, isPaidOnline } from "../lib/helpers/onlinePayment";
+import { isGatewayPayment, isPaidOnline, isTestPayment } from "../lib/helpers/onlinePayment";
 import { matchesPayment } from "../lib/helpers/paymentSearch";
 import { isRegistrationOver, isTeamActive } from "../lib/helpers/teamRegistration";
 import DataState from "../components/Loading/DataState";
@@ -65,6 +65,8 @@ export default function Payments() {
     const [billing, setBilling] = useState(false);
     const [rejecting, setRejecting] = useState<any>(null);
     const [rejectNote, setRejectNote] = useState("");
+    // دفعةٌ تجريبية بلا مال: اعتمادها يُتمّ الطلب بلا رسوم، فيُسأل عنه أولاً (مراجعة 2026-12-27).
+    const [testAccepting, setTestAccepting] = useState<any>(null);
 
     // المطالبة تبقى بعد الإغلاق حتى تنتهي حركة النافذة، فلا تومض فارغة وهي تختفي.
     const [withdrawing, setWithdrawing] = useState<any>(null);
@@ -205,7 +207,8 @@ export default function Payments() {
         });
     };
 
-    const onAccept = (row: any) => {
+    const onAccept = (row: any, { confirmedTest = false } = {}) => {
+        if (isTestPayment(row) && !confirmedTest) { setTestAccepting(row); return; }
         // إيصال الانتساب يُنشئ شهادةً: نافذةٌ تسأل عن سنتها إن لم تُعرف، وتعرض التوقيع الآن.
         if (certifiesOnAccept(row)) {
             setAccepting(row);
@@ -403,6 +406,40 @@ export default function Payments() {
                     </Stack>
                 </DataState>
             </Container>
+
+            <Modal
+                title="دفعة تجريبية — لم يُدفع مال"
+                size="md"
+                opened={Boolean(testAccepting)}
+                onClose={() => setTestAccepting(null)}
+                footer={
+                    <Box py={16} px={20} bg="slate.0">
+                        <Group position="right" spacing="xs">
+                            <Button
+                                color="red"
+                                onClick={() => {
+                                    setRejecting(testAccepting);
+                                    setRejectNote("دفعة تجريبية بلا مال — ادفع المبلغ فعلاً");
+                                    setTestAccepting(null);
+                                }}
+                            >
+                                رفضها وإعادتها للانتظار
+                            </Button>
+                            <Button
+                                variant="outline" color="gray"
+                                onClick={() => { const row = testAccepting; setTestAccepting(null); onAccept(row, { confirmedTest: true }); }}
+                            >
+                                اعتمادها رغم ذلك
+                            </Button>
+                        </Group>
+                    </Box>
+                }
+            >
+                <Text p={20} size="sm">
+                    دُفعت هذه المطالبة ببطاقة Paymob تجريبية، ولم يصل إلى حساب النادي أي مال.
+                    اعتمادها يُتمّ الطلب بلا رسوم. ارفضها لتعود بانتظار الدفع، إلا إن قصدت الإعفاء منها.
+                </Text>
+            </Modal>
 
             <Modal
                 title="مطالبة فريق برسوم"
