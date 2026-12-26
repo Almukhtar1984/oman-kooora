@@ -243,7 +243,7 @@ export const UpdateScorerMatch = ({ data, ...props }: Props) => {
                 <form onSubmit={onSubmit(onFormSubmit)} id="submit_form">
                     {values.scorersMatch.length === 0 && (
                         <Text size="sm" c="gray.5" ta="center" py={20}>
-                            لا يوجد هدافون. اضغط "إضافة هداف" لإدخال صف جديد.
+                            لا يوجد هدافون. اضغط «إضافة هداف» لإدخال صف جديد.
                         </Text>
                     )}
                     {values.scorersMatch.map((item: any, index: number) => (

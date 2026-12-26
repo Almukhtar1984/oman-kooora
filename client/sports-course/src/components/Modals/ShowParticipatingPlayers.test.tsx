@@ -99,7 +99,7 @@ describe("ShowParticipatingPlayers", () => {
         });
         // toolbar must be present once the list has rendered
         expect(screen.getByText(/تحديد الكل/)).toBeInTheDocument();
-        expect(screen.getByText(/طباعة/)).toBeInTheDocument();
+        expect(screen.getByText("طباعة جميع البطاقات")).toBeInTheDocument();
     });
 
     test("renders the empty state when no players match the team filter", async () => {
