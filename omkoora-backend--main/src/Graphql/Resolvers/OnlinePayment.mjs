@@ -11,6 +11,8 @@ import {
     accountKeys, activeAccount, findTeamTransaction, inquire, missingKeys, redirectionUrl, startPayment, webhookUrl,
 } from "../../Helpers/onlinePayments.mjs";
 import { keyProblem, lastFour, MODES, normalizeIntegrationId, PROVIDER } from "../../Helpers/paymob.mjs";
+import { accountForClaim, OWNER_PLATFORM, PLATFORM_IDS, platformAccountId } from "../../Helpers/paymentAccounts.mjs";
+import { PAYMENT_WAITING } from "../../Helpers/clubFees.mjs";
 import { decryptSecret, encryptSecret, isEncryptionConfigured } from "../../Helpers/Secrets.mjs";
 
 // حارسا الدور من accessScope.mjs، كبقية الكتابات.
@@ -34,8 +36,26 @@ const requireMode = (mode) => {
     return mode;
 };
 
-const accountId = (mode) => `${PROVIDER}-${mode}`;
-const accountOf = (mode) => PaymentGatewayAccount.findByPk(accountId(mode));
+const accountOf = (mode) => PaymentGatewayAccount.findByPk(platformAccountId(mode));
+
+// حساب المنصة لا يقبض مالاً حقيقياً (2026-12-27): «دون مرور الأموال عبر حساب منصة
+// الطموح». فوضعه الحقيقي لا تُحفظ له مفاتيح ولا يُفعَّل — المال إلى حساب كل جهة
+// (Helpers/paymentAccounts.mjs). ويبقى وضعه التجريبي لتجربة نادٍ بلا مال.
+const PLATFORM_LIVE_OFF = {
+    code: "PLATFORM_LIVE_OFF",
+    message: "الوضع الحقيقي لحساب المنصة موقوف: المال يُدفع إلى حساب النادي أو الفريق مباشرة، ولا يمرّ بحساب المنصة",
+};
+const refusePlatformLive = (mode) => {
+    if (mode === "live") throw new ApolloError(PLATFORM_LIVE_OFF.message, PLATFORM_LIVE_OFF.code);
+};
+
+/** هل تُدفع هذه المطالبة إلكترونياً؟ — سؤالٌ واحد لكل نادٍ في الطلب الواحد. */
+const payableFor = (context, claim) => {
+    const cache = context.__onlinePayable || (context.__onlinePayable = new Map());
+    const key = String(claim.id_club ?? "");
+    if (!cache.has(key)) cache.set(key, accountForClaim(claim).then(Boolean, () => false));
+    return cache.get(key);
+};
 
 const ENCRYPTED = ["secret_key", "hmac_secret", "api_key"];
 const KEY_FIELDS = ["secret_key", "public_key", "hmac_secret", "api_key"];
@@ -82,6 +102,14 @@ const guarded = async (name, work) => {
 };
 
 export const resolvers = {
+    RequestPayment: {
+        // زرّ «ادفع إلكترونياً» لهذه المطالبة: تنتظر الدفع، وناديها ربط حساباً مفعّلاً.
+        online_payable: async (claim, args, context) => {
+            if (claim?.status !== PAYMENT_WAITING) return false;
+            return payableFor(context || {}, claim);
+        },
+    },
+
     Query: {
         onlinePaymentAvailable: async (obj, args, context) => {
             // تعذّر السؤال يُخفي الزرّ ولا يُسقط صفحة المدفوعات: الإيصال باقٍ.
@@ -103,6 +131,7 @@ export const resolvers = {
                 PaymentGatewayEvent.findOne({ where: { source: "webhook" }, order: [["createdAt", "DESC"]] }),
             ]);
             return {
+                platform_live_off: true,
                 webhook_url: webhookUrl(),
                 redirection_url: redirectionUrl(),
                 accounts: MODES.map((mode, index) => accountView(mode, accounts[index])),
@@ -131,6 +160,7 @@ export const resolvers = {
         savePaymentGateway: (obj, { content }, context) => guarded("savePaymentGateway", async () => {
             requireSuperAdmin(context);
             const mode = requireMode(content.mode);
+            refusePlatformLive(mode);
             if (!isEncryptionConfigured()) {
                 throw new ApolloError("مفتاح التشفير غير مضبوط على الخادم — لا تُحفظ المفاتيح بلا تشفير", "ENCRYPTION_NOT_CONFIGURED");
             }
@@ -154,10 +184,12 @@ export const resolvers = {
                 if (patch.id_club && !(await Club.findByPk(patch.id_club))) throw new ApolloError("النادي غير موجود", "CLUB_NOT_FOUND");
             }
             if (!Object.keys(patch).length) throw new ApolloError("لم تُدخل شيئاً يُحفظ", "NOTHING_TO_SAVE");
+            if (KEY_FIELDS.some((field) => field in patch)) Object.assign(patch, { keys_updated_at: new Date(), last_tested_at: null, last_test_ok: null });
             patch.id_updated_by = context.user.id || null;
 
-            const account = await accountOf(mode)
-                || await PaymentGatewayAccount.create({ id: accountId(mode), provider: PROVIDER, mode, active: false });
+            const account = await accountOf(mode) || await PaymentGatewayAccount.create({
+                id: platformAccountId(mode), provider: PROVIDER, mode, owner_type: OWNER_PLATFORM, active: false,
+            });
             // حسابٌ مفعّل لا يُترك ناقصاً: محو رقم التكامل الوحيد يُسقط زرّ الدفع بصمت.
             const missing = missingKeys({ ...account.get({ plain: true }), ...patch });
             if (account.active && missing.length) {
@@ -174,25 +206,30 @@ export const resolvers = {
                 if (account) await account.update({ active: false, id_updated_by: context.user.id || null });
                 return { status: true, message: "أُوقف الدفع الإلكتروني — يبقى رفع الإيصال" };
             }
+            refusePlatformLive(mode);
             const missing = missingKeys(account);
             if (missing.length) throw new ApolloError(`أكمل أولاً: ${missing.join("، ")}`, "ACCOUNT_INCOMPLETE");
             // المفعّل واحد: تشغيل وضعٍ يوقف الآخر في المعاملة نفسها.
             await DB.transaction(async (transaction) => {
-                await PaymentGatewayAccount.update({ active: false }, { where: { id: MODES.map(accountId) }, transaction });
+                await PaymentGatewayAccount.update({ active: false }, { where: { id: PLATFORM_IDS }, transaction });
                 await account.update({ active: true, id_updated_by: context.user.id || null }, { transaction });
             });
             return {
                 status: true,
-                message: `فُعّل الوضع ${mode === "live" ? "الحقيقي" : "التجريبي"} — زرّ «ادفع إلكترونياً» يظهر `
-                    + (account.id_club ? "لفرق النادي المختار وحده" : "لكل الفرق"),
+                message: "فُعّل الوضع التجريبي — زرّ «ادفع إلكترونياً» (بلا مال) يظهر "
+                    + (account.id_club ? "لفرق النادي المختار وحده" : "لكل الفرق")
+                    + "، ما لم يربط ناديهم حسابه",
             };
         }),
 
         testPaymentGateway: (obj, { mode }, context) => guarded("testPaymentGateway", async () => {
             requireSuperAdmin(context);
-            const { secretKey, apiKey } = accountKeys(await accountOf(requireMode(mode)));
+            const account = await accountOf(requireMode(mode));
+            const { secretKey, apiKey } = accountKeys(account);
             if (!secretKey) return { ok: false, message: "احفظ المفتاح السري أولاً" };
-            return testKeys({ secretKey, apiKey });
+            const result = await testKeys({ secretKey, apiKey });
+            await account.update({ last_tested_at: new Date(), last_test_ok: Boolean(result.ok) });
+            return result;
         }),
     },
 };

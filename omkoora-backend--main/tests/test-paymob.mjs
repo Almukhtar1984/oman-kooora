@@ -1,4 +1,8 @@
-// الدفع الإلكتروني عبر Paymob — المرحلة الأولى (2026-12-21).
+// الدفع الإلكتروني عبر Paymob — المرحلة الأولى (2026-12-21)، وحساب كل جهة (2026-12-27).
+//
+// المال الحقيقي يُدفع إلى حساب النادي الذي أصدر المطالبة، لا إلى حساب المنصة: فمسارات
+// الوضع الحقيقي هنا على حساب «نادي الاختبار» نفسه (configure("live"))، ووضع المنصة
+// الحقيقي مرفوض. وحساب المنصة التجريبي باقٍ لتجربة نادٍ بلا مال.
 //
 // القرارات المحضة، ثم المحلِّلات ومدخل الإشعار نفسها على مخزنٍ في الذاكرة (كما في
 // test-team-certificates.mjs). وشبكة Paymob مستبدلة كلها: لا طلب يخرج، والمفاتيح مصنوعة.
@@ -19,6 +23,8 @@ const fees = await import("../src/Helpers/clubFees.mjs");
 const { canAdvance } = await import("../src/Helpers/requestFlow.mjs");
 const { advanceFlow } = await import("../src/Helpers/requestFlowRunner.mjs");
 const { resolvers } = await import("../src/Graphql/Resolvers/OnlinePayment.mjs");
+const { resolvers: accountResolvers } = await import("../src/Graphql/Resolvers/PaymentAccount.mjs");
+const { entityAccountId } = await import("../src/Helpers/paymentAccounts.mjs");
 const { resolvers: feeResolvers } = await import("../src/Graphql/Resolvers/ClubFees.mjs");
 const { mountPaymobWebhook } = await import("../src/Helpers/paymobWebhook.mjs");
 const { inquire } = await import("../src/Helpers/onlinePayments.mjs");
@@ -147,8 +153,9 @@ M.ActionLog.create = async (data) => data;
 M.User.findByPk = async (id) => ({ id, email: "team@example.com" });
 M.Players.update = async () => [1];
 M.Transfer.update = async () => [1];
-M.ClubManagement.findOne = async ({ where }) => ({ "p-club": { id_club: "club-a" } }[where.id_person] || null);
+M.ClubManagement.findOne = async ({ where }) => ({ "p-club": { id_club: "club-a", role: "1" } }[where.id_person] || null);
 M.Members.findOne = async ({ where }) => ({ "p-t1": { id_team: "t1" }, "p-t2": { id_team: "t2" }, "p-t9": { id_team: "t9" } }[where.id_person] || null);
+M.User.findAll = async () => [{ id: "u-super" }];
 
 // المعاملة: ما كُتب فيها يُمحى إن رمت. والمتزامنتان تمرّان واحدةً بعد الأخرى، كقفل الصفّ.
 let queue = Promise.resolve();
@@ -201,7 +208,8 @@ const club = () => ctx({ id: "u-club", id_person: "p-club", role: "2" });
 const team1 = () => ctx({ id: "u-t1", id_person: "p-t1", role: "3" });
 const team2 = () => ctx({ id: "u-t2", id_person: "p-t2", role: "3" });
 const team9 = () => ctx({ id: "u-t9", id_person: "p-t9", role: "3" });
-const Q = resolvers.Query, W = resolvers.Mutation, F = feeResolvers.Mutation;
+const Q = resolvers.Query, W = resolvers.Mutation, F = feeResolvers.Mutation, E = accountResolvers.Mutation;
+const CLUB_LIVE = entityAccountId("club", "club-a", "live");
 
 const reset = () => {
     for (const t of Object.values(T)) t.rows.length = 0;
@@ -212,9 +220,18 @@ const reset = () => {
     T.teams.add({ id: "t2", id_club: "club-a", name: "فريق الأمل" });
     T.teams.add({ id: "t9", id_club: "club-b", name: "فريق بعيد" });
 };
+const LIVE_KEYS = { ...KEYS, secret_key: "omn_sk_live_SECRETSECRET5555", public_key: "omn_pk_live_PUBLICPUBLIC6666" };
+// "test": حساب المنصة التجريبي (السوبر أدمن). "live": حساب «نادي الاختبار» الحقيقي، يربطه مديره.
 const configure = async (mode = "test", { active = true, ...over } = {}) => {
-    const keys = mode === "test" ? KEYS : { ...KEYS, secret_key: "omn_sk_live_SECRETSECRET5555", public_key: "omn_pk_live_PUBLICPUBLIC6666" };
-    await W.savePaymentGateway({}, { content: { mode, ...keys, integration_card: "4097558", ...over } }, superAdmin());
+    if (mode === "live") {
+        await E.saveMyPaymentAccount({}, { content: { mode, ...LIVE_KEYS, integration_card: "4097558", ...over } }, club());
+        if (active) {
+            await E.testMyPaymentAccount({}, { mode }, club());
+            await E.setMyPaymentAccountActive({}, { mode, active: true }, club());
+        }
+        return;
+    }
+    await W.savePaymentGateway({}, { content: { mode, ...KEYS, integration_card: "4097558", ...over } }, superAdmin());
     if (active) await W.setPaymentGatewayActive({}, { mode, active: true }, superAdmin());
 };
 const addClaim = (over = {}) => T.claims.add({
@@ -232,10 +249,10 @@ const app = express();
 mountPaymobWebhook(app);
 app.use((req, res) => res.status(418).json({ error: "behind the login middleware" }));
 const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
-const post = (body, query = "") => new Promise((resolve, reject) => {
+const post = (body, query = "", route = "/webhooks/paymob") => new Promise((resolve, reject) => {
     const data = typeof body === "string" ? body : JSON.stringify(body);
     const req = http.request({
-        port: server.address().port, host: "127.0.0.1", path: `/webhooks/paymob${query}`, method: "POST",
+        port: server.address().port, host: "127.0.0.1", path: `${route}${query}`, method: "POST",
         headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) },
     }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
     req.on("error", reject);
@@ -246,8 +263,10 @@ const eventFor = (tx, over = {}) => ({
     ...SAMPLE, id: ++nextTxn, amount_cents: tx.amount_minor, currency: "OMR",
     order: { id: Number(tx.gateway_order_id), merchant_order_id: tx.special_reference }, data: { message: "Approved" }, ...over,
 });
-const send = async (obj, { secret = KEYS.hmac_secret, hmac = P.signHmac(obj, secret) } = {}) => {
-    const status = await post({ type: "TRANSACTION", obj }, `?hmac=${hmac}`);
+// إشعار حساب النادي على رابطه هو (/webhooks/paymob/<رقمه>)، وحساب المنصة على الرابط الأول.
+let route = "/webhooks/paymob";
+const send = async (obj, { secret = KEYS.hmac_secret, hmac = P.signHmac(obj, secret), to = route } = {}) => {
+    const status = await post({ type: "TRANSACTION", obj }, `?hmac=${hmac}`, to);
     await tick();
     return status;
 };
@@ -292,9 +311,14 @@ await W.setPaymentGatewayActive({}, { mode: "test", active: true }, superAdmin()
 check("التفعيل يُظهر الزرّ للفريق", await Q.onlinePaymentAvailable({}, {}, team1()), true);
 check("ولا يُظهره للنادي", await Q.onlinePaymentAvailable({}, {}, club()), false);
 check("والمفعّل لا يُترك ناقصاً", await codeOf(() => W.savePaymentGateway({}, { content: { mode: "test", integration_card: "", integration_omannet: "" } }, superAdmin())), "ACCOUNT_INCOMPLETE");
-await configure("live");
-check("تفعيل الحقيقي يوقف التجريبي", T.accounts.rows.map((a) => [a.mode, a.active]), [["test", false], ["live", true]]);
-await W.setPaymentGatewayActive({}, { mode: "live", active: false }, superAdmin());
+// الوضع الحقيقي لحساب المنصة موقوف: المال لا يمرّ بحساب المنصة (2026-12-27).
+check("حساب المنصة الحقيقي: لا تُحفظ مفاتيحه ولا يُفعَّل", [
+    await codeOf(() => W.savePaymentGateway({}, { content: { mode: "live", ...LIVE_KEYS, integration_card: "1" } }, superAdmin())),
+    await codeOf(() => W.setPaymentGatewayActive({}, { mode: "live", active: true }, superAdmin())),
+    T.accounts.rows.filter((a) => a.mode === "live").length,
+], ["PLATFORM_LIVE_OFF", "PLATFORM_LIVE_OFF", 0]);
+check("والمنصة تقول ذلك لصفحتها", (await Q.paymentGateway({}, {}, superAdmin())).platform_live_off, true);
+await W.setPaymentGatewayActive({}, { mode: "test", active: false }, superAdmin());
 check("والإيقاف يُخفي الزرّ", await Q.onlinePaymentAvailable({}, {}, team1()), false);
 
 // حصر التجربة بنادٍ واحد
@@ -318,6 +342,7 @@ check("وانقطاع الشبكة لا يُقال عنه نجاح", (await W.te
 
 reset();
 await configure("live", { integration_omannet: "777" });
+route = `/webhooks/paymob/${CLUB_LIVE}`;
 claim = addClaim();
 calls = [];
 const opened = await start(claim);
@@ -330,10 +355,11 @@ check("وجسمه", calls[0].body, {
     items: [{ name: "رسوم إعارة لاعب", amount: 25500, quantity: 1 }],
     billing_data: { first_name: "فريق النجوم", last_name: "نادي الاختبار", email: "team@example.com", phone_number: "90000000", country: "OMN" },
     special_reference: tx.special_reference, expiration: 3600,
-    notification_url: "https://api.omkooora.com/webhooks/paymob",
+    notification_url: `https://api.omkooora.com/webhooks/paymob/${CLUB_LIVE}`,
     redirection_url: `https://team.omkooora.com/payment/result/${tx.id}`,
 });
 check("والمعاملة معلّقة برقمنا ورقم طلب Paymob", [tx.status, tx.special_reference, Boolean(tx.gateway_order_id), tx.amount_minor, tx.mode], ["pending", `omk-${tx.id}`, true, 25500, "live"]);
+check("وعلى حساب النادي الذي أصدرها، لا حساب المنصة", tx.id_account, CLUB_LIVE);
 check("والمطالبة لم تتغيّر", [claim.status, claim.payment_method], ["waiting", null]);
 
 check("مطالبة فريقٍ آخر", await codeOf(() => start(claim, team2())), "FORBIDDEN_PAYMENT");
@@ -473,6 +499,7 @@ check("والاسترجاع يُعلَّم ولا يمسّ المطالبة", [t
 
 // ── الوضع التجريبي: يُعلَّم، ويُردّ ──
 reset();
+route = "/webhooks/paymob";
 await configure("test");
 const trial = addClaim();
 await start(trial);
@@ -485,6 +512,7 @@ check("ويردّها النادي فتعود بلا أثر", [trial.status, tri
 // ═══════════════════════ «نتيجة الدفع» ═══════════════════════
 
 reset();
+route = `/webhooks/paymob/${CLUB_LIVE}`;
 await configure("live");
 const shown = onRoad();
 await start(shown.claim);

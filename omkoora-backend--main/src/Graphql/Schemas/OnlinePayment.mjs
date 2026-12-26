@@ -5,7 +5,7 @@ import {gql} from "apollo-server-express";
 export const typeDefs = gql`
 
     extend type Query {
-        # هل يظهر للفريق «ادفع إلكترونياً»؟ فقط حين يفعّل السوبر أدمن حساباً مكتملاً.
+        # هل لنادي هذا الفريق حسابٌ مفعّل؟ (وزرّ كل مطالبة من online_payable: قد يُصدرها نادٍ آخر.)
         onlinePaymentAvailable: Boolean! @auth(requires: user)
         # معاملة دفعٍ لهذا الفريق، برقمها. قراءةٌ لا تغيّر شيئاً.
         onlinePayment(ref: ID!): OnlinePayment @auth(requires: user)
@@ -46,6 +46,8 @@ export const typeDefs = gql`
     }
 
     type PaymentGateway {
+        # الوضع الحقيقي لحساب المنصة موقوف دائماً (2026-12-27): المال إلى حساب كل جهة.
+        platform_live_off: Boolean!
         webhook_url:     String!
         redirection_url: String!
         accounts:        [PaymentGatewayAccount!]!
@@ -98,5 +100,7 @@ export const typeDefs = gql`
         # وفارغٌ لما سُدّد بإيصال.
         payment_method: String
         gateway_txn_id: String
+        # تنتظر الدفع، وللنادي الذي أصدرها حسابٌ مفعّل: يظهر «ادفع إلكترونياً».
+        online_payable: Boolean!
     }
 `;

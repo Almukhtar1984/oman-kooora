@@ -19,6 +19,9 @@ import { CreateDirectNotification } from "./Notification.mjs";
 import { onGatewayPaid } from "./requestFlowRunner.mjs";
 import { decryptSecret } from "./Secrets.mjs";
 import {
+    accountForClaim, accountForClub, accountKeys, isPlatformAccount, missingKeys, NO_ENTITY_ACCOUNT,
+} from "./paymentAccounts.mjs";
+import {
     canPayOnline, claimName, METHOD_ONLINE, METHOD_ONLINE_TEST, PAYMENT_SUBMITTED, PAYMENT_WAITING,
 } from "./clubFees.mjs";
 import {
@@ -33,38 +36,25 @@ export const TX_FAILED = "failed";
 const INQUIRY_GAP_MS = 15000;
 
 export const WEBHOOK_ROUTE = "/webhooks/paymob";
-export const webhookUrl = () =>
-    `${(process.env.PUBLIC_API_URL || "https://api.omkooora.com").replace(/\/+$/, "")}${WEBHOOK_ROUTE}`;
+const apiBase = () => (process.env.PUBLIC_API_URL || "https://api.omkooora.com").replace(/\/+$/, "");
+
+/**
+ * رابط الإشعار. لحسابَي المنصة الرابط الأول كما هو، ولحساب كل جهة رابطه بمعرّفه في
+ * المسار (2026-12-27): به يُتحقق من الإشعار بسرّ ذلك الحساب وحده. في المسار لا في
+ * الاستعلام: Paymob تُلحق «?hmac=…» بالرابط.
+ */
+export const webhookUrl = (account = null) =>
+    `${apiBase()}${WEBHOOK_ROUTE}${account && !isPlatformAccount(account) ? `/${account.id}` : ""}`;
 export const redirectionUrl = (origin) => `${appUrl("team", origin)}/payment/result`;
 
 // ——— الحساب ———
+//
+// لمن يُدفع: Helpers/paymentAccounts.mjs — المطالبة إلى حساب النادي الذي أصدرها.
 
-/** مفاتيح الحساب مفكوكةً — لا تخرج من الخادم. */
-export const accountKeys = (account) => ({
-    secretKey: decryptSecret(account?.secret_key),
-    publicKey: account?.public_key || null,
-    hmacSecret: decryptSecret(account?.hmac_secret),
-    apiKey: decryptSecret(account?.api_key),
-    integrationIds: [account?.integration_card, account?.integration_omannet].filter(Boolean),
-});
+export { accountKeys, missingKeys };
 
-/** ما ينقص الحساب ليُدفع به — أسماءٌ تُعرض للسوبر أدمن. */
-export const missingKeys = (account) => {
-    const keys = accountKeys(account);
-    return [
-        !keys.secretKey && "المفتاح السري",
-        !keys.publicKey && "المفتاح العام",
-        !keys.hmacSecret && "سرّ HMAC",
-        !keys.integrationIds.length && "رقم التكامل",
-    ].filter(Boolean);
-};
-
-/** الحساب المفعّل المكتمل لفرق هذا النادي، أو null: لا زرّ ولا دفع. */
-export const activeAccount = async (idClub) => {
-    const account = await PaymentGatewayAccount.findOne({ where: { provider: PROVIDER, active: true } });
-    if (!account || missingKeys(account).length) return null;
-    return !account.id_club || String(account.id_club) === String(idClub) ? account : null;
-};
+/** الحساب الذي تُدفع إليه مطالبات هذا النادي، أو null: لا زرّ ولا دفع. */
+export const activeAccount = accountForClub;
 
 // ——— السجلّ ———
 
@@ -78,9 +68,21 @@ export const recordEvent = async ({ source, verified, payload, facts = null, typ
         ip: ip ? String(ip).slice(0, 64) : null,
     });
 
-/** الحسابات التي يصحّ بسرّها توقيع هذا الإشعار — فارغةٌ حين لا يصحّ بأيّها. */
-export const signingAccounts = async (obj, hmac) => {
-    const accounts = await PaymentGatewayAccount.findAll({ where: { provider: PROVIDER } });
+/**
+ * الحسابات التي يصحّ بسرّها توقيع هذا الإشعار — فارغةٌ حين لا يصحّ بأيّها.
+ *
+ * برقم حسابٍ (رابط الجهة): ذلك الحساب وحده. وبلا رقم (الرابط الأول): حسابا المنصة
+ * وحدهما — سرّ جهةٍ لا يُجرَّب على رابطٍ ليس رابطها. والموقوف يُقبل إشعاره: مالٌ قُبض
+ * قبل الإيقاف يُحتسب.
+ */
+export const signingAccounts = async (obj, hmac, { accountId = null } = {}) => {
+    let accounts;
+    if (accountId) {
+        const one = await PaymentGatewayAccount.findByPk(String(accountId).slice(0, 36));
+        accounts = one && one.provider === PROVIDER ? [one] : [];
+    } else {
+        accounts = (await PaymentGatewayAccount.findAll({ where: { provider: PROVIDER } })).filter(isPlatformAccount);
+    }
     return accounts
         .filter((account) => verifyHmac(obj, hmac, decryptSecret(account.hmac_secret)))
         .map((account) => account.id);
@@ -235,8 +237,9 @@ export const startPayment = async ({ idPayment, idTeam, idUser, origin }) => {
     const seen = canPayOnline(wanted, { idTeam });
     if (!seen.ok) refuse(seen);
 
-    const account = await activeAccount(wanted.id_club);
-    if (!account) refuse({ code: "ONLINE_PAYMENT_OFF", message: "الدفع الإلكتروني غير متاح الآن — ارفع إيصال التحويل" });
+    // إلى حساب النادي الذي أصدر المطالبة ويعتمدها — لا إلى حساب المنصة (paymentAccounts.mjs).
+    const account = await accountForClaim(wanted);
+    if (!account) refuse({ code: "ONLINE_PAYMENT_OFF", message: NO_ENTITY_ACCOUNT });
 
     // محاولةٌ سابقة قد تكون نجحت ولم يصل إشعارها: يُسأل عنها قبل أن يدفع الفريق ثانية.
     const previous = await PaymentTransaction.findOne({
@@ -281,7 +284,7 @@ export const startPayment = async ({ idPayment, idTeam, idUser, origin }) => {
             clubName: club?.name,
             email: user?.email,
             phone: team?.phone,
-            notificationUrl: webhookUrl(),
+            notificationUrl: webhookUrl(account),
             // في المسار لا في الاستعلام: Paymob تُلحق معطياتها بعد «?».
             redirectionUrl: `${redirectionUrl(origin)}/${tx.id}`,
         }));
