@@ -18,6 +18,8 @@ import {
     mayManageTeam, sameId,
 } from '../../Helpers/accessScope.mjs';
 import { generateMatchCode, matchOfficialEmail } from '../../Helpers/matchCode.mjs';
+import { callerTeamId } from '../../Helpers/clubScope.mjs';
+import { assertTeamsExist, leaguesForTeam, notifyClubTeams } from '../../Helpers/clubLeagues.mjs';
 
 
 dotenv.config();
@@ -463,33 +465,15 @@ export const resolvers = {
             }
         },
         allLeaguesTeam: async (obj, { idTeam }, context, info) => {
-            if (!idTeam) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
+            // حساب الفريق يرى «المسابقات» لفريقه هو، أيّاً كان المعرّف المُرسل.
+            const team = callerRole(context) === TEAM_ROLE ? await callerTeamId(context) : idTeam
+            if (!team) return []   // team-scoped: no team → no rows (avoids the undefined-where crash)
             try {
-                //Fetch participating teams and include the associated leagues
-                const participatingTeams = await ParticipatingTeams.findAll({
-                    where: {
-                        id_team: idTeam
-                    },
-                    include: [{
-                        model: League,
-                        as: 'league'  // Ensure this alias matches the one used in your association if any
-                    }]
-                });
-        
-                
-        
-                // Extract leagues from participating teams and log them
-                const leagues = participatingTeams.map(pt => {
-                    return pt.league; // Ensure this is correctly accessing the league data
-                });
-        
-                // Filter out null leagues (if any) and log the final leagues
-                const filteredLeagues = leagues.filter(league => league !== null);
-                // Return the list of leagues
-                return filteredLeagues;
+                // ما أُضيف إليه فريقاً مشاركاً، ودورات ناديه كلها (Helpers/clubLeagues.mjs).
+                return await leaguesForTeam(team)
             } catch (error) {
-                console.error("Error in allLeaguesTeam resolver:", error); // Log any error encountered
-                throw new ApolloError(error);
+                logger.error(`League.allLeaguesTeam: ${error?.message || error}`)
+                throw new ApolloError(error)
             }
         },
 
@@ -1784,6 +1768,8 @@ export const resolvers = {
                 if (adminEmail && adminEmail !== "") {
                     await upsertLeagueAdmin(league.id, adminEmail, adminPassword)
                 }
+                // دورة النادي تصل فرقه: تظهر في «المسابقات» ويصل كل فريقٍ إشعار.
+                void notifyClubTeams(league)
 
                 return await League.findByPk(league.id)
             } catch (error) {
@@ -1885,6 +1871,7 @@ export const resolvers = {
                 const rows = (content || []).filter((row) => row && row.id_team && row.id_team !== "" && row.id_league)
                 if (rows.length === 0) return []
                 await assertLeaguesNotEnded(rows.map((r) => r.id_league))
+                await assertTeamsExist(rows.map((r) => r.id_team))
 
                 // Never invite the same team into the same league twice. Guards
                 // against duplicate/over-invitation when the modal is submitted
@@ -1955,6 +1942,7 @@ export const resolvers = {
             try {
                 await assertParticipatingTeamsLeagueNotEnded((content || []).map((r) => r?.id))
                 await assertLeaguesNotEnded((content || []).map((r) => r?.id_league))
+                await assertTeamsExist((content || []).map((r) => r?.id_team))
 
                 let touched = 0
 
