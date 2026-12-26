@@ -5,6 +5,8 @@ import { Notyf } from "notyf";
 import { useEffect,useState } from "react";
 import { AllLeagues,useAllTeams,useUpdateParticipatingTeams,useDeleteParticipatingTeams } from "../../graphql";
 import Modal,{ Props as ModalProps } from "./Modal";
+import { leagueClubId, optionsFor, TeamOption, TeamScope, teamOptions } from "../../lib/helpers/teamScope";
+import { TeamScopeSwitch } from "./TeamScopeSwitch";
 
 const {Col} = Grid
 
@@ -15,13 +17,14 @@ type Props = {
 
 const ABC = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"]
 
-const category = ["الدرجة الاولى", "الدرجة الثاني", "الدرجة الثالثة"]
-
 export const UpdateParticipating = ({data, ...props}: Props) => {
     const {getInputProps, reset, onSubmit, values, insertListItem, removeListItem} = useForm({
         initialValues: {teams: []}
     });
-    const [allTeams, setAllTeams] = useState<{ label: string, value: string }[]>([]);
+    const [allTeams, setAllTeams] = useState<TeamOption[]>([]);
+    // دورة النادي تفتح على فرقه، وفرق الأندية الأخرى في التبويب الثاني.
+    const idClub = leagueClubId(data);
+    const [scope, setScope] = useState<TeamScope>("internal");
 
     const [getAllTeams] = useAllTeams();
 
@@ -76,20 +79,7 @@ export const UpdateParticipating = ({data, ...props}: Props) => {
         if (props.opened) {
             getAllTeams({
                 fetchPolicy: "cache-and-network",
-                onCompleted: ({allTeams}) => {
-                    const newAllTeams: { label: string, value: string }[] = []
-                    for (let i = 0; i < allTeams.length; i++) {
-                        const team = allTeams[i]
-                        const categoryLabel = category?.[team?.category - 1]
-                        const clubName = team?.club?.name
-                        const suffix = [clubName, categoryLabel].filter(Boolean).join(" - ")
-                        const label = suffix ? `${team.name} (${suffix})` : team.name
-
-                        newAllTeams.push({value: team.id, label})
-                    }
-
-                    setAllTeams(newAllTeams)
-                }
+                onCompleted: ({allTeams}) => setAllTeams(teamOptions(allTeams))
             })
         }
     }, [getAllTeams, props.opened])
@@ -129,6 +119,7 @@ export const UpdateParticipating = ({data, ...props}: Props) => {
     const closeModal = () => {
         props.onClose();
         reset();
+        setScope("internal");
     };
 
     return (
@@ -145,6 +136,7 @@ export const UpdateParticipating = ({data, ...props}: Props) => {
         >
 
             <Box style={({ colors }) => ({padding: 20})}>
+                <TeamScopeSwitch options={allTeams} idClub={idClub} value={scope} onChange={setScope} />
                 <form onSubmit={onSubmit(onFormSubmit)} id="submit_form">
                     <Grid gutter={20}>
                         {values.teams.map((item: any, index) => (
@@ -157,7 +149,7 @@ export const UpdateParticipating = ({data, ...props}: Props) => {
                                             withAsterisk
                                             searchable
                                             nothingFoundMessage="لا توجد نتائج"
-                                            data={allTeams}
+                                            data={optionsFor(allTeams, idClub, scope, item.id_team)}
                                             {...getInputProps(`teams.${index}.id_team`)}
                                         />
                                     </Col>

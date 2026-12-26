@@ -22,6 +22,12 @@ export const AllLeagues = gql`
                 email
             }
 
+            # نادي الدورة: به تُفرز «فرق النادي» عن «فرق خارجية».
+            club {
+                id
+                name
+            }
+
             participatingTeams {
                 id
                 group
