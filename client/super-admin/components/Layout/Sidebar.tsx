@@ -1,6 +1,6 @@
 import {createStyles, Navbar, ScrollArea, Image, Tooltip, Box} from '@mantine/core';
 import { useRouter } from 'next/router';
-import { IconHome, IconChartBar, IconRobot, IconArticle, IconFilePencil, IconMail, IconCreditCard } from "@tabler/icons";
+import { IconHome, IconChartBar, IconRobot, IconArticle, IconFilePencil, IconMail, IconCreditCard, IconBuildingBank } from "@tabler/icons";
 interface _params {
     language: string;
 }
@@ -210,6 +210,22 @@ const Sidebar = ({hidden, toggleSideBar, language}: Props) => {
                         }}
                     >
                         <IconCreditCard color={theme.colors.cyan[5]} />
+                    </a>
+                </Tooltip>
+
+                {/* حسابات الأندية والفرق في Paymob — المال إليها مباشرة (2026-12-27). */}
+                <Tooltip withArrow label={"حسابات الجهات"} position={"left"} zIndex={100}>
+                    <a
+                        className={cx(classes.link, { [classes.linkActive]: "/payment-accounts" === router.pathname })}
+                        href={"/payment-accounts"}
+                        key={"حسابات الجهات"}
+                        onClick={(event) => {
+                            event.preventDefault()
+                            router.push("/payment-accounts")
+                            toggleSideBar()
+                        }}
+                    >
+                        <IconBuildingBank color={theme.colors.cyan[5]} />
                     </a>
                 </Tooltip>
 

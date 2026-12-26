@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
 import Head from "next/head";
+import Link from "next/link";
 import {
     ActionIcon, Alert, Badge, Box, Button, Container, CopyButton, Group, Loader, Paper, PasswordInput, SegmentedControl,
     Select, Stack, Switch, Text, TextInput, ThemeIcon, Title,
 } from "@mantine/core";
 import {
-    IconAlertTriangle, IconCheck, IconCircleCheck, IconCopy, IconCreditCard, IconDeviceFloppy, IconInfoCircle,
+    IconAlertTriangle, IconBuildingBank, IconCheck, IconCircleCheck, IconCopy, IconCreditCard, IconDeviceFloppy, IconInfoCircle,
     IconPlugConnected,
 } from "@tabler/icons";
 import { Notyf } from "notyf";
@@ -15,6 +16,10 @@ import {
 } from "../graphql";
 
 // «الدفع الإلكتروني»: حساب المنصة في Paymob.
+//
+// منذ 2026-12-27 لا يقبض حساب المنصة مالاً حقيقياً: «دون مرور الأموال عبر حساب منصة
+// الطموح» (العميل). فوضعه الحقيقي موقوف في الخادم، وكل نادٍ وفريق يربط حسابه بنفسه
+// («حسابات الجهات»). ويبقى وضعه التجريبي لتجربة نادٍ بلا مال.
 //
 // لكل وضعٍ مفاتيحه: التجريبي للتجربة والحقيقي للمال، والمفعّل واحد. وبلا مفعّلٍ مكتمل
 // لا يرى أي فريق زرّ «ادفع إلكترونياً». والمفاتيح تُكتب هنا ولا تُعرض ثانية.
@@ -178,6 +183,16 @@ const PaymentGateway = () => {
                             }))}
                         />
 
+                        {mode === "live" && gateway.platform_live_off && (
+                            <Alert icon={<IconBuildingBank size={18} />} color="blue" radius="md" title="الوضع الحقيقي لحساب المنصة موقوف">
+                                <Text size="sm">
+                                    شرط العميل ألا يمرّ المال بحساب المنصة: كل نادٍ وفريق يربط حسابه في Paymob بنفسه من لوحته،
+                                    والمال يذهب إليه مباشرة.
+                                </Text>
+                                <Button component={Link} href="/payment-accounts" size="xs" variant="light" mt="sm">حسابات الجهات</Button>
+                            </Alert>
+                        )}
+
                         {mode === "test" && (
                             <Paper p="lg" radius="md" withBorder>
                                 <Group spacing={8} mb={4} noWrap>
@@ -205,6 +220,7 @@ const PaymentGateway = () => {
                             </Paper>
                         )}
 
+                        {!(mode === "live" && gateway.platform_live_off) && (<>
                         <Paper p="md" radius="md" withBorder>
                             <Group position="apart" noWrap>
                                 <Box>
@@ -281,6 +297,7 @@ const PaymentGateway = () => {
                                 </Alert>
                             )}
                         </Paper>
+                        </>)}
 
                         <Paper p="lg" radius="md" withBorder>
                             <Text weight={600} color="gray.8">روابط تُسجَّل في Paymob</Text>

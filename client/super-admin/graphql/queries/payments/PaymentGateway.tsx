@@ -4,6 +4,7 @@ import { gql } from "@apollo/client";
 export const PAYMENT_GATEWAY = gql`
     query PaymentGateway {
         paymentGateway {
+            platform_live_off
             webhook_url
             redirection_url
             last_event_at
