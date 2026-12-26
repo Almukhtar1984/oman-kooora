@@ -1,8 +1,9 @@
 import { MutationTuple, useMutation, useQuery } from "@apollo/client";
 import { OnlinePayment, OnlinePaymentAvailable, RefreshOnlinePayment, StartOnlinePayment } from "../../";
 
-export const useOnlinePaymentAvailable = () =>
-    useQuery<{ onlinePaymentAvailable: boolean }>(OnlinePaymentAvailable, { fetchPolicy: "cache-and-network" });
+/** هل لنادي الفريق حسابٌ مفعّل؟ — يُتخطّى حين تحمل المطالبة جوابها (online_payable). */
+export const useOnlinePaymentAvailable = (skip = false) =>
+    useQuery<{ onlinePaymentAvailable: boolean }>(OnlinePaymentAvailable, { fetchPolicy: "cache-and-network", skip });
 
 export const useStartOnlinePayment = (): MutationTuple<any, { idPayment: string }> =>
     useMutation<any, { idPayment: string }>(StartOnlinePayment);

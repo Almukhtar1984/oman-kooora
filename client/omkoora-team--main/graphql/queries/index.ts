@@ -31,3 +31,5 @@ export * from "./certificates";
 
 // اللوائح والأنظمة من نادي الفريق (العميل، 2026-12-24).
 export * from "./regulations";
+// حساب Paymob للجهة (2026-12-27).
+export * from "./paymentAccount";

@@ -1,6 +1,7 @@
 import { gql } from "@apollo/client";
 
-// الدفع الإلكتروني (2026-12-21): زرّه يظهر حين يفعّله السوبر أدمن وحده.
+// الدفع الإلكتروني (2026-12-21): هل لنادي الفريق حسابٌ مفعّل؟ وزرّ كل مطالبة من
+// online_payable — المال إلى حساب النادي الذي أصدرها (2026-12-27).
 export const OnlinePaymentAvailable = gql`
     query OnlinePaymentAvailable {
         onlinePaymentAvailable

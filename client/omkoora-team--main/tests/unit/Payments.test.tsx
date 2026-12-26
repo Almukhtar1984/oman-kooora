@@ -281,6 +281,35 @@ describe("صفحة المدفوعات (الفريق)", () => {
         expect(screen.queryByRole("button", { name: /الإيصال|ادفع/ })).not.toBeInTheDocument();
     });
 
+    // المال إلى حساب النادي الذي أصدر المطالبة (2026-12-27): الزرّ لكل مطالبة بحساب مُصدرها.
+    it("زرّ كل مطالبة بحساب مُصدرها، لا بنادي الفريق", async () => {
+        h.online = { onlinePaymentAvailable: false };
+        h.paymentsResult = {
+            data: { requestPayments: [
+                payment({ id: "pay-own", online_payable: false }),
+                payment({ id: "pay-other", label: "تسجيل في المسابقات", online_payable: true }),
+            ] },
+            loading: false,
+        };
+        h.startOnline.mockImplementation((opts: any) => opts.onCompleted({ startOnlinePayment: { id: "tx", checkout_url: "https://om.checkout.paymob.com/?x" } }));
+        renderPage();
+
+        const buttons = await screen.findAllByRole("button", { name: "ادفع إلكترونياً" });
+        expect(buttons).toHaveLength(1);
+        fireEvent.click(buttons[0]);
+        expect(h.startOnline.mock.calls[0][0].variables).toEqual({ idPayment: "pay-other" });
+    });
+
+    it("ونافذة الدفع تقول لماذا لا دفع إلكتروني حين لم يربط النادي حسابه", async () => {
+        h.online = { onlinePaymentAvailable: true };
+        h.paymentsResult = { data: { requestPayments: [payment({ online_payable: false })] }, loading: false };
+        renderPage();
+        await openDialog();
+
+        expect(await screen.findByText("هذه الجهة لم تربط حساب دفع إلكتروني بعد — ارفع إيصال التحويل")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "ادفع إلكترونياً" })).not.toBeInTheDocument();
+    });
+
     it("ولا يفتح شيئاً لمطالبة سُدّدت", async () => {
         h.query = { pay: "pay-1" };
         h.paymentsResult = { data: { requestPayments: [payment({ status: "submitted" })] }, loading: false };

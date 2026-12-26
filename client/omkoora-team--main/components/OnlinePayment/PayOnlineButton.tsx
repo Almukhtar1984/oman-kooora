@@ -1,27 +1,41 @@
-import { Button, ButtonProps } from "@mantine/core";
+import { Button, ButtonProps, Text } from "@mantine/core";
 import { CreditCard } from "tabler-icons-react";
 import { useRouter } from "next/router";
 import React, { useState } from "react";
 
 import { useOnlinePaymentAvailable, useStartOnlinePayment } from "../../graphql";
 
+// المال إلى حساب الجهة التي أصدرت المطالبة (2026-12-27): بلا حسابٍ مربوط لا زرّ.
+export const NO_ENTITY_ACCOUNT = "هذه الجهة لم تربط حساب دفع إلكتروني بعد — ارفع إيصال التحويل";
+
 interface Props extends Omit<ButtonProps, "children"> {
     idPayment: string;
+    /**
+     * من المطالبة نفسها (online_payable): للنادي الذي أصدرها حسابٌ مفعّل. وبلا قيمة
+     * (مطالبةٌ لم تُطلب فيها) يُسأل الخادم عن نادي الفريق كما كان.
+     */
+    available?: boolean | null;
+    /** يقول لماذا لا زرّ — في نافذة الدفع ولوحة الطلب، لا في كل سطرٍ من القائمة. */
+    explain?: boolean;
     onError: (message: string) => void;
 }
 
 /**
- * «ادفع إلكترونياً» — بجانب رفع الإيصال، ولا يظهر ما لم يُفعَّل الدفع الإلكتروني.
+ * «ادفع إلكترونياً» — بجانب رفع الإيصال، ولا يظهر ما لم يربط مُصدر المطالبة حسابه.
  * يأخذ الفريق إلى صفحة Paymob: بيانات البطاقة تُكتب هناك ولا تمرّ بالمنصة.
  */
-export function PayOnlineButton({ idPayment, onError, ...button }: Props) {
+export function PayOnlineButton({ idPayment, available, explain = false, onError, ...button }: Props) {
     const router = useRouter();
-    const { data } = useOnlinePaymentAvailable();
+    const known = available !== undefined && available !== null;
+    const { data } = useOnlinePaymentAvailable(known);
     const [start, { loading }] = useStartOnlinePayment();
     // يبقى الزرّ مشغولاً حتى تنتقل الصفحة، فلا تُفتح دفعتان بضغطتين.
     const [leaving, setLeaving] = useState(false);
 
-    if (!data?.onlinePaymentAvailable) return null;
+    const on = known ? Boolean(available) : Boolean(data?.onlinePaymentAvailable);
+    if (!on) {
+        return explain && (known || data) ? <Text size="xs" color="gray.6" mb="sm">{NO_ENTITY_ACCOUNT}</Text> : null;
+    }
 
     const pay = () => {
         if (loading || leaving) return;

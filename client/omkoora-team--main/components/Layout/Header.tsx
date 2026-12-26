@@ -135,7 +135,13 @@ const Header = (props: Props) => {
             ],
         },
         { path: '/messages', label: 'المراسلات', icon: <Inbox size={18} /> },
-        { path: '/expenses', label: 'المصروفات', icon: <Moneybag size={18} />},
+        {
+            path: '/expenses', label: 'المالية', icon: <Moneybag size={18} />,
+            children: [
+                { path: '/expenses', label: 'المصروفات' },
+                { path: '/online-payment', label: 'الدفع الإلكتروني', show: ["رئيس", "manager"].includes(String(userData?.person?.member?.classification || "")) },
+            ],
+        },
         { path: '/meetings', label: 'الاجتماعات', icon: <CalendarEvent size={18} /> },
         { path: '/blog', label: 'الأخبار', icon: <Article size={18} /> },
         { path: '/forms', label: 'الاستمارات', icon: <FileText size={18} /> },

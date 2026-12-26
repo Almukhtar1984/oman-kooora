@@ -14,6 +14,7 @@ export const RequestPayments = gql`
             reference_number
             payment_method
             gateway_txn_id
+            online_payable
             receipt
             note
             year

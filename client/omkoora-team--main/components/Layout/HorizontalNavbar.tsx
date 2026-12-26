@@ -169,6 +169,9 @@ const HorizontalNavbar = () => {
         }
     }, [userData])
 
+    // رأس الفريق (رئيسه، أو حسابه الأساسي «manager») يملك حساب الفريق في Paymob — كما يقرّر الخادم.
+    const isHead = ["رئيس", "manager"].includes(String(userData?.person?.member?.classification || ""));
+
     const hasPermission = (page: Pages, permissionVal: string) => {
         if (role && role === "1") return true;
         const permissionPage = permissions[page];
@@ -213,7 +216,14 @@ const HorizontalNavbar = () => {
             ],
         },
         { path: '/messages', label: 'المراسلات', icon: <Inbox size={20} />, show: hasPermission("inbox", "1") || hasPermission("outbox", "1"), also: ['/inbox', '/outbox'], badge: messagesPending },
-        { path: '/expenses', label: 'المصروفات', icon: <Moneybag size={18} />, show: true },
+        // المالية: المصروفات، وحساب الفريق في Paymob لرأسه وحده (2026-12-27).
+        {
+            path: '/expenses', label: 'المالية', icon: <Moneybag size={18} />, show: true,
+            children: [
+                { path: '/expenses', label: 'المصروفات' },
+                { path: '/online-payment', label: 'الدفع الإلكتروني', show: isHead },
+            ],
+        },
         { path: '/meetings', also: ['/meetings/minutes', '/meetings/decisions', '/meetings/decisions/[id]', '/meetings/reports', '/meetings/[id]'], label: 'الاجتماعات', icon: <CalendarEvent size={20} />, show: seesMeetings },
         { path: '/blog', label: 'الأخبار', icon: <Article size={20} />, show: hasPermission("blogs", "1") },
         { path: '/forms', label: 'الاستمارات', icon: <FileText size={20} />, show: hasPermission("forms", "1") },
