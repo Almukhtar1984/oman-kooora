@@ -45,7 +45,8 @@ import {
     resolversSignature,
     resolversTeamCertificate,
     resolversOnlinePayment,
-    resolversClubRegulation
+    resolversClubRegulation,
+    resolversPaymentAccount
 
 } from "./Resolvers/index.mjs"
 
@@ -89,7 +90,8 @@ import {
     typeDefsSignature,
     typeDefsTeamCertificate,
     typeDefsOnlinePayment,
-    typeDefsClubRegulation
+    typeDefsClubRegulation,
+    typeDefsPaymentAccount
 
 
 } from "./Schemas/index.mjs"
@@ -190,7 +192,7 @@ let schema = makeExecutableSchema({
         typeDefsForm, typeDefsPermission, typeDefsStadium, typeDefsLeague,typeSanction,typeActionLogs,typeNotification,typeExternal,typeStat,
         typeDefsEvent, typeCommittee, typeMemberPayment, typePortal, typeMobileStats, typeDefsAcademy, typeDefsStore, typeDefsAi,
         typeDefsPlayerRelease, typeDefsPendingRequests, typeDefsMembership, typeDefsClubFees, typeDefsRequestFlow,
-        typeDefsSignature, typeDefsTeamCertificate, typeDefsOnlinePayment, typeDefsClubRegulation
+        typeDefsSignature, typeDefsTeamCertificate, typeDefsOnlinePayment, typeDefsClubRegulation, typeDefsPaymentAccount
     ],
     resolvers: [
         resolvers, resolversUser, resolversClub, resolversTeam, resolversMembers, resolversPlayers, resolversTechnicalApparatus, resolversBlog,
@@ -198,7 +200,7 @@ let schema = makeExecutableSchema({
         resolversForm, resolversPermission, resolversStadium, resolversLeague,resolversSanction,resolversActionLogs,resolversNotification,resolversExternal,resolversStat,
         resolversEvent, resolversCommittee, resolversMemberPayment, resolversPortal, resolversMobileStats, resolversAcademy, resolversStore, resolversAi,
         resolversPlayerRelease, resolversPendingRequests, resolversMembership, resolversClubFees, resolversRequestFlow,
-        resolversSignature, resolversTeamCertificate, resolversOnlinePayment, resolversClubRegulation
+        resolversSignature, resolversTeamCertificate, resolversOnlinePayment, resolversClubRegulation, resolversPaymentAccount
     ],
 });
  

@@ -177,6 +177,12 @@ export const SHARED_MODULE_MUTATIONS = [
         modules: ["messages", "teams"],
         names: ["uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin"],
     },
+    // حساب Paymob للجهة (2026-12-27): للنادي من «الفرق» (رسومه ومطالباته)، وللفريق من
+    // «المصروفات» (تحصيلاته). فيكفيه أحدهما.
+    {
+        modules: ["teams", "finance"],
+        names: ["saveMyPaymentAccount", "setMyPaymentAccountActive", "testMyPaymentAccount"],
+    },
 ];
 
 const MODULE_OF = new Map(
