@@ -11,7 +11,7 @@ import dayjs from "dayjs";
 import { GiSoccerBall } from "react-icons/gi";
 import isInscriptionActive from "../../lib/helpers/isInscriptionActive"
 import { openPrint } from "../../lib/helpers/openPrint"
-import {LeagueCard} from "../Card/LeagueCard"
+import {CLUB_LEAGUE_LABEL, LeagueCard} from "../Card/LeagueCard"
 import { useMediaQuery } from "@mantine/hooks";
 //TeamParticipationAccptedModal
 const customStyles: TableStyles = {
@@ -93,7 +93,8 @@ export const LeaguesTabel = ({data, setSelectedData, setOpenShowGroupsModal, set
                             return 'N/A';
                     }
                 } else {
-                    return 'N/A';
+                    // دورةٌ لم يُضَف إليها الفريق لا تصل إلا من ناديه (allLeaguesTeam).
+                    return <Badge fw={500} color="blue" variant="light" title={CLUB_LEAGUE_LABEL}>دورة ناديك</Badge>;
                 }
             },
             width: "120px"

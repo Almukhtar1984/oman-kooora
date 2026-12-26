@@ -1,6 +1,6 @@
 import React from "react";
 import { MantineProvider } from "@mantine/core";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // «المسابقات» سقطت عند «فريق الطموح» (العميل، 2026-11-20): فريق «الخليج»
@@ -71,6 +71,19 @@ describe("«المسابقات» وفريقٌ محذوف في الدورة", () 
         ]);
         expect(screen.getByText("دورة أخرى")).toBeInTheDocument();
         expect(screen.getByText("دورة بلا قائمة")).toBeInTheDocument();
+    });
+
+    it("دورة ناديه التي لم يُضَف إليها تقول ذلك بدل N/A", () => {
+        // تصل الفريقَ لأنها من ناديه (العميل، 2026-12-27).
+        const own = { ...league, id: "l4", name: "بطولة النادي للناشئين", participatingTeams: [] };
+        h.mobile = false;
+        renderTable([own]);
+        expect(screen.getByText("دورة ناديك").closest("[title]")).toHaveAttribute("title", "دورة ناديك — لم يُضَف فريقك بعد");
+        expect(screen.queryByText("N/A")).not.toBeInTheDocument();
+        cleanup();
+        h.mobile = true;
+        renderTable([own]);
+        expect(screen.getByText("دورة ناديك — لم يُضَف فريقك بعد")).toBeInTheDocument();
     });
 
     it("على الجوال أيضاً", () => {

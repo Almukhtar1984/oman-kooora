@@ -22,6 +22,10 @@ import { openPrint } from "../../lib/helpers/openPrint";
 import React, { useState } from "react";
 import dayjs from "dayjs";
 
+
+// دورةٌ من نادي الفريق لم يُضَف إليها بعد — تصله لأنها من ناديه (العميل، 2026-12-27).
+export const CLUB_LEAGUE_LABEL = "دورة ناديك — لم يُضَف فريقك بعد";
+
 type Props = {
     data: any;
     key:any;
@@ -97,6 +101,11 @@ export const LeagueCard = ({
                                     {dayjs(data?.inscriptionExpiryDate).isAfter(dayjs()) ? "مفتوح" : "متوقف"}
                                 </Text>
                             </Text>
+                            {!team && (
+                                <Badge size="xs" radius="sm" color="blue" variant="light" style={{ marginTop: 4, width: "fit-content" }}>
+                                    {CLUB_LEAGUE_LABEL}
+                                </Badge>
+                            )}
                             {team?.status && team.status !== "waiting" && (
                                 <Badge
                                     size="xs"
