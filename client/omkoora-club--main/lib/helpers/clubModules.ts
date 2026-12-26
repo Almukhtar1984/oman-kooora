@@ -48,7 +48,7 @@ const PAGES: Record<App, Record<string, ModuleKey>> = {
         "/meetings": "meetings",
         "/blog": "news",
         "/forms": "forms", "/regulations": "forms",
-        "/expenses": "finance",
+        "/expenses": "finance", "/collections": "finance",
         "/leagues": "competitions",
     },
 };

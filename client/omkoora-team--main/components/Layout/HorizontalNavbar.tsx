@@ -221,6 +221,8 @@ const HorizontalNavbar = () => {
             path: '/expenses', label: 'المالية', icon: <Moneybag size={18} />, show: true,
             children: [
                 { path: '/expenses', label: 'المصروفات' },
+                // تحصيلات الفريق من أعضائه وداعميه (2026-12-27).
+                { path: '/collections', label: 'المدفوعات والمطالبات المالية' },
                 { path: '/online-payment', label: 'الدفع الإلكتروني', show: isHead },
             ],
         },

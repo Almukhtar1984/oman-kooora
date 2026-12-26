@@ -139,6 +139,7 @@ const Header = (props: Props) => {
             path: '/expenses', label: 'المالية', icon: <Moneybag size={18} />,
             children: [
                 { path: '/expenses', label: 'المصروفات' },
+                { path: '/collections', label: 'المدفوعات والمطالبات المالية' },
                 { path: '/online-payment', label: 'الدفع الإلكتروني', show: ["رئيس", "manager"].includes(String(userData?.person?.member?.classification || "")) },
             ],
         },

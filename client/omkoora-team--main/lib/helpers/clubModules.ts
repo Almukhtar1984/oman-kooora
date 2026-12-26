@@ -31,6 +31,7 @@ const PAGES: Record<App, Record<string, ModuleKey>> = {
         "/team": "teams", "/players": "teams", "/technicalApparatus": "teams",
         "/requests": "teams", "/tracking": "teams", "/players_transfer": "teams", "/players_loan": "teams",
         "/releases": "teams", "/payments": "teams", "/fees": "teams", "/certificates": "teams",
+        "/online-payment": "teams",
         "/members": "members", "/membership": "members", "/member_accounts": "members", "/assembly": "members",
         "/member_requirements": "members",
         "/messages": "messages", "/inbox": "messages", "/outbox": "messages",
@@ -47,7 +48,7 @@ const PAGES: Record<App, Record<string, ModuleKey>> = {
         "/meetings": "meetings",
         "/blog": "news",
         "/forms": "forms", "/regulations": "forms",
-        "/expenses": "finance",
+        "/expenses": "finance", "/collections": "finance",
         "/leagues": "competitions",
     },
 };

@@ -33,3 +33,6 @@ export * from "./certificates";
 export * from "./regulations";
 // حساب Paymob للجهة (2026-12-27).
 export * from "./paymentAccount";
+
+// «المدفوعات والمطالبات المالية» (2026-12-27).
+export * from "./collections";
