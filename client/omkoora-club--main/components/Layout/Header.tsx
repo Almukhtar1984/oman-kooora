@@ -167,6 +167,7 @@ const Header = (props: Props) => {
                 { path: '/payments', label: 'المدفوعات' },
                 { path: '/certificates', label: 'شهادات الانتساب' },
                 { path: '/fees', label: 'أسعار الرسوم' },
+                { path: '/online-payment', label: 'الدفع الإلكتروني', show: clubManagement?.role === "1" },
                 { path: '/member_requirements', label: 'مرفقات تسجيل العضو' },
             ],
         },

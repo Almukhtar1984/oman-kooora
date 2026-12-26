@@ -224,6 +224,8 @@ const HorizontalNavbar = () => {
                 // شهادة انتساب الفريق (العميل، 2026-12-20).
                 { path: '/certificates', label: 'شهادات الانتساب' },
                 { path: '/fees', label: 'أسعار الرسوم' },
+                // حساب النادي في Paymob — لمدير النادي وحده (2026-12-27).
+                { path: '/online-payment', label: 'الدفع الإلكتروني', show: role === "1" },
                 // «خلي النادي هو يكتب ايش المرفقات» (العميل، 2026-12-06).
                 { path: '/member_requirements', label: 'مرفقات تسجيل العضو' },
             ],
