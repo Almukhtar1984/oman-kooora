@@ -7,6 +7,7 @@ import {
     CalendarEvent,
     Article,
     FileText,
+    Gavel,
     ShieldLock,
     BuildingCommunity,
     Trophy,
@@ -213,6 +214,8 @@ const HorizontalNavbar = () => {
         { path: '/meetings', also: ['/meetings/minutes', '/meetings/decisions', '/meetings/decisions/[id]', '/meetings/reports', '/meetings/[id]'], label: 'الاجتماعات', icon: <CalendarEvent size={20} />, show: seesMeetings },
         { path: '/blog', label: 'الأخبار', icon: <Article size={20} />, show: hasPermission("blogs", "1") },
         { path: '/forms', label: 'الاستمارات', icon: <FileText size={20} />, show: hasPermission("forms", "1") },
+        // «اللوائح والأنظمة» من النادي (العميل، 2026-12-24): للاطلاع والتحميل، لكل حسابات الفريق.
+        { path: '/regulations', label: 'اللوائح والأنظمة', icon: <Gavel size={20} />, show: true },
         // الملاعب انتقلت إلى لوحة مستقلّة (stadium.omkooora.com) — أُزيلت من قائمة الفريق
         { path: '/leagues', label: 'المسابقات', icon: <GiTrophyCup size={20} />, show: true },
         { path: '/powers', label: 'الصلاحيات', icon: <ShieldLock size={20} />, show: hasPermission("permissions", "1") },

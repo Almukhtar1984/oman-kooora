@@ -1,6 +1,6 @@
 import { ActionIcon, Box, Button, Container, Flex, MantineTheme, Menu, Text, Tooltip, Divider, Burger, Drawer, Stack, Group, Avatar } from "@mantine/core";
 import React, { useEffect, useState } from "react";
-import { ChevronDown, Logout, Search, Lock, BellRinging, User, ShieldLock, Activity, Home, BallFootball, Users, Inbox, Send, CalendarEvent, Article, FileText } from "tabler-icons-react";
+import { ChevronDown, Logout, Search, Lock, BellRinging, User, ShieldLock, Activity, Home, BallFootball, Users, Inbox, Send, CalendarEvent, Article, FileText, Gavel } from "tabler-icons-react";
 import { useTheme } from "@emotion/react";
 import { useDisclosure } from "@mantine/hooks";
 import useStore from "../../store/useStore";
@@ -174,6 +174,7 @@ const Header = (props: Props) => {
         { path: '/meetings', label: 'الاجتماعات', icon: <CalendarEvent size={18} /> },
         { path: '/blog', label: 'الأخبار', icon: <Article size={18} /> },
         { path: '/forms', label: 'الاستمارات', icon: <FileText size={18} /> },
+        { path: '/regulations', label: 'اللوائح والأنظمة', icon: <Gavel size={18} /> },
         { path: '/powers', label: 'الصلاحيات', icon: <ShieldLock size={18} /> },
         { path: '/monitor', label: 'المراقبة', icon: <Activity size={18} /> }, 
     ];

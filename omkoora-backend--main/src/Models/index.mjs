@@ -75,6 +75,9 @@ import paymentGatewayAccountModel from './PaymentGatewayAccount.mjs';
 import paymentTransactionModel from './PaymentTransaction.mjs';
 import paymentGatewayEventModel from './PaymentGatewayEvent.mjs';
 import documentSignatureModel from './DocumentSignature.mjs';
+// اللوائح والأنظمة (العميل، 2026-12-24).
+import clubRegulationModel from './ClubRegulation.mjs';
+import clubRegulationVersionModel from './ClubRegulationVersion.mjs';
 import meetingTypeModel from './MeetingType.mjs';
 import meetingParticipantModel from './MeetingParticipant.mjs';
 import meetingAgendaItemModel from './MeetingAgendaItem.mjs';
@@ -167,6 +170,8 @@ const PaymentGatewayAccount = paymentGatewayAccountModel(DB, Sequelize);
 const PaymentTransaction = paymentTransactionModel(DB, Sequelize);
 const PaymentGatewayEvent = paymentGatewayEventModel(DB, Sequelize);
 const DocumentSignature = documentSignatureModel(DB, Sequelize);
+const ClubRegulation = clubRegulationModel(DB, Sequelize);
+const ClubRegulationVersion = clubRegulationVersionModel(DB, Sequelize);
 const MeetingType = meetingTypeModel(DB, Sequelize);
 const MeetingParticipant = meetingParticipantModel(DB, Sequelize);
 const MeetingAgendaItem = meetingAgendaItemModel(DB, Sequelize);
@@ -384,6 +389,12 @@ AttachmentBlog.belongsTo(Blog, { foreignKey: { name: 'id_blog' }, onDelete: 'CAS
 // Club 1 * Form
 Club.hasOne(Form, { foreignKey: { name: 'id_club' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
 Form.belongsTo(Club, { foreignKey: { name: 'id_club' }, onDelete: 'CASCADE', onUpdate: 'CASCADE'  });
+
+// Club 1 * ClubRegulation 1 * ClubRegulationVersion — اللائحة ونسخ ملفها.
+Club.hasMany(ClubRegulation, { foreignKey: { name: 'id_club' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
+ClubRegulation.belongsTo(Club, { foreignKey: { name: 'id_club' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' });
+ClubRegulation.hasMany(ClubRegulationVersion, { as: 'versions', foreignKey: { name: 'id_regulation' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
+ClubRegulationVersion.belongsTo(ClubRegulation, { as: 'regulation', foreignKey: { name: 'id_regulation' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' });
 
 // User 1 * Permission
 User.hasOne(Permission, { foreignKey: { name: 'id_user' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
@@ -655,6 +666,7 @@ export {
     MessageReceipt, MessageCounter,
     SignatureAsset, SignatureGrant, SignaturePin, MessageSignature, SignatureAuditLog,
     TeamCertificate, DocumentSignature,
+    ClubRegulation, ClubRegulationVersion,
     PaymentGatewayAccount, PaymentTransaction, PaymentGatewayEvent,
     MeetingType, MeetingParticipant, MeetingAgendaItem, MeetingFile, MeetingAuditLog,
     MeetingMinutes, MeetingMinutesVersion, MeetingMinutesSignature, MeetingMinutesNote, MeetingMinutesSubmission, MeetingTypeSetting,

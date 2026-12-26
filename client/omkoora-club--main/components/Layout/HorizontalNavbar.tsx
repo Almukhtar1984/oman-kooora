@@ -10,6 +10,7 @@ import {
     CalendarEvent,
     Article,
     FileText,
+    Gavel,
     BuildingCommunity,
     ShieldLock,
     Activity,
@@ -229,6 +230,8 @@ const HorizontalNavbar = () => {
         { path: LEAGUE_URL, label: 'المسابقات', icon: <Trophy size={20} />, external: true, show: true, module: "competitions" },
         { path: '/blog', label: 'الأخبار', icon: <Article size={20} />, show: hasPermission("blogs", "1") },
         { path: '/forms', label: 'الاستمارات', icon: <FileText size={20} />, show: hasPermission("forms", "1") },
+        // «اللوائح والأنظمة» (العميل، 2026-12-24): بفكرة الاستمارات، وبمفاتيح صلاحياتها.
+        { path: '/regulations', label: 'اللوائح والأنظمة', icon: <Gavel size={20} />, show: hasPermission("forms", "1") },
         { path: '/powers', label: 'الصلاحيات', icon: <ShieldLock size={20} />, show: hasPermission("permissions", "1") },
         { path: '/monitor', label: 'المراقبة', icon: <Activity size={20} />, show: hasPermission("monitor", "1") },
     ];

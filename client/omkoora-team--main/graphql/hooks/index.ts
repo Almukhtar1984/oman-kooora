@@ -28,3 +28,6 @@ export * from "./signatures";
 
 // شهادة انتساب الفريق لناديه (العميل، 2026-12-20).
 export * from "./certificates";
+
+// اللوائح والأنظمة من نادي الفريق (العميل، 2026-12-24).
+export * from "./regulations";

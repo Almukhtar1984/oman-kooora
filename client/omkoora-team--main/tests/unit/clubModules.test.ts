@@ -14,6 +14,10 @@ describe("أقسام النادي", () => {
         expect(moduleOfPage("club", "/team/[id]")).toBe("teams");
         expect(moduleOfPage("team", "/expenses")).toBe("finance");
         expect(moduleOfPage("team", "/leagues")).toBe("competitions");
+        // «اللوائح والأنظمة» (العميل، 2026-12-24) مع الاستمارات، في اللوحتين.
+        expect(moduleOfPage("club", "/regulations")).toBe("forms");
+        expect(moduleOfPage("team", "/regulations")).toBe("forms");
+        expect(closedModule("team", "/regulations", ["forms"])).toBe("forms");
         // الرئيسية والصلاحيات لا تتبع قسماً، فلا تُغلق أبداً.
         expect(moduleOfPage("club", "/")).toBeNull();
         expect(moduleOfPage("team", "/powers")).toBeNull();

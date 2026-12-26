@@ -16,7 +16,7 @@ export const CLUB_MODULES = [
     { key: "messages",     label: "المراسلات",                hint: "الرسائل الواردة والصادرة" },
     { key: "meetings",     label: "الاجتماعات والمحاضر",      hint: "الاجتماعات ومحاضرها" },
     { key: "news",         label: "الأخبار",                  hint: "أخبار النادي وفرقه" },
-    { key: "forms",        label: "الاستمارات",               hint: "الاستمارات والنماذج" },
+    { key: "forms",        label: "الاستمارات",               hint: "الاستمارات والنماذج، واللوائح والأنظمة" },
     { key: "finance",      label: "المصروفات",                hint: "مصروفات الفرق" },
     { key: "competitions", label: "المسابقات",                hint: "المسابقات والدوريات" },
 ];
@@ -156,7 +156,11 @@ export const MODULE_MUTATIONS = {
         "sendMinutesToClub", "receiveTeamMinutes", "reviewTeamMinutes", "approveTeamMinutes", "returnTeamMinutes",
     ],
     news: ["createBlog", "updateBlog", "deleteBlog", "draftNews", "generateMatchNews", "draftMatchNews"],
-    forms: ["createForm", "updateForm", "deleteForm"],
+    forms: [
+        "createForm", "updateForm", "deleteForm",
+        // «اللوائح والأنظمة» (العميل، 2026-12-24): «بفكرة الاستمارات نفسها»، ومكانها بجانبها.
+        "createClubRegulation", "updateClubRegulation", "setClubRegulationStatus", "deleteClubRegulation",
+    ],
     finance: ["createExpense", "updateExpense", "deleteExpense"],
     competitions: [
         "createParticipatingTeams", "updateParticipatingTeams", "deleteParticipatingTeams",
