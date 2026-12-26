@@ -184,6 +184,8 @@ await check("وما سواها صورٌ عامة أو ليست ملفاً مرف
     "RequestFile.photo", "Stadium.attachments", "Stadium.images", "Store.images", "Store.logo", "Team.logo",
     // شهادة الانتساب: شعار النادي العام، وصورتا التوقيع والختم data URL للفريق وناديه (كالخطاب).
     "TeamCertificate.clubLogo", "TeamCertificate.signatureImage", "TeamCertificate.stampImage",
+    // تحصيلات الفريق (2026-12-27): رقم الإيصال الإلكتروني نصٌّ (R-2612-…)، لا ملفٌ مرفوع.
+    "CollectionPayer.receipt_no", "CollectionReceipt.receipt_no",
 ].sort()));
 
 let schema = makeExecutableSchema({

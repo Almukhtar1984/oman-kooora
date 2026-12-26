@@ -13,7 +13,8 @@ import logger from "../Config/logger.mjs";
 import { appUrl } from "../Config/runtime.mjs";
 import { createIntention, inquireByOrder } from "../Config/paymob.mjs";
 import {
-    Club, PaymentGatewayAccount, PaymentGatewayEvent, PaymentTransaction, RequestPayment, Team, User,
+    Club, PaymentGatewayAccount, PaymentGatewayEvent, PaymentTransaction, RequestPayment, Team, TeamCollection,
+    TeamCollectionPayer, User,
 } from "../Models/index.mjs";
 import { CreateDirectNotification } from "./Notification.mjs";
 import { onGatewayPaid } from "./requestFlowRunner.mjs";
@@ -27,6 +28,7 @@ import {
 import {
     checkoutUrl, CURRENCY, intentionBody, matchProblem, PROVIDER, readTransaction, toMinorUnits, verifyHmac,
 } from "./paymob.mjs";
+import { COLLECTION_CANCELLED, PAYER_PAID, PURPOSE_COLLECTION, receiptNumber } from "./teamCollections.mjs";
 
 export const TX_PENDING = "pending";
 export const TX_PAID = "paid";
@@ -129,6 +131,7 @@ export const settle = async (facts, { accountIds }) => {
                 return { outcome: "failed", tx };
             }
             if (facts.outcome !== "success") return { outcome: facts.outcome, tx };
+            if (tx.purpose === PURPOSE_COLLECTION) return settleCollection(tx, facts, { transaction, locked });
 
             const claim = await RequestPayment.findByPk(tx.id_payment, { paranoid: false, ...locked });
             const paidAt = new Date();
@@ -163,18 +166,58 @@ export const settle = async (facts, { accountIds }) => {
     return result;
 };
 
+/**
+ * تحصيل فريق (2026-12-27): الدافع يُعلَّم مدفوعاً برقم إيصاله. والمال الذي وصل لا يضيع:
+ * دافعٌ دفع من قبل، أو مطالبةٌ أُلغيت بعد أن فُتحت صفحة الدفع — يُحتسب الدافع ما أمكن،
+ * وتُعلَّم المعاملة ليراها الفريق.
+ */
+const settleCollection = async (tx, facts, { transaction, locked }) => {
+    const payer = await TeamCollectionPayer.findByPk(tx.id_payment, locked);
+    const collection = payer ? await TeamCollection.findByPk(payer.id_collection, { transaction }) : null;
+    const paidAt = new Date();
+    // المبلغ الثابت يطابق ما طُلب؛ والمفتوح ما اختاره الداعم في هذه المعاملة نفسها.
+    const fixed = collection && collection.amount !== null && collection.amount !== undefined;
+    const open = Boolean(payer) && payer.status !== PAYER_PAID
+        && (!fixed || toMinorUnits(collection.amount) === Number(tx.amount_minor));
+    const attention = !payer ? "payer_missing"
+        : payer.status === PAYER_PAID ? "payer_already_paid"
+            : !open ? "amount_changed"
+                : collection?.status === COLLECTION_CANCELLED ? "collection_cancelled" : null;
+
+    await tx.update({ status: TX_PAID, gateway_txn_id: facts.txnId, paid_at: paidAt, failure_reason: null, attention }, { transaction });
+    if (open) {
+        await payer.update({
+            status: PAYER_PAID, paid_amount: tx.amount, paid_at: paidAt, gateway_txn_id: facts.txnId,
+            receipt_no: receiptNumber(tx, paidAt), id_transaction: tx.id, test: tx.mode === "test",
+        }, { transaction });
+    }
+    return { outcome: open ? "collected" : "collected_unapplied", tx, payer, collection };
+};
+
 // إشعارٌ مكرر بعد السداد بهذه المدة يُكمل مساراً توقّف. وقبلها قد يكون الأول ما زال
 // يحرّكه: إشعاران في لحظةٍ واحدة كانا يكتبان الحدث في الخط مرتين.
 const RESUME_AFTER_MS = 60000;
 
-const QUIET = ["paid", "duplicate", "failed", "pending"];
+const QUIET = ["paid", "collected", "duplicate", "failed", "pending"];
 
 /** ما بعد حفظ التسوية: الطريق والإشعارات. وتعثّرها لا يُضيع دفعةً حُفظت. */
-const afterSettle = async ({ outcome, tx, claim }, facts) => {
+const afterSettle = async ({ outcome, tx, claim, payer, collection }, facts) => {
     if (!QUIET.includes(outcome)) {
         logger.warn(`paymob: ${outcome} — order ${facts.orderId}, transaction ${facts.txnId}`);
     }
     try {
+        if (outcome === "collected" || outcome === "collected_unapplied") {
+            const sum = `${Number(tx.amount)} ر.ع`;
+            void CreateDirectNotification({
+                id_team: tx.id_team,
+                body: ((tx.mode === "live" ? "" : "[تجريبي — بلا مال] ") + (outcome === "collected"
+                    ? `${payer?.name || "دافع"} دفع ${sum} — «${collection?.title || "تحصيل"}» — إيصال ${payer?.receipt_no || "—"}`
+                    : `وصلت دفعة إلكترونية (${sum}) على «${collection?.title || "تحصيل"}» لدافعٍ دفع من قبل أو مطالبةٍ تغيّرت — رقم العملية ${facts.txnId}`)
+                ).slice(0, 255),
+            });
+            return;
+        }
+        if (tx?.purpose === PURPOSE_COLLECTION) return;
         if (outcome === "duplicate" && tx) {
             // إشعارٌ مكرر: لا أثر له — إلا طلباً دُفع ولم ينتقل على مساره، فيُنقل الآن.
             if (Date.now() - new Date(tx.paid_at).getTime() < RESUME_AFTER_MS) return;

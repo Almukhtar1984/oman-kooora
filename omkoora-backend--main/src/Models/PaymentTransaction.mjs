@@ -1,7 +1,11 @@
 // محاولة دفعٍ إلكتروني لمطالبةٍ واحدة. كل ضغطة «ادفع إلكترونياً» صفٌّ برقمه الفريد.
+//
+// purpose: claim — مطالبة رسوم (id_payment في request_payments)، أو collection — تحصيل فريق
+// (id_payment دافعٌ في team_collection_payers، 2026-12-27).
 export default (db, types) => {
     return db.define('paymentTransaction', {
         id: { type: types.UUID, defaultValue: types.UUIDV4, allowNull: false, primaryKey: true },
+        purpose: { type: types.STRING(20), allowNull: false, defaultValue: 'claim' },
         id_payment: { type: types.UUID, allowNull: false },
         id_team: { type: types.UUID, allowNull: false },
         id_club: { type: types.UUID, allowNull: true },

@@ -34,6 +34,7 @@ const developmentOrigins = [
     'http://localhost:3003',
     'http://localhost:3006',
     'http://localhost:3070',
+    'http://localhost:3012',
     'http://localhost:7001',
 ];
 
@@ -141,6 +142,7 @@ const appOrigins = {
     landing: [
         'https://omkooora.com',
         'https://news.omkooora.com',
+        'http://localhost:3012',
     ],
 };
 

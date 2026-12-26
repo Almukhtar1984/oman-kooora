@@ -74,6 +74,8 @@ import teamCertificateModel from './TeamCertificate.mjs';
 import paymentGatewayAccountModel from './PaymentGatewayAccount.mjs';
 import paymentTransactionModel from './PaymentTransaction.mjs';
 import paymentGatewayEventModel from './PaymentGatewayEvent.mjs';
+import teamCollectionModel from './TeamCollection.mjs';
+import teamCollectionPayerModel from './TeamCollectionPayer.mjs';
 import documentSignatureModel from './DocumentSignature.mjs';
 // اللوائح والأنظمة (العميل، 2026-12-24).
 import clubRegulationModel from './ClubRegulation.mjs';
@@ -169,6 +171,9 @@ const TeamCertificate = teamCertificateModel(DB, Sequelize);
 const PaymentGatewayAccount = paymentGatewayAccountModel(DB, Sequelize);
 const PaymentTransaction = paymentTransactionModel(DB, Sequelize);
 const PaymentGatewayEvent = paymentGatewayEventModel(DB, Sequelize);
+// تحصيلات الفريق (2026-12-27) — بلا علاقات: تُقرأ بمعرّفاتها.
+const TeamCollection = teamCollectionModel(DB, Sequelize);
+const TeamCollectionPayer = teamCollectionPayerModel(DB, Sequelize);
 const DocumentSignature = documentSignatureModel(DB, Sequelize);
 const ClubRegulation = clubRegulationModel(DB, Sequelize);
 const ClubRegulationVersion = clubRegulationVersionModel(DB, Sequelize);
@@ -667,7 +672,7 @@ export {
     SignatureAsset, SignatureGrant, SignaturePin, MessageSignature, SignatureAuditLog,
     TeamCertificate, DocumentSignature,
     ClubRegulation, ClubRegulationVersion,
-    PaymentGatewayAccount, PaymentTransaction, PaymentGatewayEvent,
+    PaymentGatewayAccount, PaymentTransaction, PaymentGatewayEvent, TeamCollection, TeamCollectionPayer,
     MeetingType, MeetingParticipant, MeetingAgendaItem, MeetingFile, MeetingAuditLog,
     MeetingMinutes, MeetingMinutesVersion, MeetingMinutesSignature, MeetingMinutesNote, MeetingMinutesSubmission, MeetingTypeSetting,
     MeetingDecision, MeetingDecisionUpdate

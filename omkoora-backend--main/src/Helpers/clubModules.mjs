@@ -161,7 +161,11 @@ export const MODULE_MUTATIONS = {
         // «اللوائح والأنظمة» (العميل، 2026-12-24): «بفكرة الاستمارات نفسها»، ومكانها بجانبها.
         "createClubRegulation", "updateClubRegulation", "setClubRegulationStatus", "deleteClubRegulation",
     ],
-    finance: ["createExpense", "updateExpense", "deleteExpense"],
+    finance: [
+        "createExpense", "updateExpense", "deleteExpense",
+        // تحصيلات الفريق (2026-12-27): «المدفوعات والمطالبات المالية».
+        "createTeamCollection", "addCollectionPayers", "cancelTeamCollection",
+    ],
     competitions: [
         "createParticipatingTeams", "updateParticipatingTeams", "deleteParticipatingTeams",
         "createParticipatingPlayers", "updateParticipatingPlayers", "deleteParticipatingPlayers",
