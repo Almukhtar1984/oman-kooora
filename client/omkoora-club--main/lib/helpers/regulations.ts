@@ -72,13 +72,26 @@ export const searchRegulations = <T extends Pick<Regulation, "title" | "descript
     });
 };
 
+/**
+ * لحظةٌ كما يكتبها الخادم (@date): «2026-12-27 03:26:25» بتوقيت مسقط بلا منطقة. تُقرأ
+ * +04:00 صراحةً — قراءتها بتوقيت المتصفح تجعلها ساعاتٍ في المستقبل أو الماضي خارج عُمان.
+ */
+export const muscatInstant = (value?: string | null): number => {
+    const text = String(value ?? "").trim();
+    if (!text) return NaN;
+    const plain = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$/.exec(text);
+    return new Date(plain ? `${plain[1]}T${plain[2]}+04:00` : text).getTime();
+};
+
 /** «جديدة»: وصلت الفرقَ في الأيام الأخيرة — نشرها النادي أو أصدر لها ملفاً جديداً. */
 export const RECENT_DAYS = 14;
+// فرق ساعة المتصفح عن الخادم بدقائق لا يُسقط «جديدة» عمّا نُشر الآن.
+const CLOCK_SKEW_MS = 10 * 60 * 1000;
 export const isRecent = (publishedAt?: string | null, now: Date = new Date(), days = RECENT_DAYS) => {
-    const at = publishedAt ? new Date(String(publishedAt).replace(" ", "T")).getTime() : NaN;
+    const at = muscatInstant(publishedAt);
     if (Number.isNaN(at)) return false;
     const age = now.getTime() - at;
-    return age >= 0 && age <= days * 24 * 60 * 60 * 1000;
+    return age >= -CLOCK_SKEW_MS && age <= days * 24 * 60 * 60 * 1000;
 };
 
 /** نصّ رفض الخادم كما كتبه — أو جملةٌ عامة. */

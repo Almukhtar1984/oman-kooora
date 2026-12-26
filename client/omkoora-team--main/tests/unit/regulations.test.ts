@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-    MAX_PDF_BYTES, formProblem, isPdfName, isRecent, pdfProblem, searchRegulations, serverMessage, statusLabel,
+    MAX_PDF_BYTES, formProblem, isPdfName, isRecent, muscatInstant, pdfProblem, searchRegulations, serverMessage, statusLabel,
 } from "../../lib/helpers/regulations";
 
 // اللوائح والأنظمة (العميل، 2026-12-24): PDF وحده، والعنوان مطلوب، والبحث بلا تشكيل.
@@ -47,11 +47,19 @@ describe("العرض", () => {
         expect(searchRegulations(rows, "  ")).toHaveLength(2);
     });
     it("«جديدة» في الأيام الأخيرة وحدها", () => {
-        const now = new Date("2026-12-27T10:00:00");
+        const now = new Date("2026-12-27T06:00:00Z"); // العاشرة صباحاً في مسقط
         expect(isRecent("2026-12-20 09:00:00", now)).toBe(true);
         expect(isRecent("2026-11-01 09:00:00", now)).toBe(false);
         expect(isRecent(null, now)).toBe(false);
         expect(isRecent("ليس تاريخاً", now)).toBe(false);
+    });
+    it("ووقت الخادم بتوقيت مسقط، أيّاً كان توقيت المتصفح", () => {
+        // نُشرت الساعة 03:26 في مسقط، والمتصفح في أوروبا الساعة 00:26 — اللحظة نفسها.
+        const now = new Date("2026-12-26T23:26:48Z");
+        expect(muscatInstant("2026-12-27 03:26:25")).toBe(Date.parse("2026-12-26T23:26:25Z"));
+        expect(isRecent("2026-12-27 03:26:25", now)).toBe(true);
+        expect(isRecent("2026-12-27 03:30:00", now)).toBe(true);   // فرق دقائق في الساعة
+        expect(isRecent("2026-12-27 09:00:00", now)).toBe(false);  // في المستقبل فعلاً
     });
     it("رفض الخادم بنصّه", () => {
         expect(serverMessage({ graphQLErrors: [{ message: "ملف اللائحة يجب أن يكون PDF" }] })).toBe("ملف اللائحة يجب أن يكون PDF");

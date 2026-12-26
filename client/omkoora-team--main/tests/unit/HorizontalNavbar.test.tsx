@@ -94,3 +94,32 @@ describe("سهما شريط الصفحات", () => {
         expect(scrollBy.mock.calls[0][0].behavior).toBe("smooth");
     });
 });
+
+describe("الصفحة التي أنت فيها", () => {
+    const rect = (left: number, width: number) =>
+        ({ left, right: left + width, width, top: 0, bottom: 40, height: 40, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
+    // الشريط من 0 إلى 1000، والصفحة النشطة حيث يقول الاختبار.
+    const place = (left: number, width = 129) => vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: HTMLElement) { return this.hasAttribute("data-active") ? rect(left, width) : rect(0, 1000); });
+
+    afterEach(() => { vi.restoreAllMocks(); h.pathname = "/"; });
+
+    it("لا تبقى تحت السهم: تُجلب إلى الوسط ولو وقعت داخل الشريط", () => {
+        // «اللوائح والأنظمة» ظهرت «اللوائح والأ»: من 7 إلى 136، والسهم من 16 إلى 52.
+        measure(2400, 1000, -700);
+        h.pathname = "/regulations";
+        place(7);
+        bar();
+        // والمقاس هنا ثابتٌ لا يتبع التمرير، فقد يُسأل الشريط مرّتين — والجواب واحد: إلى الوسط.
+        expect(scrollBy).toHaveBeenCalled();
+        expect(scrollBy.mock.calls.every(([arg]) => arg.left === 7 + 129 / 2 - 500)).toBe(true);
+    });
+
+    it("والظاهرة كلها لا يتحرّك الشريط من أجلها", () => {
+        measure(2400, 1000, -700);
+        h.pathname = "/regulations";
+        place(300);
+        bar();
+        expect(scrollBy).not.toHaveBeenCalled();
+    });
+});

@@ -135,6 +135,9 @@ const useStyles = createStyles((theme) => ({
 
 type Pages = "members" | "technicals" | "players" | "assembly" | "inbox" | "outbox" | "meeting" | "forms" | "permissions" | "expenses" | "complaints" | "blogs";
 
+// عرض ما يغطّيه سهمٌ من طرف الشريط: الزرّ 36 وبُعده عن الطرف 16.
+const ARROW_ZONE = 56;
+
 const HorizontalNavbar = () => {
     const { classes, cx, theme } = useStyles();
     const router = useRouter();
@@ -259,7 +262,11 @@ const HorizontalNavbar = () => {
 
         const box = el.getBoundingClientRect();
         const item = active.getBoundingClientRect();
-        if (item.left >= box.left && item.right <= box.right) return;
+        if (!item.width) return; // لم يُرسم بعد: لا مقاس يُبنى عليه
+        // والسهمان فوق طرفي الشريط: صفحةٌ تحت أحدهما مقصوصةٌ وإن وقعت داخله، فتُجلب
+        // إلى الوسط هي أيضاً — «اللوائح والأنظمة» ظهرت «اللوائح والأ» تحت السهم.
+        const edge = railOverflows(el) ? ARROW_ZONE : 0;
+        if (item.left >= box.left + edge && item.right <= box.right - edge) return;
         el.scrollBy({ left: item.left + item.width / 2 - (box.left + box.width / 2) });
     }, [router.pathname, visible.length]);
 
