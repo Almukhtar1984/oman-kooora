@@ -116,6 +116,8 @@ export const AddListPlayers = ({ data, ...props }: Props) => {
                             {typeof result.duplicates === "number" ? <List.Item>مكرّر (تم تخطّيه): <b>{result.duplicates}</b></List.Item> : null}
                             {result.failed ? <List.Item>تعذّر إدخال: <b>{result.failed}</b></List.Item> : null}
                             {typeof result.total === "number" ? <List.Item>إجمالي الصفوف: <b>{result.total}</b></List.Item> : null}
+                            {result.birthUpdated ? <List.Item>حُدّث تاريخ الميلاد: <b>{result.birthUpdated}</b></List.Item> : null}
+                            {result.birthUnread ? <List.Item>تاريخ ميلاد لم يُقرأ (حُفظ فارغاً): <b>{result.birthUnread}</b></List.Item> : null}
                         </List>
                         <Text size="xs" color="gray.6" mt={6}>افتح صفحة الفريق ← تبويب «الأعضاء» ← «اللاعبين» لمشاهدة القائمة المستوردة.</Text>
                         <Text size="xs" color="orange.8" mt={4}>لا حاجة لإعادة الاستيراد — تكراره لن يضيف اللاعبين مرّة أخرى.</Text>

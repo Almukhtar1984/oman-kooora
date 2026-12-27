@@ -93,6 +93,10 @@ type UploadPlayersSheetResult {
   duplicates: Int
   failed: Int
   total: Int
+  # خانة ميلاد مكتوبة لا تُقرأ: حُفظت فارغة.
+  birthUnread: Int
+  # لاعبٌ في الفريق نفسه بالرقم المدني نفسه: كان تاريخه فارغاً أو مقلوب اليوم والشهر فأصلحه الملف.
+  birthUpdated: Int
 }
 
 type UploadAssemblySheetResult {

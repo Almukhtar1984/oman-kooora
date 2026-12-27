@@ -9,6 +9,8 @@ export const UploadPlayersSheet = gql`
       duplicates
       failed
       total
+      birthUnread
+      birthUpdated
     }
   }
 `;

@@ -3,7 +3,6 @@ import sequelize from 'sequelize';
 import dotenv from 'dotenv'
 import path from "path";
 import { v4 as UUID } from 'uuid';
-import xlsx from 'xlsx';
 import fs from 'fs';
 import logger from "../../Config/logger.mjs";
 import db from "../../Config/DBContact.mjs";
@@ -38,8 +37,9 @@ import { assertTeamInCallerClub, callerClubId, callerTeamId } from "../../Helper
 import { CLUB, SUPER_ADMIN, TEAM, assertRole, forbid } from "../../Helpers/accessScope.mjs";
 import { clubBulkProblem } from "../../Helpers/memberAccess.mjs";
 import { allocateMembershipNumbers, lockCounter } from "../../Helpers/membershipNumber.mjs";
+import { readPlayerSheet, repairedBirth } from "../../Helpers/playerSheet.mjs";
 import {
-    cleanPhone, findHeaderCol, planMemberSheet, readMemberSheet, splitArabicName, toDateOnly,
+    cleanPhone, findHeaderCol, planMemberSheet, readMemberSheet, splitArabicName,
 } from "../../Helpers/memberSheet.mjs";
 import { APPROVED, openingStage } from "../../Helpers/requestFlow.mjs";
 import {__dirname} from "../../app.mjs";
@@ -283,9 +283,9 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
     for await (const chunk of stream) chunks.push(chunk);
     const buffer = Buffer.concat(chunks);
 
-    const workbook = xlsx.read(buffer, { type: "buffer" });
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rows = xlsx.utils.sheet_to_json(sheet, { header: 1, raw: false });
+    // خانة تاريخ الميلاد من قيمتها: عرض Excel القصير «3/25/08» كان يُقرأ يوماً/شهراً
+    // فيُحفظ فارغاً أو مقلوباً (Helpers/playerSheet.mjs). وما سواها كما كان.
+    const { rows, birthAt } = readPlayerSheet(buffer);
 
     // Locate the header row (must contain a name column of some kind).
     let headerIdx = -1;
@@ -352,6 +352,9 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
 
     // Skip civil ids already present so re-runs don't duplicate people.
     let created = 0, duplicates = 0, failed = 0, total = 0;
+    // birthUnread: خانة ميلاد مكتوبة لا تُقرأ (تُحفظ فارغة). birthUpdated: لاعبٌ في هذا
+    // الفريق أصلح الملفُ تاريخه (كان فارغاً أو مقلوب اليوم والشهر).
+    let birthUnread = 0, birthUpdated = 0, membersBirthUpdated = 0;
 
     for (let i = headerIdx + 1; i < rows.length; i++) {
       const row = rows[i] || [];
@@ -366,10 +369,29 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
       const civil = cap(val(row, idxCivil), 50) || null;
       if (!first_name && !civil) continue; // empty row
       total++;
+      const { text: birthText, birth } = birthAt(i, idxBirth);
+      if (birthText && !birth) birthUnread++;
 
       if (civil) {
         const exists = await Person.findOne({ where: { card_number: civil } });
-        if (exists) { duplicates++; continue; }
+        if (exists) {
+          duplicates++;
+          // إعادة رفع الملف تصلح تاريخاً أفسده الخلل — للاعبٍ في هذا الفريق وحده، وسجلّ
+          // عضويته في نادي الفريق بالشرط نفسه. لاعبٌ في فريقٍ آخر لا يُلمس.
+          const inTeam = birth && await Players.findOne({ where: { id_person: exists.id, id_team: teamId } });
+          if (inTeam) {
+            const fixed = repairedBirth(exists.date_birth, birth);
+            if (fixed) { await exists.update({ date_birth: fixed }); birthUpdated++; }
+            if ((fixed || String(exists.date_birth ?? "").trim()) === birth && team?.id_club) {
+              const members = await Assembly.findAll({ where: { card_number: civil, id_club: team.id_club } });
+              for (const member of members) {
+                const memberFixed = repairedBirth(member.date_birth, birth);
+                if (memberFixed) { await member.update({ date_birth: memberFixed }); membersBirthUpdated++; }
+              }
+            }
+          }
+          continue;
+        }
       } else if (existingNames.has(nameKey(first_name, second_name, third_name, tribe))) {
         duplicates++; continue;
       }
@@ -379,7 +401,7 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
           first_name: first_name || "", second_name: second_name || "", third_name: third_name || "", tribe: tribe || "",
           card_number: civil,
           phone: cap(cleanPhone(val(row, idxPhone)) || "", 15),
-          date_birth: (toDateOnly(val(row, idxBirth)) || ""),
+          date_birth: birth || "",
         });
         const player = await Players.create({
           id_person: person.id, id_team: teamId, activity: "", player_center: "", job: "", type: "internal",
@@ -407,11 +429,11 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
       }
     }
 
-    logger.info(`uploadPlayersSheet: created ${created}, duplicates ${duplicates}, failed ${failed}, total ${total}`);
+    logger.info(`uploadPlayersSheet: created ${created}, duplicates ${duplicates}, failed ${failed}, total ${total}, birthUnread ${birthUnread}, birthUpdated ${birthUpdated}, membersBirthUpdated ${membersBirthUpdated}`);
     return {
       numberOfPersonCreated: created,
       numberOfPersonRefused: duplicates + failed,
-      created, duplicates, failed, total,
+      created, duplicates, failed, total, birthUnread, birthUpdated,
     };
   } catch (error) {
     logger.error(`uploadPlayersSheet error: ${error?.message}`);
