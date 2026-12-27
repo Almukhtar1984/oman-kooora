@@ -15,6 +15,7 @@ import {
     SUBMITTED, CLUB_PROCESSING, CANCELLED,
 } from "../../Helpers/requestFlow.mjs";
 import { pendingApprover } from "../../Helpers/transferFlow.mjs";
+import { normalizeCardNumber } from "../../Helpers/memberRegistration.mjs";
 import { feeLabel, feeTypeFor, isPaidOnline } from "../../Helpers/clubFees.mjs";
 import { memberFile, playerFile, releaseFile, teamFile, transferFile } from "../../Helpers/requestFile.mjs";
 import { parseRequirements } from "../../Helpers/memberRegistration.mjs";
@@ -364,6 +365,48 @@ export const resolvers = {
             } catch (error) {
                 logger.error(`RequestFlow.requestFlow: ${error?.message || error}`);
                 throw new ApolloError(error);
+            }
+        },
+
+        // البحث بالرقم المدني (2026-12-27): لحساب النادي وحده، في طلبات ناديه كما يراها في
+        // «مسار الطلبات» — طلباته، وانتقالاتٌ يخرج منها لاعبه. يعود بالمعرّفات وحدها.
+        requestFlowsByCard: async (obj, { card }, context) => {
+            try {
+                const idClub = await actingClubId(context);
+                const digits = normalizeCardNumber(card);
+                if (!idClub || !/^\d{4,}$/.test(digits)) return [];
+
+                const [assemblies, people] = await Promise.all([
+                    Assembly.findAll({ where: { card_number: digits }, attributes: ["id"], paranoid: false }),
+                    Person.findAll({ where: { card_number: digits }, attributes: ["id"] }),
+                ]);
+                const players = people.length
+                    ? await Players.findAll({ where: { id_person: people.map((p) => p.id) }, attributes: ["id"], paranoid: false })
+                    : [];
+                const playerIds = players.map((p) => p.id);
+                const [transfers, releases] = playerIds.length
+                    ? await Promise.all([
+                        Transfer.findAll({ where: { id_player: playerIds }, attributes: ["id"], paranoid: false }),
+                        PlayerRelease.findAll({ where: { id_player: playerIds }, attributes: ["id"] }),
+                    ])
+                    : [[], []];
+                const subjects = [
+                    assemblies.length && { entity_type: "assembly", entity_id: assemblies.map((a) => a.id) },
+                    playerIds.length && { entity_type: "player", entity_id: playerIds },
+                    transfers.length && { entity_type: "transfer", entity_id: transfers.map((t) => t.id) },
+                    releases.length && { entity_type: "player_release", entity_id: releases.map((r) => r.id) },
+                ].filter(Boolean);
+                if (!subjects.length) return [];
+
+                const outgoing = await Transfer.findAll({ where: { id_club_from: idClub }, attributes: ["id"] });
+                const scope = outgoing.length
+                    ? { [Op.or]: [{ id_club: idClub }, { entity_type: "transfer", entity_id: outgoing.map((row) => row.id) }] }
+                    : { id_club: idClub };
+                const flows = await RequestFlow.findAll({ where: { [Op.and]: [{ [Op.or]: subjects }, scope] }, attributes: ["id"] });
+                return flows.map((flow) => flow.id);
+            } catch (error) {
+                logger.error(`RequestFlow.requestFlowsByCard: ${error?.message || error}`);
+                throw new ApolloError("تعذّر البحث بالرقم المدني");
             }
         },
 

@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
     getFlow: vi.fn(),
     flowResult: { data: undefined as any, loading: false },
     advance: vi.fn(),
+    findByCard: vi.fn(),
+    cardResult: { data: undefined as any },
     deleteAttachment: vi.fn(),
     removeDocument: vi.fn(),
     notyfError: vi.fn(),
@@ -41,6 +43,7 @@ vi.mock("../../graphql", () => ({
     useRequestFlow: () => [h.getFlow, h.flowResult],
     useRequestFlowStages: () => ({ data: { requestFlowStages: STAGES }, loading: false }),
     useAdvanceRequestFlow: () => [h.advance, { loading: false }],
+    useRequestFlowsByCard: () => [h.findByCard, h.cardResult],
     useDeleteMemberAttachment: () => [h.deleteAttachment, { loading: false }],
     useRemoveMemberDocument: () => [h.removeDocument, { loading: false }],
     useAllTeams: () => [vi.fn(), { data: { allTeam: [] } }],
@@ -135,6 +138,7 @@ const pick = async (input: HTMLElement, label: string) => {
 beforeEach(() => {
     routerQuery.current = {};
     vi.clearAllMocks();
+    h.cardResult = { data: undefined };
     h.flowsResult = { data: { myRequestFlows: [flow(), atTeam] }, loading: false };
     h.flowResult = { data: { requestFlow: flow({
         events: [{ id: "e1", stage: "submitted", label: "مقدم من الفريق", note: null, actor: "team", createdAt: "2026-10-28 09:10" }],
@@ -369,7 +373,7 @@ describe("لوحة مسار الطلبات (النادي)", () => {
         renderPage();
 
         // اختيار الكل، ثم اعتماد ما سُدّد.
-        fireEvent.click(await screen.findByLabelText("تحديد كل ما يقبل قراراً جماعياً (2)"));
+        fireEvent.click(await screen.findByLabelText("تحديد كل الظاهر مما يقبل قراراً جماعياً (2)"));
         fireEvent.click(await screen.findByRole("button", { name: "اعتماد نهائي (2)" }));
 
         await waitFor(() => expect(h.advance).toHaveBeenCalledTimes(2));
@@ -385,7 +389,7 @@ describe("لوحة مسار الطلبات (النادي)", () => {
         h.advance.mockResolvedValue({ data: { advanceRequestFlow: { ok: true } } });
         renderPage();
 
-        fireEvent.click(await screen.findByLabelText("تحديد كل ما يقبل قراراً جماعياً (2)"));
+        fireEvent.click(await screen.findByLabelText("تحديد كل الظاهر مما يقبل قراراً جماعياً (2)"));
         expect(screen.getByText(/1 طلب بلا سعر معلن/)).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "مطالبة بالسعر المعلن (1)" }));
 
@@ -399,7 +403,7 @@ describe("لوحة مسار الطلبات (النادي)", () => {
         h.advance.mockResolvedValue({ data: { advanceRequestFlow: { ok: true } } });
         renderPage();
 
-        fireEvent.click(await screen.findByLabelText("تحديد كل ما يقبل قراراً جماعياً (2)"));
+        fireEvent.click(await screen.findByLabelText("تحديد كل الظاهر مما يقبل قراراً جماعياً (2)"));
         fireEvent.click(screen.getByRole("button", { name: "إعفاء من الرسوم (2)" }));
         const confirm = await screen.findByRole("button", { name: "تأكيد الإعفاء" });
         expect(confirm).toBeDisabled();
@@ -413,5 +417,128 @@ describe("لوحة مسار الطلبات (النادي)", () => {
             { id: "flow-5", to: "paid_review", reason: "إعارة مجانية" },
         ]);
         await waitFor(() => expect(h.notyfSuccess).toHaveBeenCalledWith("أُعفي 2 طلبات من الرسوم — بانتظار اعتمادك النهائي"));
+    });
+});
+
+// البحث والقبول المبدئي الجماعي (2026-12-27).
+describe("البحث في مسار الطلبات، والقبول المبدئي جماعياً", () => {
+    const nahda = { id: "team-n", name: "فريق النهضة" };
+    const salam = { id: "team-s", name: "فريق السلام" };
+    const member = (id: string, subject: string, team: any, over: any = {}) => flow({
+        id, entity_id: `${id}-entity`, subject, team,
+        request_type: "member_registration", request_label: "تسجيل عضو جديد", entity_type: "assembly",
+        ...over,
+    });
+    const m1 = member("m1", "أحمد بن سالم", nahda, { suggestedAmount: 5 });
+    const m2 = member("m2", "يوسف بن علي", salam, { suggestedAmount: 3 });
+    const m3 = member("m3", "سعيد بن خلفان", nahda, { suggestedAmount: null });
+
+    it("واسم الفريق على كل بطاقة", async () => {
+        h.flowsResult = { data: { myRequestFlows: [m1, m2] }, loading: false };
+        renderPage();
+        expect(await screen.findByText("الفريق: فريق النهضة")).toBeInTheDocument();
+        expect(screen.getByText("الفريق: فريق السلام")).toBeInTheDocument();
+    });
+
+    it("ويُبحث بالاسم كما يُكتب: بلا همزة، وبالتاء المربوطة هاءً، وبالفريق", async () => {
+        h.flowsResult = { data: { myRequestFlows: [m1, m2] }, loading: false };
+        renderPage();
+        const box = await screen.findByLabelText("بحث في الطلبات");
+
+        fireEvent.change(box, { target: { value: "احمد" } });
+        expect(screen.getByText("أحمد بن سالم")).toBeInTheDocument();
+        expect(screen.queryByText("يوسف بن علي")).not.toBeInTheDocument();
+
+        fireEvent.change(box, { target: { value: "النهضه" } });
+        expect(screen.getByText("أحمد بن سالم")).toBeInTheDocument();
+        expect(screen.queryByText("يوسف بن علي")).not.toBeInTheDocument();
+
+        fireEvent.change(box, { target: { value: "زياد" } });
+        expect(await screen.findByText("لا طلب يطابق البحث")).toBeInTheDocument();
+        // الاسم يُطابق في الذاكرة، فلا يُسأل الخادم عنه.
+        expect(h.findByCard).not.toHaveBeenCalled();
+    });
+
+    it("والرقم المدني بالأرقام العربية يُسأل عنه الخادم داخل نطاق النادي", async () => {
+        h.flowsResult = { data: { myRequestFlows: [m1, m2] }, loading: false };
+        h.cardResult = { data: { requestFlowsByCard: ["m2"] } };
+        renderPage();
+
+        fireEvent.change(await screen.findByLabelText("بحث في الطلبات"), { target: { value: "٩٨٧٦٥٤٣٢" } });
+
+        await waitFor(() => expect(h.findByCard).toHaveBeenCalledWith({ variables: { card: "98765432" } }));
+        expect(screen.getByText("يوسف بن علي")).toBeInTheDocument();
+        expect(screen.queryByText("أحمد بن سالم")).not.toBeInTheDocument();
+    });
+
+    it("والرقم المدني لا يُحمل مع القائمة", async () => {
+        const { print } = await import("graphql");
+        const { MyRequestFlows } = await import("../../graphql/queries/requestFlow/RequestFlow");
+        expect(print(MyRequestFlows)).not.toMatch(/card/i);
+    });
+
+    it("وقائمة «الفريق» تحصر الطلبات في فريق", async () => {
+        h.flowsResult = { data: { myRequestFlows: [m1, m2, m3] }, loading: false };
+        renderPage();
+
+        await pick(await screen.findByPlaceholderText("كل الفرق"), "فريق السلام");
+
+        await waitFor(() => expect(screen.queryByText("أحمد بن سالم")).not.toBeInTheDocument());
+        expect(screen.getByText("يوسف بن علي")).toBeInTheDocument();
+        expect(screen.queryByText("سعيد بن خلفان")).not.toBeInTheDocument();
+    });
+
+    it("و«تحديد الكل» للظاهر وحده، وتغيير البحث يُسقط ما خفي من التحديد", async () => {
+        h.flowsResult = { data: { myRequestFlows: [m1, m2, m3] }, loading: false };
+        h.advance.mockResolvedValue({ data: { advanceRequestFlow: { ok: true } } });
+        renderPage();
+        const box = await screen.findByLabelText("بحث في الطلبات");
+
+        fireEvent.change(box, { target: { value: "النهضة" } });
+        fireEvent.click(await screen.findByLabelText("تحديد كل الظاهر مما يقبل قراراً جماعياً (2)"));
+        expect(screen.getByText("2 محدّدة")).toBeInTheDocument();
+
+        fireEvent.change(box, { target: { value: "أحمد" } });
+        expect(await screen.findByText("1 محدّدة")).toBeInTheDocument();
+        // وما سقط لا يعود بعودته إلى الظهور.
+        fireEvent.change(box, { target: { value: "" } });
+        expect(screen.getByText("1 محدّدة")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "قبول مبدئي (1)" }));
+        fireEvent.click(await screen.findByRole("button", { name: "تأكيد القبول" }));
+        await waitFor(() => expect(h.advance).toHaveBeenCalledTimes(1));
+        expect(h.advance.mock.calls[0][0].variables).toEqual({ id: "m1", to: "club_processing" });
+    });
+
+    it("والقبول المبدئي جماعياً بنافذة تقول العدد والمجموع، ولا يشمل الانتقالات", async () => {
+        const transfer = flow({ id: "tr-1", entity_type: "transfer", entity_id: "transfer-9", request_type: "transfer", request_label: "انتقال لاعب", subject: "حمد بن راشد", team: salam });
+        h.flowsResult = { data: { myRequestFlows: [m1, m2, m3, transfer] }, loading: false };
+        h.advance.mockResolvedValue({ data: { advanceRequestFlow: { ok: true } } });
+        renderPage();
+
+        // الانتقال يمضي بسلسلة الناديين، فلا يُحدَّد مع غيره.
+        fireEvent.click(await screen.findByLabelText("تحديد كل الظاهر مما يقبل قراراً جماعياً (3)"));
+        fireEvent.click(screen.getByRole("button", { name: "قبول مبدئي (3)" }));
+
+        expect(await screen.findByText(/يُطالَب فريق كلٍّ من 2 طلبات تلقائياً بسعر ناديك لنوعه — المجموع 8 ر.ع/)).toBeInTheDocument();
+        expect(screen.getByText(/1 طلب بلا سعر في قائمة أسعارك/)).toBeInTheDocument();
+        expect(h.advance).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole("button", { name: "تأكيد القبول" }));
+        await waitFor(() => expect(h.advance).toHaveBeenCalledTimes(3));
+        expect(h.advance.mock.calls.map((call: any) => call[0].variables)).toEqual([
+            { id: "m1", to: "club_processing" }, { id: "m2", to: "club_processing" }, { id: "m3", to: "club_processing" },
+        ]);
+        await waitFor(() => expect(h.notyfSuccess).toHaveBeenCalledWith("قُبل 3 طلبات مبدئياً — وطولبت الفرق بمجموع 8 ر.ع"));
+    });
+
+    it("و«رجوع» في النافذة لا يقبل شيئاً", async () => {
+        h.flowsResult = { data: { myRequestFlows: [m1, m2] }, loading: false };
+        renderPage();
+        fireEvent.click(await screen.findByLabelText("تحديد كل الظاهر مما يقبل قراراً جماعياً (2)"));
+        fireEvent.click(screen.getByRole("button", { name: "قبول مبدئي (2)" }));
+        fireEvent.click(await screen.findByRole("button", { name: "رجوع" }));
+        await waitFor(() => expect(screen.queryByRole("button", { name: "تأكيد القبول" })).not.toBeInTheDocument());
+        expect(h.advance).not.toHaveBeenCalled();
     });
 });

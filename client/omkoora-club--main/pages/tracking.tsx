@@ -1,17 +1,20 @@
 import {
-    Affix, Badge, Box, Button, Checkbox, Chip, Container, Group, Modal, Paper, SegmentedControl, Select, Stack, Text,
-    Textarea, Title,
+    Affix, Alert, Badge, Box, Button, Checkbox, Chip, Container, Group, Modal, Paper, SegmentedControl, Select, Stack, Text,
+    Textarea, TextInput, Title,
 } from "@mantine/core";
-import { Coin, Route } from "tabler-icons-react";
+import { Coin, Route, Search } from "tabler-icons-react";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import React, { useEffect, useMemo, useState } from "react";
 import { Notyf } from "notyf";
 
-import { useAdvanceRequestFlow, useMyRequestFlows } from "../graphql";
+import { useAdvanceRequestFlow, useMyRequestFlows, useRequestFlowsByCard } from "../graphql";
 import DataState from "../components/Loading/DataState";
 import { RequestTrackDrawer } from "../components/RequestTrack";
-import { AWAITING_PAYMENT, APPROVED, PAID_REVIEW, WAIVER_SUGGESTIONS, bulkMoves } from "../lib/helpers/requestFlow";
+import {
+    AWAITING_PAYMENT, APPROVED, CLUB_PROCESSING, PAID_REVIEW, WAIVER_SUGGESTIONS, acceptSummary, bulkMoves, cardQuery, feeTitle,
+    matchesFlow,
+} from "../lib/helpers/requestFlow";
 
 // مسار الطلبات — لوحة النادي على الطريق الواحد.
 //
@@ -56,7 +59,13 @@ export default function Tracking() {
     const [picked, setPicked] = useState<string[]>([]);
     const [busy, setBusy] = useState<string | null>(null);
     const [waiving, setWaiving] = useState(false);
+    const [accepting, setAccepting] = useState(false);
     const [reason, setReason] = useState("");
+    // البحث وفريقه (2026-12-27): داخل كل تبويب، والرقم المدني على الخادم.
+    const [search, setSearch] = useState("");
+    const [teamFilter, setTeamFilter] = useState<string | null>(null);
+    const [findByCard, { data: cardData }] = useRequestFlowsByCard();
+    const card = cardQuery(search);
 
     const [getFlows, { data, loading }] = useMyRequestFlows();
     const [advance] = useAdvanceRequestFlow();
@@ -73,7 +82,8 @@ export default function Tracking() {
         getFlows({ variables, fetchPolicy: "cache-and-network" });
     }, [type, getFlows]);
 
-    const rows = data?.myRequestFlows || [];
+    // ثابتةٌ بين الرسمات، فلا يُعاد الترشيح والتحديد مع كل رسمة.
+    const rows = useMemo(() => data?.myRequestFlows || [], [data]);
 
     // ما ينتظر قرار النادي — وهو ما تُفتح عليه اللوحة: دوره على الطريق، أو دوره
     // في سلسلة الناديين لطلبٍ يخرج منه لاعبه.
@@ -83,33 +93,57 @@ export default function Tracking() {
         [rows]
     );
 
-    const shown = useMemo(() => {
+    const inTab = useMemo(() => {
         if (filter === "mine") return mine;
         if (filter === "team") return rows.filter((row: any) => !row.done && row.actor === "team");
         if (filter === "done") return rows.filter((row: any) => row.done);
         return rows;
     }, [rows, mine, filter]);
 
+    // الرقم المدني يُسأل عنه الخادم بعد أن يكفّ الكاتب عن الكتابة.
+    useEffect(() => {
+        if (!card) return undefined;
+        const timer = setTimeout(() => { void findByCard({ variables: { card } }); }, 300);
+        return () => clearTimeout(timer);
+    }, [card, findByCard]);
+    const cardIds = useMemo(() => new Set(card ? cardData?.requestFlowsByCard || [] : []), [card, cardData]);
+
+    const teams = useMemo(() => {
+        const map = new Map<string, string>();
+        rows.forEach((row: any) => { if (row.team?.id) map.set(row.team.id, row.team.name || "—"); });
+        return Array.from(map.entries()).map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, "ar"));
+    }, [rows]);
+
+    const shown = useMemo(() => inTab.filter((row: any) => (!teamFilter || row.team?.id === teamFilter)
+        && (card ? cardIds.has(row.id) || matchesFlow(row, search) : matchesFlow(row, search))), [inTab, teamFilter, card, cardIds, search]);
+
     const notyf = () => new Notyf({ position: { x: "right", y: "bottom" } });
 
     useEffect(() => { setPicked([]); }, [filter, type]);
+    // «تحديد الكل» يشمل الظاهر وحده، وتغيير البحث يُسقط من التحديد ما لم يعد ظاهراً.
+    useEffect(() => {
+        const visible = new Set(shown.map((row: any) => row.id));
+        setPicked((list) => (list.every((id) => visible.has(id)) ? list : list.filter((id) => visible.has(id))));
+    }, [shown]);
 
     const toggle = (id: string) =>
         setPicked((list) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]));
 
     const selectable = useMemo(() => shown.filter((row: any) => {
         const moves = bulkMoves(row);
-        return moves.approve || moves.bill || moves.waive;
+        return moves.accept || moves.approve || moves.bill || moves.waive;
     }), [shown]);
     const allPicked = selectable.length > 0 && selectable.every((row: any) => picked.includes(row.id));
 
     // ما يجوز في المحدّد من كل قرار — قد يجتمع فيه ما سُدّد وما لم يُطالَب به بعد.
     const chosen = useMemo(() => {
         const rowsPicked = rows.filter((row: any) => picked.includes(row.id));
-        const by = (move: "approve" | "bill" | "waive") => rowsPicked.filter((row: any) => bulkMoves(row)[move]);
-        return { approve: by("approve"), bill: by("bill"), waive: by("waive") };
+        const by = (move: "accept" | "approve" | "bill" | "waive") => rowsPicked.filter((row: any) => bulkMoves(row)[move]);
+        return { accept: by("accept"), approve: by("approve"), bill: by("bill"), waive: by("waive") };
     }, [rows, picked]);
-    const unpriced = chosen.waive.length - chosen.bill.length;
+    // ما قُبل مبدئياً ولا سعر له: يُطالَب به من مساره بمبلغه، أو يُعفى.
+    const unpriced = chosen.waive.filter((row: any) => row.stage === CLUB_PROCESSING && !bulkMoves(row).bill).length;
+    const summary = acceptSummary(chosen.accept);
 
     // كل طلب يمضي بقراره هو على الطريق — والخادم يردّ ما لا يجوز منها بسببه.
     const runBulk = async (key: string, list: any[], variablesFor: (row: any) => any, success: (n: number) => string) => {
@@ -136,6 +170,16 @@ export default function Tracking() {
         if (done) notyf().success(success(done));
         if (failed.length) notyf().error(`تعذّر ${failed.length}: ${Array.from(new Set(failed)).join("، ")}`);
         refresh();
+    };
+
+    // القبول المبدئي جماعياً: كلٌّ يُطالَب تلقائياً بسعر النادي لنوعه، وما لا سعر له يبقى
+    // مقبولاً مبدئياً.
+    const acceptPicked = async () => {
+        setAccepting(false);
+        await runBulk("accept", chosen.accept,
+            (row) => ({ id: row.id, to: CLUB_PROCESSING }),
+            // المجموع يُقال حين مضت كلها؛ وإن تعذّر بعضها فالعدد وحده، والخطأ يُقال بجانبه.
+            (n) => `قُبل ${count(n)} مبدئياً${n === summary.count && summary.billed ? ` — وطولبت الفرق بمجموع ${summary.total} ر.ع` : ""}`);
     };
 
     const approvePicked = () => runBulk("approve", chosen.approve,
@@ -176,6 +220,24 @@ export default function Tracking() {
                         </Text>
                     </Box>
                     <Group spacing="xs" align="flex-end">
+                        <TextInput
+                            placeholder="اسم العضو أو الفريق أو الرقم المدني"
+                            icon={<Search size={16} />}
+                            value={search}
+                            onChange={(event) => setSearch(event.currentTarget.value)}
+                            w={260}
+                            aria-label="بحث في الطلبات"
+                        />
+                        <Select
+                            placeholder="كل الفرق"
+                            value={teamFilter}
+                            onChange={setTeamFilter}
+                            data={teams}
+                            searchable
+                            clearable
+                            w={170}
+                            aria-label="الفريق"
+                        />
                         <Select
                             placeholder="كل الأنواع"
                             value={type}
@@ -202,12 +264,12 @@ export default function Tracking() {
                     empty={shown.length === 0}
                     variant="rows"
                     loadingLabel="جارٍ تحميل الطلبات"
-                    emptyLabel={filter === "mine" ? "لا طلب ينتظر قرارك" : "لا توجد طلبات"}
+                    emptyLabel={search.trim() || teamFilter ? "لا طلب يطابق البحث" : filter === "mine" ? "لا طلب ينتظر قرارك" : "لا توجد طلبات"}
                 >
                     <Stack spacing="sm">
                         {selectable.length > 1 && (
                             <Checkbox
-                                label={`تحديد كل ما يقبل قراراً جماعياً (${selectable.length})`}
+                                label={`تحديد كل الظاهر مما يقبل قراراً جماعياً (${selectable.length})`}
                                 checked={allPicked}
                                 indeterminate={!allPicked && picked.length > 0}
                                 onChange={() => setPicked(allPicked ? [] : selectable.map((row: any) => row.id))}
@@ -234,6 +296,7 @@ export default function Tracking() {
                                                 {row.label}
                                             </Badge>
                                         </Group>
+                                        {row.team?.name && <Text size="sm" color="gray.7">الفريق: {row.team.name}</Text>}
                                         {row.also && <Text size="xs" color="gray.6">{row.also}</Text>}
                                         {row.reason && (
                                             // سبب الإعفاء خبرٌ لا رفض، فلا يُكتب بلون الرفض.
@@ -245,7 +308,7 @@ export default function Tracking() {
                                             <Group spacing={6} mt={4}>
                                                 <Coin size={14} />
                                                 <Text size="sm" color="gray.7">
-                                                    رسوم {row.payment.label}:{" "}
+                                                    {feeTitle(row.payment.label)}:{" "}
                                                     {Number(row.payment.amount).toLocaleString("en-US")} ر.ع
                                                 </Text>
                                             </Group>
@@ -272,6 +335,32 @@ export default function Tracking() {
                 onActed={(message) => { if (message) notyf().success(message); refresh(); }}
                 onError={(message) => notyf().error(message)}
             />
+
+            <Modal
+                opened={accepting}
+                onClose={() => setAccepting(false)}
+                title={`قبول ${count(summary.count)} مبدئياً`}
+                centered
+            >
+                <Stack spacing="xs">
+                    {summary.billed > 0 && (
+                        <Alert color="blue" variant="light">
+                            <Text size="sm">
+                                يُطالَب فريق كلٍّ من {count(summary.billed)} تلقائياً بسعر ناديك لنوعه — المجموع {summary.total} ر.ع.
+                            </Text>
+                        </Alert>
+                    )}
+                    {summary.unbilled > 0 && (
+                        <Text size="sm" color="gray.7">
+                            {count(summary.unbilled)} بلا سعر في قائمة أسعارك — تبقى «مقبولة مبدئياً» حتى تطالب بها أو تعفيها.
+                        </Text>
+                    )}
+                    <Group spacing="xs" mt="xs">
+                        <Button onClick={acceptPicked}>تأكيد القبول</Button>
+                        <Button variant="subtle" color="gray" onClick={() => setAccepting(false)}>رجوع</Button>
+                    </Group>
+                </Stack>
+            </Modal>
 
             <Modal
                 opened={waiving}
@@ -309,6 +398,11 @@ export default function Tracking() {
                     <Paper shadow="md" radius="md" p="sm" withBorder maw="calc(100vw - 48px)">
                         <Group spacing="sm">
                             <Text size="sm" weight={600}>{picked.length} محدّدة</Text>
+                            {chosen.accept.length > 0 && (
+                                <Button loading={busy === "accept"} disabled={Boolean(busy)} onClick={() => setAccepting(true)}>
+                                    قبول مبدئي ({chosen.accept.length})
+                                </Button>
+                            )}
                             {chosen.approve.length > 0 && (
                                 <Button color="teal" loading={busy === "approve"} disabled={Boolean(busy)} onClick={approvePicked}>
                                     اعتماد نهائي ({chosen.approve.length})

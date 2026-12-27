@@ -26,7 +26,11 @@ export const SIDE_PANEL_KINDS = ["bill", "waive", "return_receipt", "transfer_ac
 export const WAIVER_SUGGESTIONS = ["إعارة مجانية", "إعفاء بقرار النادي"];
 
 export interface Flow {
+    id?: string | null;
     entity_type?: string | null;
+    subject?: string | null;
+    request_label?: string | null;
+    team?: { id?: string | null; name?: string | null } | null;
     stage?: string | null;
     done?: boolean | null;
     actor?: string | null;
@@ -48,10 +52,57 @@ export const bulkMoves = (flow?: Flow | null) => {
     const actions = flow?.actions || [];
     const has = (match: (action: { to?: string | null; kind?: string | null }) => boolean) => actions.some(match);
     return {
+        // القبول المبدئي جماعياً (2026-12-27) — لا الانتقال: يمضي بسلسلة الناديين.
+        accept: has((action) => action.to === CLUB_PROCESSING) && flow?.entity_type !== "transfer",
         approve: has((action) => action.to === APPROVED),
         bill: has((action) => action.kind === "bill") && Number(flow?.suggestedAmount) > 0,
         waive: has((action) => action.kind === "waive"),
     };
+};
+
+/**
+ * ملخّص القبول المبدئي الجماعي: كم طلباً، وكم منها يُطالَب تلقائياً بسعر النادي وبكم —
+ * يُعرض في نافذة التأكيد قبل الضغط.
+ */
+export const acceptSummary = (flows: Flow[] = []) => {
+    const billed = flows.filter((flow) => Number(flow.suggestedAmount) > 0);
+    const total = billed.reduce((sum, flow) => sum + Number(flow.suggestedAmount), 0);
+    return { count: flows.length, billed: billed.length, unbilled: flows.length - billed.length, total: Math.round(total * 100) / 100 };
+};
+
+// ——— البحث في «مسار الطلبات» (2026-12-27) ———
+//
+// بين عشرات الطلبات يُبحث عن الطلب باسم العضو أو الفريق، كما يُكتب بأي همزةٍ أو
+// تاءٍ مربوطة، وبالأرقام العربية أو الإنجليزية. والرقم المدني يُبحث به على الخادم
+// (requestFlowsByCard) فلا يُرسل مع القائمة.
+
+const DIACRITICS = /[\u064B-\u0652\u0670\u0640]/g;
+
+/** نصٌّ يُقارن: أرقامٌ إنجليزية، بلا تشكيل ولا تطويل، والهمزات ألفاً، والتاء المربوطة هاءً. */
+export const normalizeSearch = (text?: string | null): string => String(text ?? "")
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(DIACRITICS, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ؤ/g, "و")
+    .replace(/[ئى]/g, "ي")
+    .replace(/ة/g, "ه")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** الرقم المدني في نصّ البحث — أرقامٌ وحدها، أربعةٌ فأكثر — أو null. */
+export const cardQuery = (text?: string | null): string | null => {
+    const value = normalizeSearch(text).replace(/\s/g, "");
+    return /^\d{4,}$/.test(value) ? value : null;
+};
+
+/** هل يطابق الطلبُ البحثَ؟ كل كلمةٍ في الاسم أو الفريق أو نوع الطلب. */
+export const matchesFlow = (flow: Flow, text?: string | null): boolean => {
+    const words = normalizeSearch(text).split(" ").filter(Boolean);
+    if (!words.length) return true;
+    const haystack = normalizeSearch([flow.subject, flow.team?.name, flow.request_label].filter(Boolean).join(" "));
+    return words.every((word) => haystack.includes(word));
 };
 
 /**

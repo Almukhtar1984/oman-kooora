@@ -284,4 +284,34 @@ check("أُرجع للتعديل / مغلق / بانتظار النادي / مع
     "صاحب هذا الرقم المدني عضوٌ مسجَّل في فريق ب",
 ]);
 
+// ══ 5) البحث بالرقم المدني ══
+
+title("5) البحث بالرقم المدني في «مسار الطلبات»: على الخادم، في نطاق النادي");
+const BY_CARD = `query ($c: String!) { requestFlowsByCard(card: $c) }`;
+const cardWorld = () => server.load({
+    ...seed(),
+    Assembly: [member("m-adult", ADULT, { card_number: "12345678" }), member("m-b", ADULT, { card_number: "12345678", id_club: "club-b", id_team: "b1" })],
+    RequestFlow: [
+        memberFlow("m-adult", "submitted"),
+        { id: "flow-mb", request_type: "member_registration", entity_type: "assembly", entity_id: "m-b", id_club: "club-b", id_team: "b1", stage: "submitted" },
+        { id: "flow-pl-a1", request_type: "player_registration", entity_type: "player", entity_id: "pl-a1", id_club: A, id_team: "a1", stage: "submitted" },
+        { id: "flow-out", request_type: "transfer", entity_type: "transfer", entity_id: "tr-from", id_club: "club-b", id_team: "b1", stage: "submitted" },
+    ],
+});
+cardWorld();
+server.row("Person", "player-a1").card_number = "87654321";
+const byCard = async (who, card) => {
+    server.row("Person", "player-a1").card_number = "87654321";
+    const res = await server.ask(context(who), BY_CARD, { c: card });
+    return res.error ? res.error.code || "ERROR" : [...res.data.requestFlowsByCard].sort();
+};
+check("مدير النادي: عضويته برقمها، لا عضوية نادٍ آخر بالرقم نفسه", await byCard("manager-a", "12345678"), ["flow-m-adult"]);
+check("والأرقام العربية كالإنجليزية", await byCard("manager-a", "١٢٣٤٥٦٧٨"), ["flow-m-adult"]);
+check("واللاعب: تسجيله، وانتقالٌ يخرج منه لاعبُ ناديه", await byCard("manager-a", "87654321"), ["flow-out", "flow-pl-a1"]);
+check("وحساب النادي الفرعي كذلك", await byCard("helper-a", "12345678"), ["flow-m-adult"]);
+check("ونادي ب يرى عضويته هو", await byCard("manager-b", "12345678"), ["flow-mb"]);
+check("والفريق والسوبر أدمن لا شيء", [await byCard("coach-a1", "12345678"), await byCard("owner", "12345678")], [[], []]);
+check("وجزءٌ من الرقم لا يكفي", await byCard("manager-a", "123"), []);
+check("وبلا دخول: يُرفض", Boolean((await server.ask(context("anonymous"), BY_CARD, { c: "12345678" })).error), true);
+
 done();

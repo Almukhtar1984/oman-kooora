@@ -12,6 +12,9 @@ export const typeDefs = gql`
         myRequestFlows(stage: String, request_type: String): [RequestFlow!] @auth(requires: user)
         # المراحل التسع ومسمّياتها — كي ترسم الواجهة الخط كاملاً لا المقطوع منه.
         requestFlowStages: [RequestFlowStage!] @auth(requires: user)
+        # «مسار الطلبات» (2026-12-27): معرّفات طلبات ناديك التي صاحبها بهذا الرقم المدني. البحث
+        # على الخادم داخل نطاق النادي، والرقم لا يُضاف إلى القائمة.
+        requestFlowsByCard(card: String!): [ID!]! @auth(requires: user)
     }
 
     extend type Mutation {

@@ -14,6 +14,7 @@ export const MyRequestFlows = gql`
             request_type
             request_label
             subject
+            team { id name }
             entity_type
             entity_id
             stage
@@ -162,5 +163,12 @@ export const AdvanceRequestFlow = gql`
                 reason
             }
         }
+    }
+`;
+
+// «مسار الطلبات»: البحث بالرقم المدني على الخادم داخل نطاق النادي (2026-12-27).
+export const RequestFlowsByCard = gql`
+    query RequestFlowsByCard($card: String!) {
+        requestFlowsByCard(card: $card)
     }
 `;
