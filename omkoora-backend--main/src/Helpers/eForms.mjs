@@ -44,6 +44,8 @@ export const CANCEL_REASONS = {
     cancelled: "أُلغيت: أُلغي الطلب",
     rejected: "أُلغيت: رُفض الطلب نهائياً",
     unneeded: "أُلغيت: لم يعد الطلب يحتاجها",
+    // عضويةٌ جديدة على طلبه القديم نفسه (openTransferMembership): ما وُقّع للأولى لا يُحسب لها.
+    rejoined: "أُلغيت: عضويةٌ جديدة بعد عودته بانتقالٍ دائم — ما وُقّع لعضويته الأولى لا يُحسب لها",
 };
 export const closedReason = (stage) => (stage === REJECTED_FINAL ? CANCEL_REASONS.rejected : CANCEL_REASONS.cancelled);
 export const TEMPLATE = "v1";

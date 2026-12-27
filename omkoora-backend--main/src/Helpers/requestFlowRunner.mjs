@@ -22,7 +22,8 @@ import {
     PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
 } from "./clubFees.mjs";
 import { createPendingCertificate } from "./certificateIssuer.mjs";
-import { syncFlowForms } from "./eFormDocuments.mjs";
+import { restartFlowForms, syncFlowForms } from "./eFormDocuments.mjs";
+import { CANCEL_REASONS } from "./eForms.mjs";
 import {
     canAdvance, suggestedFee, legacyStatusFor, legacyDecisionMove, outcomeOf, stageLabelFor,
     requestTypeInfo, requestTypeLabel, drivesFlow, isDone,
@@ -475,6 +476,9 @@ export const openTransferMembership = async (transfer, { id_user = null, actor =
             });
             await addEvent(flow, { stage: SUBMITTED, note, actor, id_user });
             await mirrorLegacy(flow);
+            // واستمارته (موافقة ولي الأمر) لعضويته الأولى لا تُحسب للجديدة: تُلغى، ويصدر
+            // إصدارٌ بلا توقيعات إن كان ما زال قاصراً (eFormDocuments.mjs: restartFlowForms).
+            await restartFlowForms(flow, { reason: CANCEL_REASONS.rejoined });
         } else {
             flow = await openFlow({
                 request_type: "member_registration", entity_type: "assembly", entity_id: member.id,

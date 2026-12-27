@@ -212,6 +212,27 @@ const signedParties = (form, signatures) => slotsOf(form)
     .map((slot) => (slot.kind === "team" ? { id_team: slot.id } : { id_club: slot.id }));
 
 /**
+ * طلبٌ يُستأنف من أوله على سجلّه نفسه (عضويةٌ جديدة بعد العودة بانتقالٍ دائم — 7a05e97):
+ * ما وُقّع للطلب الأول لا يُحسب للجديد، ولو لم يتغيّر فيه حرف (requestChange لا يرى فرقاً).
+ * فالنسخة الحيّة تُلغى بسببها — وتبقى بتوقيعاتها ملغاةً — ثم يجري الطلب كعادته: إصدارٌ جديد
+ * بلا توقيعات إن كان ما زال يحتاجها (قاصر)، ولا شيء إن لم يعد (بلغ 18).
+ * أفضل جهد: الخطأ يُسجَّل ولا يُرمى.
+ */
+export const restartFlowForms = async (flowOrId, { reason, now = new Date() } = {}) => {
+    try {
+        const flow = flowOrId && typeof flowOrId === "object" ? flowOrId : await RequestFlow.findByPk(flowOrId);
+        if (!flow?.id) return null;
+        for (const form of await EForm.findAll({ where: { id_flow: flow.id, status: ACTIVE } })) {
+            await cancel(form, reason || CANCEL_REASONS.unneeded, now);
+        }
+        return await syncFlowForms(flow, { now, moved: true });
+    } catch (error) {
+        logFailure("restartFlowForms", error);
+        return null;
+    }
+};
+
+/**
  * يجعل استمارة الطلب على حالها الصحيح الآن — ويعيدها، أو null.
  * moved: استُدعيت من انتقالٍ على المسار (advanceFlow)، لا من قراءة.
  * أفضل جهد: الخطأ يُسجَّل ولا يُرمى.

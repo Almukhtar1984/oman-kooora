@@ -10,15 +10,19 @@
 //   5) مزامنتان معاً لا ترسلان الإشعار نفسه مرتين.
 //   6) (بعد 8c8fcf2) أزرار المسار نفسها — advanceFlow: الإرجاع للتعديل بعد التوقيع ثم إعادة
 //      الإرسال، وإعادة فتح المرفوض نهائياً، والقبول المبدئي الذي يطالب تلقائياً.
+//   7) (بعد 7a05e97) العائد إلى ناديه بانتقالٍ دائم يُفتح له طلبه القديم نفسه: موافقة ولي الأمر
+//      الموقّعة لعضويته الأولى تُلغى ولو لم يتغيّر حرف، ويصدر إصدارٌ بلا توقيعات إن كان ما زال
+//      قاصراً، ولا شيء إن بلغ 18.
 //
 //   node tests/test-eform-review.mjs
 
 import { eFormWorld } from "./support/eFormWorld.mjs";
 
 const {
-    server, DB, syncFlowForms, seed, ask, check, title, done, forms, signaturesOf, PIN, tick, B,
+    server, DB, syncFlowForms, seed, ask, check, title, done, forms, signaturesOf, PIN, tick, A, B, MINOR_BIRTH,
 } = await eFormWorld();
-const { advanceFlow, feeTypeOf } = await import("../src/Helpers/requestFlowRunner.mjs");
+const { advanceFlow, feeTypeOf, openTransferMembership } = await import("../src/Helpers/requestFlowRunner.mjs");
+const E = await import("../src/Helpers/eForms.mjs");
 
 const SIGN = "mutation ($id: ID!, $pin: String!) { signEForm(id: $id, pin: $pin) { id statusCode } }";
 const live = (idFlow) => forms(idFlow).filter((row) => row.status === "active");
@@ -191,6 +195,55 @@ const move = async (entity_type, entity_id, to, by, reason = null) => {
     check("وتُفتح خانتا الفريق المستقبِل والنادي المُرسِل، وخانة النادي المعتمِد تنتظر الاعتماد",
         [opened.team_to, opened.club_from, opened.club], [true, true, false]);
     check("ويُبلَّغ الفريق المستقبِل مرةً واحدة", bodiesTo("b1").filter((body) => /استمارة/.test(body)).length, 1);
+}
+
+// ══ 7 ══
+title("7) العائد إلى ناديه بانتقالٍ دائم");
+{
+    // قاصرٌ عضو في نادي أ (فريق a1)، اعتُمدت عضويته ووقّع استمارته الفريق والنادي، ثم انتقل
+    // إلى نادي ب فصار «سابقاً» في أ، ثم عاد إلى a1 نفسه انتقالاً دائماً — والبيانات هي هي.
+    const CARD = "70009876";
+    const rejoin = async ({ adultOnReturn = false } = {}) => {
+        const base = seed();
+        base.Assembly = base.Assembly.map((row) => (row.id === "as-minor" ? { ...row, card_number: CARD, status: "accepted" } : row));
+        base.Person = [...(base.Person || []), { id: "p-minor", first_name: "صغير", tribe: "التجريبي", card_number: CARD, date_birth: MINOR_BIRTH }];
+        base.Players = [...(base.Players || []), { id: "pl-minor", id_team: "b1", id_person: "p-minor", status: "accepted" }];
+        server.load({ ...base, EForm: [] });
+        const first = await syncFlowForms("fl-minor");
+        await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
+        server.row("RequestFlow", "fl-minor").stage = "approved";
+        await syncFlowForms("fl-minor");
+        await ask("manager-a", SIGN, { id: first.id, pin: PIN });
+        await settle();
+        const before = signaturesOf(first.id).length;
+
+        const member = server.row("Assembly", "as-minor");
+        Object.assign(member, { left_at: "2026-06-01", left_to_club: B });
+        // بلغ 18 بين عضويتيه (ميلادٌ يجعله راشداً اليوم).
+        if (adultOnReturn) member.date_birth = `${new Date().getFullYear() - 18}-01-01`;
+        const back = { id: "tr-back", id_player: "pl-minor", transition_type: "transition", status: "accepted",
+            id_team_from: "b1", id_team_to: "a1", id_club_from: B, id_club_to: A };
+        server.rows("Transfer").push(back);
+        const opened = await openTransferMembership(server.row("Transfer", "tr-back"));
+        await settle();
+        // وقراءة الدرج بعدها (requestEForms يزامن) لا تُحيي القديمة.
+        await syncFlowForms("fl-minor");
+        return { first, before, opened, old: server.row("EForm", first.id) };
+    };
+
+    const { first, before, opened, old } = await rejoin();
+    check("عاد إلى طلبه القديم نفسه «مقدّماً»", [opened.ok, opened.reactivated, server.row("RequestFlow", "fl-minor").stage], [true, true, "submitted"]);
+    check("والاستمارة الموقّعة من الطرفين لعضويته الأولى تُلغى بسببها، وتبقى بتوقيعَيها",
+        [before, old.status, old.cancel_reason, signaturesOf(first.id).length], [2, "cancelled", E.CANCEL_REASONS.rejoined, 2]);
+    const [next] = live("fl-minor");
+    check("ويصدر إصدارٌ جديد بلا توقيعات، بالرقم نفسه", [next?.form_type, next?.version, next?.serial === first.serial, signaturesOf(next?.id).length],
+        ["guardian", 2, true, 0]);
+    check("والسبب لا يحمل رقماً مدنياً", String(old.cancel_reason || "").includes(CARD), false);
+
+    const adult = await rejoin({ adultOnReturn: true });
+    check("ومن بلغ 18 حين عاد: تُلغى القديمة ولا يصدر شيء",
+        [adult.opened.ok, adult.old.status, adult.old.cancel_reason, live("fl-minor").length, forms("fl-minor").length],
+        [true, "cancelled", E.CANCEL_REASONS.rejoined, 0, 1]);
 }
 
 done();
