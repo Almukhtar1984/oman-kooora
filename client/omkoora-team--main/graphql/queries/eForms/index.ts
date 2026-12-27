@@ -15,7 +15,6 @@ export const RequestEFormsQuery = gql`
             statusCode
             statusLabel
             subject
-            changedSince
             canSign
             signBlocker
             mySlot
@@ -81,7 +80,6 @@ export const EFormQuery = gql`
             statusCode
             statusLabel
             snapshot
-            changedSince
             slots {
                 key
                 label

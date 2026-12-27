@@ -4,7 +4,7 @@
 // يعطيها الخادم لأطرافها وحدهم. وما لم يُوقَّع يُطبع خطاً فارغاً يُوقَّع عليه باليد.
 import React, { useEffect, useRef } from "react";
 import { Alert, Box, Button, Group, Loader, Modal, Stack, Text } from "@mantine/core";
-import { AlertTriangle, FileText, Printer } from "tabler-icons-react";
+import { FileText, Printer } from "tabler-icons-react";
 
 import { useEForm } from "../../graphql";
 import { buildSavedEForm, eFormHtml, EFormType, savedWatermark } from "../../lib/helpers/eForms";
@@ -49,11 +49,6 @@ export const EFormViewModal = ({ id, opened, onClose }: Props) => {
                             <Text size="sm" color="dimmed">{view.statusLabel}</Text>
                             <Button leftIcon={<Printer size={16} />} onClick={() => frame.current?.contentWindow?.print()}>طباعة</Button>
                         </Group>
-                        {view.changedSince ? (
-                            <Alert color="orange" icon={<AlertTriangle size={16} />}>
-                                تغيّرت بيانات الطلب بعد توقيع هذه الاستمارة — الموقَّع يبقى كما وُقّع. ولتحديثها يُعاد الطلب للتعديل فيصدر إصدارٌ جديد.
-                            </Alert>
-                        ) : null}
                         <Box sx={(theme) => ({ border: `1px solid ${theme.colors.gray[3]}`, borderRadius: 8, overflow: "hidden" })}>
                             <iframe ref={frame} title="الاستمارة" srcDoc={html} style={{ width: "100%", height: "70vh", border: 0, background: "white" }} />
                         </Box>

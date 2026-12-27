@@ -25,6 +25,27 @@ import {
 } from "./requestFlow.mjs";
 
 export const DOC_TYPE = "e_form";
+
+// ——— المرحلة، لا الحدث الذي أوصل إليها ———
+//
+// المنطق كله على المرحلة التي فيها الطلب الآن، لا على اسم ما قبلها: «إرجاعٌ للفريق
+// للتعديل» من أي مرحلة يُعامل كالمرفوض مبدئياً، والمطالبة التلقائية (القبول والمطالبة
+// خطوةً واحدة) تفتح ما يفتحه القبول، وإعادة فتح الملغى أو المرفوض نهائياً تصدر إصداراً.
+// مرحلة إرجاعٍ جديدة تُضاف إلى RETURNED_STAGES سطراً واحداً.
+export const RETURNED_STAGES = [REJECTED_INITIAL];
+export const CLOSED_STAGES = [REJECTED_FINAL, CANCELLED];
+export const isReturned = (stage) => RETURNED_STAGES.includes(stage);
+export const isClosed = (stage) => CLOSED_STAGES.includes(stage);
+
+// أسباب الإلغاء الآلي — تظهر على النسخة الملغاة.
+export const CANCEL_REASONS = {
+    returned: "أُلغيت: أُعيد الطلب للتعديل بعد توقيعها — يصدر إصدارٌ جديد حين يُعاد إرساله",
+    changed: "أُلغيت: تغيّرت بيانات الطلب بعد توقيعها — صدر إصدارٌ جديد بانتظار التوقيع",
+    cancelled: "أُلغيت: أُلغي الطلب",
+    rejected: "أُلغيت: رُفض الطلب نهائياً",
+    unneeded: "أُلغيت: لم يعد الطلب يحتاجها",
+};
+export const closedReason = (stage) => (stage === REJECTED_FINAL ? CANCEL_REASONS.rejected : CANCEL_REASONS.cancelled);
 export const TEMPLATE = "v1";
 export const ACTIVE = "active";
 export const CANCELLED_FORM = "cancelled";
@@ -111,8 +132,8 @@ export const signProblem = ({ form, stage, slot, signatures = [] }) => {
     if (!form || form.status !== ACTIVE) return { code: "EFORM_CANCELLED", message: form?.cancel_reason || "هذه الاستمارة أُلغيت — صدر إصدارٌ أحدث منها" };
     if (!slot) return { code: "EFORM_NOT_PARTY", message: "ليس لجهتك خانة توقيع في هذه الاستمارة" };
     if (signatureOf(slot, signatures)) return { code: "EFORM_ALREADY_SIGNED", message: "وقّعت جهتك هذه الاستمارة من قبل" };
-    if (stage === REJECTED_INITIAL) return { code: "EFORM_RETURNED", message: "الطلب أُعيد للتعديل — تُوقَّع استمارته بعد إعادة إرساله" };
-    if (stage === REJECTED_FINAL || stage === CANCELLED) return { code: "EFORM_CLOSED", message: "الطلب أُغلق بلا اعتماد، فلا تُوقَّع استمارته" };
+    if (isReturned(stage)) return { code: "EFORM_RETURNED", message: "الطلب أُعيد للتعديل — تُوقَّع استمارته بعد إعادة إرساله" };
+    if (isClosed(stage)) return { code: "EFORM_CLOSED", message: "الطلب أُغلق بلا اعتماد، فلا تُوقَّع استمارته" };
     if (!slotOpen(slot, stage)) return { code: "EFORM_NOT_YET", message: `خانة ${slot.label} تُفتح ${opensLabel(slot.opens)}` };
     return null;
 };
@@ -123,8 +144,8 @@ export const statusOf = ({ form, stage, signatures = [] }) => {
     const slots = slotsOf(form);
     const waiting = slots.filter((slot) => slot.id && !signatureOf(slot, signatures));
     if (!waiting.length) return { code: "complete", label: "مكتملة التوقيع" };
-    if (stage === REJECTED_FINAL || stage === CANCELLED) return { code: "closed", label: "أُغلق الطلب بلا اعتماد" };
-    if (stage === REJECTED_INITIAL) return { code: "returned", label: "الطلب أُعيد للتعديل — تُوقَّع بعد إعادة إرساله" };
+    if (isClosed(stage)) return { code: "closed", label: "أُغلق الطلب بلا اعتماد" };
+    if (isReturned(stage)) return { code: "returned", label: "الطلب أُعيد للتعديل — تُوقَّع بعد إعادة إرساله" };
     const open = waiting.filter((slot) => slotOpen(slot, stage));
     if (!open.length) {
         return signatures.length
@@ -161,6 +182,29 @@ export const parseSnapshot = (text) => {
     try { return JSON.parse(text || "{}") || {}; } catch { return {}; }
 };
 
+// ما يظهر في الاستمارة من بيانات الطلب: الاسم والرقم المدني وتاريخ الميلاد والهاتف، والفريقان
+// والناديان، ومدة الإعارة، وسبب الاستقالة، وتاريخ الطلب. تغيّرُ شيءٍ منها بعد التوقيع يلغي
+// الموقَّعة ويصدر غيرها: النادي لا يوقّع مستنداً يخالف ما يعتمده. والشعار ليس من بيانات
+// الطلب — تغيّره لا يُسقط توقيعاً.
+const substanceOf = (snapshot = {}) => ({
+    person: snapshot?.player?.person || null,
+    playerTeam: snapshot?.player?.team?.name ?? null,
+    club: snapshot?.club?.name ?? null,
+    team: snapshot?.team?.name ?? null,
+    toTeam: snapshot?.toTeam ?? null,
+    toClub: snapshot?.toClub ?? null,
+    startDate: snapshot?.startDate ?? null,
+    endDate: snapshot?.endDate ?? null,
+    reason: snapshot?.reason ?? null,
+    date: snapshot?.date ?? null,
+});
+
+/** هل تختلف لقطتان فيما يظهر في الاستمارة؟ (نصّ JSON أو كائن) */
+export const substanceChanged = (a, b) => {
+    const read = (value) => (typeof value === "string" ? parseSnapshot(value) : value || {});
+    return canonical(substanceOf(read(a))) !== canonical(substanceOf(read(b)));
+};
+
 /** بصمة ما يُوقَّع عليه: القالب والنوع والرقم والإصدار واللقطة. */
 export const formHash = (form) => crypto
     .createHash("sha256")
@@ -173,6 +217,11 @@ export const eFormSerial = (year, number) => `EF-${year}-${String(number).padSta
 
 export const awaitingNotice = ({ form_type, serial, subject }) =>
     `${FORM_LABELS[form_type] || "استمارة"} ${serial}${subject ? ` — ${subject}` : ""}: بانتظار توقيع المفوَّض من جهتكم`
+        .slice(0, 255);
+
+/** لمن وقّع إصداراً أُلغي لتغيّر بيانات الطلب — بلا اسمٍ ولا رقمٍ مدني. */
+export const reissuedNotice = ({ form_type, serial, version }) =>
+    `${FORM_LABELS[form_type] || "استمارة"} ${serial}: تغيّرت بيانات الطلب بعد توقيعكم — صدر الإصدار ${version} بانتظار التوقيع من جديد`
         .slice(0, 255);
 
 export const parseNotified = (text) => String(text || "").split(",").map((key) => key.trim()).filter(Boolean);

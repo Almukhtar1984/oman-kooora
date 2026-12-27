@@ -1,7 +1,7 @@
 // بطاقة الاستمارة المحفوظة: رقمها وحالها وخاناتها، والعرض والتوقيع (العميل، 2026-12-20).
 import React from "react";
-import { Alert, Badge, Button, Group, Paper, Stack, Text } from "@mantine/core";
-import { AlertTriangle, Check, Eye, Signature } from "tabler-icons-react";
+import { Badge, Button, Group, Paper, Stack, Text } from "@mantine/core";
+import { Check, Eye, Signature } from "tabler-icons-react";
 
 import { EFORM_STATUS_BADGES, EFORM_STATUS_COLORS } from "../../lib/helpers/eForms";
 
@@ -16,7 +16,6 @@ export type EFormCardView = {
     subject?: string | null;
     request_label?: string | null;
     stage_label?: string | null;
-    changedSince?: boolean | null;
     canSign?: boolean | null;
     signBlocker?: string | null;
     mySlot?: string | null;
@@ -71,11 +70,6 @@ export const EFormCard = ({ form, onView, onSign, showSubject = false }: Props) 
                             </Group>
                         ))}
                     </Stack>
-                ) : null}
-                {form.changedSince ? (
-                    <Alert color="orange" icon={<AlertTriangle size={14} />} p="xs">
-                        <Text size="xs">تغيّرت بيانات الطلب بعد التوقيع — الموقَّع باقٍ كما وُقّع.</Text>
-                    </Alert>
                 ) : null}
                 <Group spacing="xs">
                     <Button size="xs" variant="light" leftIcon={<Eye size={14} />} onClick={() => onView(form)}>عرض وطباعة</Button>

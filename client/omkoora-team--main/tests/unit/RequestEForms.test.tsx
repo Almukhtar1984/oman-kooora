@@ -29,7 +29,7 @@ import RequestEForms from "../../components/EForms/RequestEForms";
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 const form = (over: any = {}) => ({
     id: "ef-1", form_type: "transfer", form_label: "استمارة انتقال", serial: "EF-2026-0001", version: 1, status: "active",
-    statusCode: "awaiting", statusLabel: "بانتظار توقيع: رئيس الفريق المُرسِل", subject: "لاعب التجريبي", changedSince: false,
+    statusCode: "awaiting", statusLabel: "بانتظار توقيع: رئيس الفريق المُرسِل", subject: "لاعب التجريبي",
     canSign: true, signBlocker: null, mySlot: "team_from",
     slots: [
         { key: "team_from", label: "رئيس الفريق المُرسِل", party: "الأول", open: true, opensLabel: "عند تقديم الطلب", signed: false },
@@ -107,7 +107,7 @@ describe("استمارة الطلب في درجه", () => {
             loading: false, error: undefined,
             data: { eForm: {
                 id: "ef-1", form_type: "resignation", form_label: "استمارة استقالة", template: "v1", serial: "EF-2026-0001", version: 1, status: "active",
-                statusLabel: "مكتملة التوقيع", changedSince: true,
+                statusLabel: "مكتملة التوقيع",
                 snapshot: JSON.stringify({ player: { person: { first_name: "لاعب" } }, club: { name: "نادي أ" }, team: { name: "الأول" }, reason: "الدراسة" }),
                 slots: [{ key: "team_from", signed: true, valid: true, signerName: "مدير أ1", signerTitle: "رئيس الفريق", signatureImage: PNG }],
             } },
@@ -116,7 +116,6 @@ describe("استمارة الطلب في درجه", () => {
         fireEvent.click(screen.getByRole("button", { name: "عرض وطباعة" }));
         const dialog = await screen.findByRole("dialog");
         await waitFor(() => expect(h.loadOne).toHaveBeenCalledWith({ variables: { id: "ef-1" } }));
-        expect(within(dialog).getByText(/تغيّرت بيانات الطلب بعد توقيع/)).toBeInTheDocument();
         const frame = dialog.querySelector("iframe") as HTMLIFrameElement;
         expect(frame.getAttribute("srcdoc")).toContain("مدير أ1");
         expect(frame.getAttribute("srcdoc")).toContain("الدراسة");

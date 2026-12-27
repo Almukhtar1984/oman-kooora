@@ -3,11 +3,19 @@
 // القرارات في eForms.mjs. ومسار الطلب يستدعي syncFlowForms عند فتح الطلب وبعد كل انتقال
 // (requestFlowRunner.mjs) — أفضل جهد: تعثّر الاستمارة لا يُسقط طلباً ولا يوقفه.
 //
-//   - تُولَّد حين يُقدَّم الطلب، مرقّمةً (EF-السنة-الرقم لكل نادٍ معتمِد في كل سنة).
-//   - لقطتها تتبع بيانات الطلب حتى أول توقيع، ثم تُجمَّد عليه.
-//   - إن أُعيد الطلب للتعديل («مرفوض مبدئياً») بعد توقيعها أُلغيت، وصدر إصدارٌ جديد بالرقم
-//     نفسه حين يُعاد إرساله. وبلا توقيعٍ تبقى هي وتتبع التعديل.
+//   - تُولَّد حين يُقدَّم الطلب، مرقّمةً (EF-السنة-الرقم لكل نادٍ معتمِد في كل سنة). وطلبٌ كان
+//     مفتوحاً قبل الاستمارات تُولَّد له عند أول انتقالٍ له (أو أول قراءة)، بخانات ما مضى من
+//     مراحله مفتوحة. والمنتهي لا يُولَّد له شيء.
+//   - قبل أول توقيع تتبع لقطتها بيانات الطلب. وبعده: إن تغيّر ما يظهر فيها (eForms.mjs:
+//     substanceChanged) أُلغيت الموقَّعة بسببها، وصدر إصدارٌ جديد بالرقم نفسه بانتظار التوقيع،
+//     وأُشعر من وقّع. وما لا يظهر فيها (مرفق، شعار) لا يمسّها.
+//   - أُعيد الطلب للتعديل: الموقَّعة تُلغى ويصدر غيرها حين يُعاد إرساله؛ وغير الموقَّعة تبقى.
+//   - أُلغي الطلب أو رُفض نهائياً: الاستمارة تُلغى. وإعادة فتحه تصدر إصداراً جديداً.
+//   - بعد الاعتماد النهائي تثبت: ما يتغيّر بعده في بيانات الشخص لا يمسّ مستنداً اعتُمد.
+//     ولحظة الاعتماد نفسها (moved) تُقارَن مرةً أخيرة: لا يوقّع النادي غير ما اعتمده.
 //   - حين تُفتح خانة جهةٍ فيها مفوَّضٌ بالتوقيع تُشعَر بها مرةً واحدة.
+//
+// والرقم المدني في اللقطة: لا يُكتب في سجلٍّ ولا إشعارٍ ولا رسالة خطأ.
 
 import DB from "../Config/DBContact.mjs";
 import logger from "../Config/logger.mjs";
@@ -18,11 +26,16 @@ import {
 import { allocateSerial } from "./meetingCounter.mjs";
 import { CreateDirectNotification } from "./Notification.mjs";
 import { muscatDate, muscatYear } from "./omanTime.mjs";
-import { isDone, REJECTED_INITIAL } from "./requestFlow.mjs";
+import { APPROVED, isDone } from "./requestFlow.mjs";
 import {
-    ACTIVE, CANCELLED_FORM, DOC_TYPE, TEMPLATE, awaitingNotice, canonical, eFormSerial, formTypeFor, parseNotified,
-    parseSnapshot, signatureOf, slotOpen, slotsOf,
+    ACTIVE, CANCEL_REASONS, CANCELLED_FORM, DOC_TYPE, TEMPLATE, awaitingNotice, canonical, closedReason, eFormSerial,
+    formTypeFor, isClosed, isReturned, parseNotified, parseSnapshot, reissuedNotice, signatureOf, slotOpen, slotsOf,
+    substanceChanged,
 } from "./eForms.mjs";
+
+/** سطر السجل: نوع الخطأ ورمزه وحدهما — رسالة القاعدة قد تحمل قطعةً من اللقطة (رقماً مدنياً). */
+const logFailure = (where, error) =>
+    logger.error(`eFormDocuments.${where}: ${error?.name || "Error"}${error?.parent?.code ? ` (${error.parent.code})` : ""}`);
 
 const PERSON_FIELDS = ["first_name", "second_name", "third_name", "tribe", "card_number", "phone", "date_birth"];
 const personOf = (row) => (row ? Object.fromEntries(PERSON_FIELDS.map((key) => [key, row[key] ?? null])) : null);
@@ -174,69 +187,93 @@ const partyPatch = (form, parties, signatures) => {
     return patch;
 };
 
+const cancel = (form, reason, now) => form.update({ status: CANCELLED_FORM, cancelled_at: now, cancel_reason: reason });
+
+/** الجهات التي وقّعت نسخةً — يُشعر كلٌّ منها بالإصدار الذي حلّ محلّها. */
+const signedParties = (form, signatures) => slotsOf(form)
+    .filter((slot) => signatureOf(slot, signatures))
+    .map((slot) => (slot.kind === "team" ? { id_team: slot.id } : { id_club: slot.id }));
+
 /**
  * يجعل استمارة الطلب على حالها الصحيح الآن — ويعيدها، أو null.
+ * moved: استُدعيت من انتقالٍ على المسار (advanceFlow)، لا من قراءة.
  * أفضل جهد: الخطأ يُسجَّل ولا يُرمى.
  */
-export const syncFlowForms = async (flowOrId, { now = new Date() } = {}) => {
+export const syncFlowForms = async (flowOrId, { now = new Date(), moved = false } = {}) => {
     try {
         const flow = flowOrId && typeof flowOrId === "object" ? flowOrId : await RequestFlow.findByPk(flowOrId);
         if (!flow?.id) return null;
+        const stage = flow.stage;
         // الإصدار الأعلى — يُختار هنا لا بترتيب الاستعلام: إصداران حيّان لطلبٍ واحد خطأٌ لا يُحتمل.
         const latest = (await EForm.findAll({ where: { id_flow: flow.id } }))
             .reduce((top, row) => (!top || (Number(row.version) || 0) > (Number(top.version) || 0) ? row : top), null);
-        const done = isDone(flow.stage);
+        const active = latest?.status === ACTIVE ? latest : null;
+
         // طلبٌ انتهى قبل أن توجد الاستمارات لا تُولَّد له اليوم.
-        if (!latest && done) return null;
+        if (!latest && isDone(stage)) return null;
 
-        if (flow.stage === REJECTED_INITIAL) {
-            // أُعيد للتعديل: الموقَّعة تُلغى، ويصدر غيرها حين يُعاد إرساله.
-            if (latest?.status === ACTIVE && (await signaturesOf(latest)).length) {
-                await latest.update({ status: CANCELLED_FORM, cancelled_at: now, cancel_reason: "أُلغيت: أُعيد الطلب للتعديل بعد توقيعها — يصدر إصدارٌ جديد حين يُعاد إرساله" });
-            }
+        // أُلغي أو رُفض نهائياً: لا يُعتمد بها شيء.
+        if (isClosed(stage)) {
+            if (active) await cancel(active, closedReason(stage), now);
             return latest;
         }
 
-        if (latest?.status === ACTIVE && latest.frozen_at) {
-            const live = await liveFormData(flow, { now });
-            const patch = live ? partyPatch(latest, live.parties, await signaturesOf(latest)) : {};
-            if (Object.keys(patch).length) await latest.update(patch);
-            await notifyOpenSlots(latest, flow, live?.subject);
+        // أُعيد للتعديل: الموقَّعة تُلغى، ويصدر غيرها حين يُعاد إرساله. وغير الموقَّعة تنتظره.
+        if (isReturned(stage)) {
+            if (active && (await signaturesOf(active)).length) await cancel(active, CANCEL_REASONS.returned, now);
             return latest;
         }
-        if (latest && done) {
-            await notifyOpenSlots(latest, flow, null);
-            return latest;
+
+        // بعد الاعتماد تثبت — إلا لحظة الاعتماد نفسها.
+        if (active && stage === APPROVED && !moved) {
+            await notifyOpenSlots(active, flow, null);
+            return active;
         }
 
         const live = await liveFormData(flow, { now });
         if (!live) {
             // لم يعد للطلب استمارة (عضوٌ صُحّح تاريخ ميلاده فلم يعد قاصراً): غير الموقَّعة تُلغى.
-            if (latest?.status === ACTIVE) await latest.update({ status: CANCELLED_FORM, cancelled_at: now, cancel_reason: "أُلغيت: لم يعد الطلب يحتاجها" });
+            if (active && !(await signaturesOf(active)).length) await cancel(active, CANCEL_REASONS.unneeded, now);
             return latest;
         }
 
-        let form = latest;
-        if (!latest) form = await createForm({ flow, live });
-        else if (latest.status === CANCELLED_FORM) form = await createForm({ flow, live, previous: latest });
-        else {
-            const patch = {};
-            if (canonical(parseSnapshot(latest.snapshot)) !== canonical(live.snapshot)) patch.snapshot = JSON.stringify(live.snapshot);
-            if (latest.form_type !== live.formType) patch.form_type = live.formType;
-            Object.assign(patch, partyPatch(latest, live.parties, []));
-            if (Object.keys(patch).length) await latest.update(patch);
+        // لا استمارة حيّة: أول إصدار، أو إصدارٌ بعد إلغاءٍ (إعادة إرسالٍ أو إعادة فتح).
+        if (!active) {
+            const form = await createForm({ flow, live, previous: latest });
+            await notifyOpenSlots(form, flow, live.subject);
+            return form;
         }
-        await notifyOpenSlots(form, flow, live.subject);
-        return form;
+
+        const signatures = await signaturesOf(active);
+        if (!signatures.length) {
+            // قبل أول توقيع: تتبع الطلب.
+            const patch = {};
+            if (canonical(parseSnapshot(active.snapshot)) !== canonical(live.snapshot)) patch.snapshot = JSON.stringify(live.snapshot);
+            if (active.form_type !== live.formType) patch.form_type = live.formType;
+            Object.assign(patch, partyPatch(active, live.parties, []));
+            if (Object.keys(patch).length) await active.update(patch);
+            await notifyOpenSlots(active, flow, live.subject);
+            return active;
+        }
+
+        // موقَّعة وتغيّر ما يظهر فيها: تُلغى، ويصدر غيرها، ويُشعر من وقّع.
+        if (substanceChanged(active.snapshot, live.snapshot)) {
+            await cancel(active, CANCEL_REASONS.changed, now);
+            const form = await createForm({ flow, live, previous: active });
+            for (const party of signedParties(active, signatures)) {
+                void CreateDirectNotification({ ...party, body: reissuedNotice(form) });
+            }
+            await notifyOpenSlots(form, flow, live.subject);
+            return form;
+        }
+
+        // موقَّعة وما تغيّر فيها شيءٌ يظهر: أطرافٌ لم توقّع بعد قد تتغيّر، واللقطة باقية.
+        const patch = partyPatch(active, live.parties, signatures);
+        if (Object.keys(patch).length) await active.update(patch);
+        await notifyOpenSlots(active, flow, live.subject);
+        return active;
     } catch (error) {
-        logger.error(`eFormDocuments.syncFlowForms: ${error?.message || error}`);
+        logFailure("syncFlowForms", error);
         return null;
     }
-};
-
-/** هل تغيّرت بيانات الطلب بعد تجميد الاستمارة؟ — تنبيهٌ لمن يقرؤها، لا قرار. */
-export const changedSinceSigning = async (form, flow) => {
-    if (!form?.frozen_at || form.status !== ACTIVE || !flow || isDone(flow.stage)) return false;
-    const live = await liveFormData(flow);
-    return Boolean(live) && canonical(parseSnapshot(form.snapshot)) !== canonical(live.snapshot);
 };

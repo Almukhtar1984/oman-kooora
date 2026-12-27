@@ -220,7 +220,7 @@ title("الانتقال الداخلي من التقديم إلى الاعتما
 }
 
 // ══ الإعادة للتعديل بعد التوقيع ══
-title("إصدارٌ جديد بعد الإعادة للتعديل");
+title("بيانات الطلب بعد التوقيع");
 {
     server.load(seed());
     const first = await syncFlowForms("fl-rel");
@@ -229,27 +229,116 @@ title("إصدارٌ جديد بعد الإعادة للتعديل");
     check("قبل التوقيع تتبع اللقطة الطلب", [forms("fl-rel").length, JSON.parse(server.row("EForm", first.id).snapshot).reason], [1, "السفر"]);
 
     await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
-    server.row("PlayerRelease", "rel-a1").reason = "العمل";
+    await tick();
+    const before = server.rows("Notification").length;
+    server.row("Club", A).logo = "new-logo.png";
     await syncFlowForms("fl-rel");
-    check("وبعده تُجمَّد", JSON.parse(server.row("EForm", first.id).snapshot).reason, "السفر");
-    const changed = await ask("manager-a", `query ($id: ID!) { eForm(id: $id) { changedSince } }`, { id: first.id });
-    check("ويُنبَّه من يقرؤها إلى أن الطلب تغيّر بعدها", changed.data.eForm.changedSince, true);
+    check("ما لا يظهر فيها (الشعار) لا يمسّ الموقَّعة", [forms("fl-rel").length, server.row("EForm", first.id).status], [1, "active"]);
 
-    server.row("RequestFlow", "fl-rel").stage = "rejected_initial";
-    await syncFlowForms("fl-rel");
-    check("أُعيد الطلب للتعديل: الموقَّعة تُلغى بسببها", [server.row("EForm", first.id).status, server.row("EForm", first.id).cancel_reason], ["cancelled", "أُلغيت: أُعيد الطلب للتعديل بعد توقيعها — يصدر إصدارٌ جديد حين يُعاد إرساله"]);
-    server.row("RequestFlow", "fl-rel").stage = "submitted";
+    server.row("PlayerRelease", "rel-a1").reason = "العمل";
     const next = await syncFlowForms("fl-rel");
-    check("وعند إعادة إرساله إصدارٌ جديد بالرقم نفسه وبياناته الجديدة", [next.version, next.serial === first.serial, next.id_previous === first.id, JSON.parse(next.snapshot).reason, signaturesOf(next.id).length],
+    await tick();
+    check("وتغيّرُ ما يظهر فيها يلغي الموقَّعة بسببٍ آلي", [server.row("EForm", first.id).status, server.row("EForm", first.id).cancel_reason],
+        ["cancelled", E.CANCEL_REASONS.changed]);
+    check("ويصدر إصدارٌ جديد بالرقم نفسه وبياناته، بانتظار التوقيع", [next.version, next.serial === first.serial, next.id_previous === first.id, JSON.parse(next.snapshot).reason, signaturesOf(next.id).length],
         [2, true, true, "العمل", 0]);
+    const told = server.rows("Notification").slice(before).filter((row) => row.id_team === "a1").map((row) => row.body);
+    check("ويُشعر من وقّع، بلا رقمٍ مدني", [told.some((body) => /تغيّرت بيانات الطلب بعد توقيعكم — صدر الإصدار 2/.test(body)), told.some((body) => body.includes("c-1"))], [true, false]);
     const old = await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
-    check("والملغاة لا تُوقَّع", old.error?.code, "EFORM_CANCELLED");
+    check("والملغاة لا تُوقَّع، ويُقال لماذا", [old.error?.code, old.error?.message], ["EFORM_CANCELLED", E.CANCEL_REASONS.changed]);
     const list = await ask("coach-a1", `query { requestEForms(id_flow: "fl-rel") { version status statusCode } }`, {});
     check("وتبقى في سجلّ الطلب، الأحدث أولاً", list.data.requestEForms.map((row) => [row.version, row.status]), [[2, "active"], [1, "cancelled"]]);
+
+    server.row("Person", "player-a1").card_number = "c-9";
+    const viaPrint = await ask("manager-a", `query ($id: ID!) { eForm(id: $id) { status } }`, { id: next.id });
+    check("وفتح النسخة نفسها يعرض حالها الآن: الرقم المدني تغيّر", viaPrint.data.eForm.status, "active");
+}
+{
+    server.load(seed());
+    const first = await syncFlowForms("fl-rel");
+    await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
+    server.row("Person", "player-a1").card_number = "c-9";
+    const viaPrint = await ask("manager-a", `query ($id: ID!) { eForm(id: $id) { status statusLabel } }`, { id: first.id });
+    check("موقَّعةٌ تغيّر رقمها المدني: من يفتحها يجدها ملغاة", [viaPrint.data.eForm.status, viaPrint.data.eForm.statusLabel], ["cancelled", E.CANCEL_REASONS.changed]);
+}
+
+title("الإعادة للتعديل، والإغلاق، وإعادة الفتح");
+{
+    server.load(seed());
+    const first = await syncFlowForms("fl-rel");
+    await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
+    server.row("RequestFlow", "fl-rel").stage = "rejected_initial";
+    await syncFlowForms("fl-rel");
+    check("أُعيد الطلب للتعديل: الموقَّعة تُلغى بسببها", [server.row("EForm", first.id).status, server.row("EForm", first.id).cancel_reason], ["cancelled", E.CANCEL_REASONS.returned]);
+    check("ولا يصدر غيرها قبل إعادة الإرسال", forms("fl-rel").length, 1);
+    server.row("PlayerRelease", "rel-a1").reason = "العمل";
+    server.row("RequestFlow", "fl-rel").stage = "submitted";
+    const next = await syncFlowForms("fl-rel");
+    check("وعند إعادة إرساله إصدارٌ جديد بالرقم نفسه وبياناته الجديدة", [next.version, next.serial === first.serial, JSON.parse(next.snapshot).reason], [2, true, "العمل"]);
 
     server.row("RequestFlow", "fl-rel").stage = "rejected_initial";
     await syncFlowForms("fl-rel");
     check("وغير الموقَّعة تبقى عند الإعادة ولا تُلغى", server.row("EForm", next.id).status, "active");
+
+    server.row("RequestFlow", "fl-rel").stage = "cancelled";
+    await syncFlowForms("fl-rel");
+    check("أُلغي الطلب: الاستمارة تُلغى", [server.row("EForm", next.id).status, server.row("EForm", next.id).cancel_reason], ["cancelled", E.CANCEL_REASONS.cancelled]);
+    check("ولا يصدر لملغى شيء", forms("fl-rel").length, 2);
+
+    // «إعادة فتح» الملغى (feat/club-requests): المرحلة وحدها تكفي، أيّاً كان الحدث.
+    server.row("RequestFlow", "fl-rel").stage = "club_processing";
+    const reopened = await syncFlowForms("fl-rel");
+    check("وإعادة فتحه تصدر إصداراً جديداً بالرقم نفسه", [reopened.version, reopened.status, reopened.serial === first.serial], [3, "active", true]);
+
+    server.row("RequestFlow", "fl-rel").stage = "rejected_final";
+    await syncFlowForms("fl-rel");
+    check("والرفض النهائي يلغيها كذلك", [server.row("EForm", reopened.id).status, server.row("EForm", reopened.id).cancel_reason], ["cancelled", E.CANCEL_REASONS.rejected]);
+}
+
+title("الاعتماد النهائي يثبّتها");
+{
+    server.load(seed());
+    const form = await syncFlowForms("fl-in");
+    await ask("coach-a1", SIGN, { id: form.id, pin: PIN });
+    server.row("RequestFlow", "fl-in").stage = "approved";
+    await syncFlowForms("fl-in");
+    server.row("Person", "player-a1").phone = "99999999";
+    await syncFlowForms("fl-in");
+    check("ما يتغيّر في بيانات الشخص بعد الاعتماد لا يمسّ مستنداً اعتُمد", [forms("fl-in").length, server.row("EForm", form.id).status], [1, "active"]);
+    const atApproval = await syncFlowForms("fl-in", { moved: true });
+    check("ولحظة الاعتماد نفسها تُقارَن: لا يوقّع النادي غير ما اعتمده", [server.row("EForm", form.id).status, atApproval.version, JSON.parse(atApproval.snapshot).player.person.phone], ["cancelled", 2, "99999999"]);
+}
+
+title("الطلبات المفتوحة قبل النشر، والمطالبة التلقائية");
+{
+    // طلبٌ مفتوح قبل النشر: لا استمارة له بعد.
+    server.load({ ...seed(), EForm: [], RequestFlow: seed().RequestFlow.map((flow) => (flow.id === "fl-x" ? { ...flow, stage: "awaiting_payment" } : flow)) });
+    const form = await syncFlowForms("fl-x", { moved: true });
+    await tick();
+    check("طلبٌ مفتوح بلا استمارة: تصدر عند أول انتقالٍ له", [form.form_type, form.version, forms("fl-x").length], ["loan", 1, 1]);
+    check("وخانات ما مضى من مراحله مفتوحة", E.slotsOf(form).map((slot) => [slot.key, E.slotOpen(slot, "awaiting_payment")]),
+        [["team_from", true], ["team_to", true], ["club_from", true], ["club", false]]);
+    check("ويُشعَر أصحابها", notices().sort(), [A, "a1", "b1"].sort());
+    server.load({ ...seed(), RequestFlow: seed().RequestFlow.map((flow) => (flow.id === "fl-x" ? { ...flow, stage: "approved" } : flow)), EForm: [] });
+    check("والمنتهي لا يصدر له شيء", [await syncFlowForms("fl-x", { moved: true }), forms("fl-x").length], [null, 0]);
+}
+
+title("الرقم المدني لا يخرج من الاستمارة");
+{
+    server.load(seed());
+    const form = await syncFlowForms("fl-rel");
+    await ask("coach-a1", SIGN, { id: form.id, pin: PIN });
+    server.row("PlayerRelease", "rel-a1").reason = "تغيّر";
+    await syncFlowForms("fl-rel");
+    await tick();
+    const texts = [
+        ...server.rows("Notification").map((row) => row.body),
+        ...server.rows("SignatureAuditLog").map((row) => row.detail),
+        ...server.rows("ActionLog").map((row) => JSON.stringify(row)),
+    ];
+    check("لا في الإشعارات ولا في سجل التوقيع ولا في سجل العمليات", texts.filter((text) => String(text || "").includes("c-1")), []);
+    const refused = await as("coach-a2", SIGN, { id: "ef-rel", pin: PIN });
+    check("ولا في رسائل الخطأ", String(refused.error?.message || "").includes("c-1"), false);
 }
 
 // ══ التوقيع لا يوقف طلباً ══

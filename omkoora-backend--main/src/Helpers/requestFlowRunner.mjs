@@ -421,7 +421,7 @@ export const advanceFlow = async ({
         await mirrorLegacy(current);
         // وتتبعه استمارته: خانةٌ تُفتح، أو إصدارٌ جديد بعد إعادته للتعديل. قبل المطالبة التلقائية،
         // فخروجها المبكّر لا يفوّت القبول المبدئي.
-        void syncFlowForms(current);
+        void syncFlowForms(current, { moved: true });
 
         // قبولٌ مبدئي وللنادي سعرٌ لنوعه: يُطالَب فوراً، وإشعار المطالبة وحده يُرسل.
         if (to === CLUB_PROCESSING && !noAutoBill) {

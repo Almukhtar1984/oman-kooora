@@ -18,7 +18,7 @@ import {
     ACTIVE, DOC_TYPE, FORM_LABELS, formHash, mayReadForm, opensLabel, parseSnapshot, signatureOf, signProblem,
     slotFor, slotOpen, slotsOf, statusOf,
 } from "../../Helpers/eForms.mjs";
-import { changedSinceSigning, syncFlowForms } from "../../Helpers/eFormDocuments.mjs";
+import { syncFlowForms } from "../../Helpers/eFormDocuments.mjs";
 import { requestTypeLabel, stageLabel } from "../../Helpers/requestFlow.mjs";
 import { assetDataUrl } from "../../Helpers/signatureVault.mjs";
 import { documentSignerState, prepareDocumentSign, recordDocumentSign } from "./Signature.mjs";
@@ -55,7 +55,7 @@ const personName = (person) => [person?.first_name, person?.second_name, person?
  * الاستمارات كما تُعرض: حالها وخاناتها ومن وقّع، وهل يوقّع المستدعي الآن.
  * flows وsignatures تُجلب للقائمة كلها مرةً واحدة.
  */
-const viewsOf = async (forms, context, { withChange = false } = {}) => {
+const viewsOf = async (forms, context) => {
     if (!forms.length) return [];
     const ids = forms.map((form) => form.id);
     const [flows, signatures, signer] = await Promise.all([
@@ -69,7 +69,7 @@ const viewsOf = async (forms, context, { withChange = false } = {}) => {
         namesOf(Club, forms.flatMap((form) => [form.id_club_from, form.id_club])),
     ]);
 
-    return Promise.all(forms.map(async (form) => {
+    return forms.map((form) => {
         const flow = flowOf.get(String(form.id_flow)) || null;
         const stage = flow?.stage || null;
         const mine = signatures.filter((row) => String(row.doc_id) === String(form.id));
@@ -114,7 +114,6 @@ const viewsOf = async (forms, context, { withChange = false } = {}) => {
             stage_label: stageLabel(stage),
             subject: personName(snapshot?.player?.person),
             snapshot: form.snapshot,
-            changedSince: withChange ? await changedSinceSigning(form, flow) : false,
             slots,
             canSign: !problem && Boolean(signer?.canSign),
             signBlocker: mySlot ? problem?.message || signer?.blocker || null : null,
@@ -122,7 +121,7 @@ const viewsOf = async (forms, context, { withChange = false } = {}) => {
             createdAt: form.createdAt,
             frozen_at: form.frozen_at,
         };
-    }));
+    });
 };
 
 const newestFirst = (rows) => [...rows].sort((a, b) =>
@@ -130,9 +129,10 @@ const newestFirst = (rows) => [...rows].sort((a, b) =>
 
 const readable = async (form, context) => mayReadForm(form, await callerOf(context));
 
+// السجل يحمل نوع الخطأ ورمزه وحدهما: رسالة القاعدة قد تحمل قطعةً من اللقطة (رقماً مدنياً).
 const unexpected = (where, error) => {
     if (error instanceof ApolloError) return error;
-    logger.error(`EForm.${where}: ${error?.message || error}`);
+    logger.error(`EForm.${where}: ${error?.name || "Error"}${error?.parent?.code ? ` (${error.parent.code})` : ""}`);
     return new ApolloError("تعذّر إتمام العملية — حاول مرة أخرى", "EFORM_ERROR");
 };
 
@@ -152,7 +152,7 @@ export const resolvers = {
                 const forms = await EForm.findAll({ where: { id_flow: flow.id } });
                 const mine = [];
                 for (const form of forms) if (await readable(form, context)) mine.push(form);
-                return newestFirst(await viewsOf(mine, context, { withChange: true }));
+                return newestFirst(await viewsOf(mine, context));
             } catch (error) {
                 throw unexpected("requestEForms", error);
             }
@@ -178,10 +178,13 @@ export const resolvers = {
         },
 
         eForm: async (obj, { id }, context) => {
-            const form = await EForm.findByPk(id);
-            if (!form || !(await readable(form, context))) forbid("الاستمارة غير موجودة أو ليست لجهتك", "NOT_FOUND");
+            const found = await EForm.findByPk(id);
+            if (!found || !(await readable(found, context))) forbid("الاستمارة غير موجودة أو ليست لجهتك", "NOT_FOUND");
             try {
-                const [view] = await viewsOf([form], context, { withChange: true });
+                // على حالها الآن: من يفتح نسخةً تغيّرت بيانات طلبها يرى أنها أُلغيت.
+                await syncFlowForms(await RequestFlow.findByPk(found.id_flow));
+                const form = await EForm.findByPk(id);
+                const [view] = await viewsOf([form], context);
                 return view;
             } catch (error) {
                 throw unexpected("eForm", error);
