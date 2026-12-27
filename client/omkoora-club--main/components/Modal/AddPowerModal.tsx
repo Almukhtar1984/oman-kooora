@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import TextInput from "../Input/TextInput";
 import Modal, { Props as ModalProps } from "./Modal";
 import {AllClubManagement, useAddClubManagement, useAddMember, useAddPermission} from "../../graphql";
+import { MeetingScopeField } from "../Permissions/MeetingScopeField";
+import { scopeFromStored, scopeProblem } from "../../lib/helpers/meetingScope";
 import useStore from "../../store/useStore";
 import {DateInput, DatePicker} from "@mantine/dates";
 import { useForm } from "@mantine/form";
@@ -52,6 +54,8 @@ export const AddPowerModal = ({ id, ...props }: Props) => {
     const [inbox, setInbox] = useState<string[]>([]);
     const [outbox, setOutbox] = useState<string[]>([]);
     const [meeting, setMeeting] = useState<string[]>([]);
+    // يبدأ بنطاق المانح نفسه: من نطاقه محدود لا يمنح أوسع منه (والخادم يرفضه).
+    const [meetingScope, setMeetingScope] = useState<string[]>(() => scopeFromStored(userData?.permission?.meeting_scope));
     const [blogs, setBlogs] = useState<string[]>([]);
     const [forms, setForms] = useState<string[]>([]);
     const [permissions, setPermissions] = useState<string[]>([]);
@@ -61,6 +65,12 @@ export const AddPowerModal = ({ id, ...props }: Props) => {
         const {membership_date, membership_date_end, person, user } = data
         const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
         const idClub = userData?.person?.clubManagement?.club?.id;
+        // قبل إنشاء الحساب: نطاقٌ فارغ يرفضه الخادم بعد أن يُنشأ الحساب بلا صلاحيات.
+        const scopeError = scopeProblem(meetingScope);
+        if (scopeError) {
+            notyf.open({ message: scopeError, type: "error", duration: 8000 });
+            return;
+        }
 
         createMember({
             variables: {
@@ -98,6 +108,7 @@ export const AddPowerModal = ({ id, ...props }: Props) => {
                             inbox:      inbox,
                             outbox:      outbox,
                             meeting:      meeting,
+                            meeting_scope:      meetingScope,
                             blogs:      blogs,
                             forms:      forms,
                             permissions:      permissions,
@@ -109,6 +120,9 @@ export const AddPowerModal = ({ id, ...props }: Props) => {
                     onCompleted: ({createPermission}) => {
                         notyf.open({message: "تمت الاضافة بنجاح", type:"success", duration: 10000});
                         closeModal();
+                    },
+                    onError: (error) => {
+                        notyf.open({ message: `أُنشئ الحساب ولم تُحفظ صلاحياته: ${error.message} — عدّلها من «تعديل»`, type: "error", duration: 10000 });
                     },
                     refetchQueries: [AllClubManagement],
                 })
@@ -412,6 +426,10 @@ export const AddPowerModal = ({ id, ...props }: Props) => {
                                                 <Checkbox value="5" label="اعتماد المحاضر وإغلاق القرارات" />
                                             </Group>
                                         </Checkbox.Group>
+                                    </Col>
+                                    <Col span={12}>
+                                        {/* القسم 16: الرموز أعلاه تعمل داخل هذا النطاق. */}
+                                        <MeetingScopeField value={meetingScope} onChange={setMeetingScope} showError />
                                     </Col>
                                     <Col span={12}>
                                         <Checkbox.Group

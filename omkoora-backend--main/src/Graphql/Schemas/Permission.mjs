@@ -28,6 +28,8 @@ export const typeDefs = gql`
         inbox:      String
         outbox:      String
         meeting:      String
+        # نطاق رموز الاجتماعات (القسم 16): null لكل الاجتماعات، وإلا type:<id>, committee:<id>, committees:all.
+        meeting_scope:      [String]
         blogs:      String
         forms:      String
         permissions:      String
@@ -54,6 +56,8 @@ export const typeDefs = gql`
         inbox:      [String]
         outbox:      [String]
         meeting:      [String]
+        # ["all"] لكل الاجتماعات، أو قائمة type:<id>, committee:<id>, committees:all. لم يُرسَل = لا تغيير.
+        meeting_scope:      [String]
         blogs:      [String]
         forms:      [String]
         permissions:      [String]

@@ -16,6 +16,7 @@ export const Permission = gql`
             inbox
             outbox
             meeting
+            meeting_scope
             blogs
             forms
             permissions

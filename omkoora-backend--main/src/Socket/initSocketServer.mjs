@@ -75,6 +75,8 @@ export class SocketServer {
       }
       socket["id"] = `${uid(3)}_${socket.handshake.query.userId}` || this.online_users.length + 1;
       socket["Role"] = `${socket?.handshake?.query?.Role}` || "undifined";
+      // الحساب نفسه — لإشعارٍ موجَّه إليه وحده (sendToUser)، لا لكل حسابات ناديه.
+      socket.data.idUser = Authorization.user?.id ? String(Authorization.user.id) : null;
       
 
       next();
@@ -137,6 +139,22 @@ export class SocketServer {
         this.socketConnect.to(Ids[0]).emit("newNotification", notification);
       }
     }
+
+  /**
+   * إشعارٌ لحسابٍ بعينه: كل لوحاته المفتوحة الآن، لا أول لوحةٍ لناديه (إشعارات الاجتماعات
+   * لمن يرى الاجتماع وحده، 2026-12-28).
+   */
+  async sendToUser(idUser, notification) {
+    if (!idUser) return 0;
+    const sockets = await this.io.fetchSockets();
+    let sent = 0;
+    for (const socket of sockets) {
+      if (socket.data?.idUser !== String(idUser)) continue;
+      socket.emit("newNotification", notification);
+      sent += 1;
+    }
+    return sent;
+  }
 
   async sendNotifications(socket) {
     socket.emit("notifications", "this is connection emit");

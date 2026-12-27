@@ -10,8 +10,8 @@ import {
     MeetingType, MeetingParticipant, MeetingAgendaItem, MeetingFile, MeetingAuditLog,
     MeetingMinutes, MeetingMinutesVersion, MeetingDecision,
 } from '../../Models/index.mjs';
-import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import * as M from "../../Helpers/meetings.mjs";
+import { exceptOf, notifyMeetingViewers, pushToUser } from "../../Helpers/meetingNotify.mjs";
 import * as MM from "../../Helpers/meetingMinutes.mjs";
 import { allocateSerial } from "../../Helpers/meetingCounter.mjs";
 import {
@@ -60,24 +60,54 @@ export const meetingCaller = (context) => {
             if (role === "1") return { kind: "admin", ...base };
             if ((role !== "2" && role !== "3") || !base.idPerson) return { kind: null, ...base };
 
-            const permission = await Permission.findOne({ where: { id_user: user.id }, attributes: ["meeting"], raw: true });
+            const permission = await Permission.findOne({ where: { id_user: user.id }, attributes: ["meeting", "meeting_scope"], raw: true });
             const codes = M.permissionCodes(permission?.meeting);
+            // نطاق رموزه (القسم 16) — ورئيس النادي أو الفريق بلا نطاق.
+            const scoped = async (isHead) => {
+                const meetingScope = isHead ? null : M.parseMeetingScope(permission?.meeting_scope);
+                return { meetingScope, committeeTypeIds: meetingScope ? await committeeTypeIds() : new Set() };
+            };
             if (role === "2") {
                 const mgmt = await ClubManagement.findOne({ where: { id_person: base.idPerson }, attributes: ["id_club", "role"], raw: true });
+                const isHead = String(mgmt?.role ?? "") === CLUB_HEAD_ROLE;
                 return {
                     kind: mgmt?.id_club ? "club" : null, ...base, idClub: mgmt?.id_club || null,
-                    isHead: String(mgmt?.role ?? "") === CLUB_HEAD_ROLE, codes,
+                    isHead, codes, ...(await scoped(isHead)),
                 };
             }
             const member = await Members.findOne({ where: { id_person: base.idPerson }, attributes: ["id_team", "classification"], raw: true });
             const team = member?.id_team ? await Team.findByPk(member.id_team, { attributes: ["id", "id_club"], raw: true }) : null;
+            const isHead = member?.classification === TEAM_HEAD;
             return {
                 kind: team?.id ? "team" : null, ...base, idTeam: team?.id || null, idClub: team?.id_club || null,
-                isHead: member?.classification === TEAM_HEAD, codes,
+                isHead, codes, ...(await scoped(isHead)),
             };
         })();
     }
     return context.__meetingCaller;
+};
+
+/** معرّفات نوع «اجتماع لجنة» (العامّ وما أضافته الأندية): اجتماعه يطابق بلجنته لا بنوعه. */
+export const committeeTypeIds = async () => new Set((await MeetingType.findAll({
+    where: { code: "committee" }, attributes: ["id"], paranoid: false, raw: true,
+})).map((row) => String(row.id)));
+
+/**
+ * شرط النطاق في استعلام الاجتماعات نفسه (لا بعده)، كي تصحّ الصفحات والعدّادات والتقارير.
+ * null لمن لا نطاق له.
+ */
+export const scopeFilterWhere = (caller) => {
+    const scope = caller?.meetingScope;
+    if (!scope) return null;
+    const committeeTypes = [...(caller.committeeTypeIds || [])];
+    const or = [];
+    if (scope.allCommittees) or.push({ id_committee: { [Op.ne]: null } });
+    else if (scope.committees.size) or.push({ id_committee: { [Op.in]: [...scope.committees] } });
+    const types = [...scope.types].filter((type) => !committeeTypes.includes(type));
+    if (types.length) or.push({ id_committee: null, id_meeting_type: { [Op.in]: types } });
+    if (scope.allCommittees && committeeTypes.length) or.push({ id_committee: null, id_meeting_type: { [Op.in]: committeeTypes } });
+    // لا شيء من باب الرموز: نطاقٌ فارغ لا يصير «كل الاجتماعات».
+    return or.length ? { [Op.or]: or } : { id: { [Op.in]: [] } };
 };
 
 /** اسم المستدعي كما يُكتب في السجل. */
@@ -198,7 +228,9 @@ export const notifyParticipants = async (participants, body, { onlyAccepted = fa
     const targets = (participants || []).filter((p) => M.notifiable(p, { onlyAccepted }));
     for (const p of targets) {
         try {
-            await Notification.create({ body, id_user: p.id_user || null, id_person: p.id_person || null });
+            const notification = await Notification.create({ body, id_user: p.id_user || null, id_person: p.id_person || null });
+            // جرس لوحته المفتوحة الآن، لا عند التحديث وحده.
+            if (p.id_user) await pushToUser(p.id_user, notification);
             if (p.id_person) {
                 Promise.resolve(sendPushToPerson(p.id_person, { title: "الاجتماعات", body, data: { category: "meeting" } }))
                     .catch(() => {});
@@ -223,12 +255,12 @@ export const notifyPeople = async (caller, people, body) => {
     await notifyParticipants(targets, body);
 };
 
-/** إشعارٌ لصاحب الاجتماع (النادي أو الفريق) في مركز إشعاراته. */
-export const notifyOwner = async (meeting, body) => {
-    const scope = M.parseScopeKey(M.meetingScopeKey(meeting));
-    if (!scope) return;
-    await CreateDirectNotification({ body, id_club: scope.type === "club" ? scope.id : null, id_team: scope.type === "team" ? scope.id : null });
-};
+/**
+ * إشعارٌ لصاحب الاجتماع: لكل حسابٍ من حساباته يرى هذا الاجتماع (رأسه، ومن له «عرض» في
+ * نطاقه)، لا لموجز النادي أو الفريق العام الذي تقرؤه حساباته كلها (2026-12-28).
+ * except: من أُبلغ في الحدث نفسه، فلا يتكرر.
+ */
+export const notifyOwner = (meeting, body, { except = [] } = {}) => notifyMeetingViewers(meeting, body, { except });
 
 /** صاحب الاجتماع كما يظهر في رأس المحضر: النادي، والفريق إن كان الاجتماع له. */
 export const ownerOf = async (meeting) => {
@@ -527,11 +559,13 @@ export const scopeForList = async (context, { idClub = null, idTeam = null } = {
     }
     if (caller.kind !== "club" && caller.kind !== "team") return null;
     if (!M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.view)) return null;
-    return scopeOf(caller);
+    // نطاق رموزه يمضي مع النطاق إلى الاستعلام (scopeMeetings).
+    return { ...scopeOf(caller), filter: scopeFilterWhere(caller) };
 };
 
 export const scopeMeetings = async (scope) => {
-    const meetings = await Meeting.findAll({ where: scopeWhere(scope), order: [["createdAt", "DESC"]] });
+    const where = scope.filter ? { [Op.and]: [scopeWhere(scope), scope.filter] } : scopeWhere(scope);
+    const meetings = await Meeting.findAll({ where, order: [["createdAt", "DESC"]] });
     return attachMinutes(await attachParticipants(meetings));
 };
 
@@ -648,7 +682,7 @@ export const resolvers = {
                     pendingInvitations: invitations.filter((m) => isPendingInvitation(m, caller, now)).length,
                     canView: Boolean(scope),
                     canCreate: M.canCreateMeeting(caller),
-                    canManageTypes: caller.kind === "club" && M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit),
+                    canManageTypes: caller.kind === "club" && M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit) && !M.isScoped(caller),
                     nextMeeting: next,
                 };
             } catch (error) { rethrow("meetingDashboard", error); }
@@ -675,23 +709,31 @@ export const resolvers = {
             } catch (error) { rethrow("meetingAccess", error); }
         },
 
-        meetingTypes: async (obj, args, context) => {
+        meetingTypes: async (obj, { forCreate } = {}, context) => {
             try {
                 const caller = await meetingCaller(context);
                 const or = [{ id_club: null }];
                 if (caller.idClub) or.push({ id_club: caller.idClub });
-                return await MeetingType.findAll({
+                const types = await MeetingType.findAll({
                     where: { [Op.or]: or, is_active: true },
                     order: [["sort_order", "ASC"], ["name", "ASC"]],
                 });
+                // «اجتماع جديد» لحسابٍ محدود: أنواع نطاقه، ونوع «اجتماع لجنة» إن كان في نطاقه لجنة.
+                const scope = forCreate ? caller.meetingScope : null;
+                if (!scope) return types;
+                const committees = scope.allCommittees || scope.committees.size > 0;
+                return types.filter((type) => (caller.committeeTypeIds.has(String(type.id)) ? committees : scope.types.has(String(type.id))));
             } catch (error) { rethrow("meetingTypes", error); }
         },
 
-        meetingCommittees: async (obj, args, context) => {
+        meetingCommittees: async (obj, { forCreate } = {}, context) => {
             try {
                 const caller = await meetingCaller(context);
                 if (!caller.idClub) return [];
-                return await Committee.findAll({ where: { id_club: caller.idClub }, attributes: ["id", "name"], order: [["name", "ASC"]], raw: true });
+                const committees = await Committee.findAll({ where: { id_club: caller.idClub }, attributes: ["id", "name"], order: [["name", "ASC"]], raw: true });
+                const scope = forCreate ? caller.meetingScope : null;
+                if (!scope || scope.allCommittees) return committees;
+                return committees.filter((committee) => scope.committees.has(String(committee.id)));
             } catch (error) { rethrow("meetingCommittees", error); }
         },
 
@@ -777,7 +819,7 @@ export const resolvers = {
             const canEdit = mayEdit && !lockReason;
             const mine = M.participantOf(participants, caller);
             return {
-                canEdit: canEdit || (M.isLegacyMeeting(meeting) && M.ownsMeeting(meeting, caller) && M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit)),
+                canEdit: canEdit || (M.isLegacyMeeting(meeting) && M.controlsMeeting(meeting, caller) && M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit)),
                 canDelete: !M.deleteProblem(meeting, caller),
                 canInvite: canEdit && !M.invitationProblem(meeting),
                 canAttend: canEdit && !M.attendanceProblem(meeting, []),
@@ -792,7 +834,7 @@ export const resolvers = {
         // السجل لصاحب الاجتماع؛ والمدعوّ من خارجه لا يرى من فعل ماذا.
         log: async (meeting, args, context) => {
             const caller = await meetingCaller(context);
-            if (caller.kind !== "admin" && !M.ownsMeeting(meeting, caller)) return [];
+            if (caller.kind !== "admin" && !M.controlsMeeting(meeting, caller) && !M.canEditMeeting(meeting, caller, await participantsFor(meeting))) return [];
             return MeetingAuditLog.findAll({ where: { id_meeting: meeting.id }, order: [["createdAt", "DESC"]], limit: 200 });
         },
     },
@@ -838,6 +880,9 @@ export const resolvers = {
             try {
                 const caller = await meetingCaller(context);
                 if (!M.canCreateMeeting(caller)) throw refuse("ليست لديك صلاحية إضافة اجتماع");
+                // السجلّ القديم بلا نوعٍ ولا لجنة: خارج كل نطاقٍ محدود.
+                const outside = M.scopeProblem(caller, {});
+                if (outside) throw refuse(outside, "OUT_OF_SCOPE");
                 const scope = scopeOf(caller);
                 const subject = text(content?.subject);
                 if (!subject) throw refuse("اكتب موضوع الاجتماع", "INVALID_INPUT");
@@ -866,7 +911,7 @@ export const resolvers = {
         updateMeeting: async (obj, { id, content }, context) => {
             try {
                 const { meeting, caller } = await viewable(context, id);
-                if (!M.ownsMeeting(meeting, caller) || !M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit)) {
+                if (!M.controlsMeeting(meeting, caller) || !M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit)) {
                     throw refuse("ليست لديك صلاحية تعديل هذا الاجتماع");
                 }
                 const locked = MM.meetingLockReason(await minutesOf(meeting));
@@ -912,6 +957,8 @@ export const resolvers = {
                 if (problem) throw refuse(problem, "INVALID_INPUT");
                 await assertType(data.id_meeting_type, scope);
                 await assertCommittee(data.id_committee, scope);
+                const outside = M.scopeProblem(caller, data);
+                if (outside) throw refuse(outside, "OUT_OF_SCOPE");
                 const files = await readUploads(uploads);
                 const stored = await storeUploads(files);
 
@@ -964,6 +1011,9 @@ export const resolvers = {
                 if (problem) throw refuse(problem, "INVALID_INPUT");
                 if (!same(data.id_meeting_type, meeting.id_meeting_type)) await assertType(data.id_meeting_type, ownerScope);
                 if (data.id_committee && !same(data.id_committee, meeting.id_committee)) await assertCommittee(data.id_committee, ownerScope);
+                // لا يُنقل الاجتماع خارج نطاق من يعدّله.
+                const outside = M.scopeProblem(caller, data);
+                if (outside) throw refuse(outside, "OUT_OF_SCOPE");
                 const files = await readUploads(uploads);
                 const stored = await storeUploads(files);
 
@@ -1061,7 +1111,7 @@ export const resolvers = {
                     meeting, entityType: "participant", entityId: participant.id, action: "respond",
                     summary: `${participant.name}: ${M.responseLabel(response)}${self ? "" : " (سجّله المنظّم)"}${text(note) ? ` — ${text(note)}` : ""}`,
                 });
-                if (self) await notifyOwner(meeting, M.responseNotice(meeting, participant));
+                if (self) await notifyOwner(meeting, M.responseNotice(meeting, participant), { except: exceptOf(caller) });
                 return participant;
             } catch (error) { rethrow("respondMeetingInvitation", error); }
         },
@@ -1214,7 +1264,7 @@ export const resolvers = {
         saveMeetingType: async (obj, { id, name }, context) => {
             try {
                 const caller = await meetingCaller(context);
-                if (caller.kind !== "club" || !M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit)) {
+                if (caller.kind !== "club" || !M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit) || M.isScoped(caller)) {
                     throw refuse("أنواع الاجتماعات يديرها مدير النادي أو من له صلاحية التعديل");
                 }
                 const existing = id ? await MeetingType.findByPk(id) : null;
@@ -1241,7 +1291,7 @@ export const resolvers = {
         deleteMeetingType: async (obj, { id }, context) => {
             try {
                 const caller = await meetingCaller(context);
-                if (caller.kind !== "club" || !M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit)) {
+                if (caller.kind !== "club" || !M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit) || M.isScoped(caller)) {
                     throw refuse("أنواع الاجتماعات يديرها مدير النادي أو من له صلاحية التعديل");
                 }
                 const type = await MeetingType.findByPk(id);

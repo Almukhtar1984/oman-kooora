@@ -1,0 +1,895 @@
+{
+ "owner": {
+  "list": {
+   "total": 0,
+   "ids": []
+  },
+  "dashboard": {
+   "total": 0,
+   "upcoming": 0,
+   "held": 0,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": false,
+   "canCreate": false,
+   "canManageTypes": false
+  },
+  "access": true,
+  "invitations": [],
+  "clubList": [
+   "mt-board",
+   "mt-fin",
+   "mt-gen",
+   "mt-legacy",
+   "mt-sport"
+  ],
+  "minutes": {
+   "total": 0,
+   "ids": []
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": {
+   "id": "mm-board",
+   "permissions": {
+    "canWrite": false,
+    "canApprove": false,
+    "canDelete": false,
+    "canComment": false
+   }
+  },
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": {
+   "canEdit": false,
+   "canDelete": false,
+   "canInvite": false
+  },
+  "meeting:mt-fin": {
+   "canEdit": false,
+   "canDelete": false,
+   "canInvite": false
+  },
+  "meeting:mt-sport": {
+   "canEdit": false,
+   "canDelete": false,
+   "canInvite": false
+  },
+  "meeting:mt-gen": {
+   "canEdit": false,
+   "canDelete": false,
+   "canInvite": false
+  },
+  "meeting:mt-legacy": {
+   "canEdit": false,
+   "canDelete": false,
+   "canInvite": false
+  },
+  "meeting:mt-b": {
+   "canEdit": false,
+   "canDelete": false,
+   "canInvite": false
+  },
+  "meeting:mt-team": {
+   "canEdit": false,
+   "canDelete": false,
+   "canInvite": false
+  }
+ },
+ "manager-a": {
+  "list": {
+   "total": 5,
+   "ids": [
+    "mt-board",
+    "mt-fin",
+    "mt-gen",
+    "mt-legacy",
+    "mt-sport"
+   ]
+  },
+  "dashboard": {
+   "total": 5,
+   "upcoming": 3,
+   "held": 2,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": true,
+   "canCreate": true,
+   "canManageTypes": true
+  },
+  "access": true,
+  "invitations": [
+   "mt-board"
+  ],
+  "clubList": [
+   "mt-board",
+   "mt-fin",
+   "mt-gen",
+   "mt-legacy",
+   "mt-sport"
+  ],
+  "minutes": {
+   "total": 2,
+   "ids": [
+    "mm-board",
+    "mm-gen"
+   ]
+  },
+  "decisions": {
+   "total": 1,
+   "ids": [
+    "md-gen"
+   ]
+  },
+  "teamMinutes": {
+   "total": 1,
+   "ids": [
+    "sub-team"
+   ]
+  },
+  "boardMinutes": {
+   "id": "mm-board",
+   "permissions": {
+    "canWrite": false,
+    "canApprove": false,
+    "canDelete": false,
+    "canComment": true
+   }
+  },
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": {
+   "canEdit": false,
+   "canDelete": true,
+   "canInvite": false
+  },
+  "meeting:mt-fin": {
+   "canEdit": true,
+   "canDelete": true,
+   "canInvite": true
+  },
+  "meeting:mt-sport": {
+   "canEdit": true,
+   "canDelete": true,
+   "canInvite": true
+  },
+  "meeting:mt-gen": {
+   "canEdit": false,
+   "canDelete": true,
+   "canInvite": false
+  },
+  "meeting:mt-legacy": {
+   "canEdit": true,
+   "canDelete": true,
+   "canInvite": false
+  },
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "helper-a": {
+  "list": {
+   "total": 5,
+   "ids": [
+    "mt-board",
+    "mt-fin",
+    "mt-gen",
+    "mt-legacy",
+    "mt-sport"
+   ]
+  },
+  "dashboard": {
+   "total": 5,
+   "upcoming": 3,
+   "held": 2,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": true,
+   "canCreate": true,
+   "canManageTypes": true
+  },
+  "access": true,
+  "invitations": [],
+  "clubList": [
+   "mt-board",
+   "mt-fin",
+   "mt-gen",
+   "mt-legacy",
+   "mt-sport"
+  ],
+  "minutes": {
+   "total": 2,
+   "ids": [
+    "mm-board",
+    "mm-gen"
+   ]
+  },
+  "decisions": {
+   "total": 1,
+   "ids": [
+    "md-gen"
+   ]
+  },
+  "teamMinutes": {
+   "total": 1,
+   "ids": [
+    "sub-team"
+   ]
+  },
+  "boardMinutes": {
+   "id": "mm-board",
+   "permissions": {
+    "canWrite": false,
+    "canApprove": false,
+    "canDelete": false,
+    "canComment": true
+   }
+  },
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": {
+   "canEdit": false,
+   "canDelete": true,
+   "canInvite": false
+  },
+  "meeting:mt-fin": {
+   "canEdit": true,
+   "canDelete": true,
+   "canInvite": true
+  },
+  "meeting:mt-sport": {
+   "canEdit": true,
+   "canDelete": true,
+   "canInvite": true
+  },
+  "meeting:mt-gen": {
+   "canEdit": false,
+   "canDelete": false,
+   "canInvite": false
+  },
+  "meeting:mt-legacy": {
+   "canEdit": true,
+   "canDelete": true,
+   "canInvite": false
+  },
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "manager-b": {
+  "list": {
+   "total": 1,
+   "ids": [
+    "mt-b"
+   ]
+  },
+  "dashboard": {
+   "total": 1,
+   "upcoming": 1,
+   "held": 0,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": true,
+   "canCreate": true,
+   "canManageTypes": true
+  },
+  "access": true,
+  "invitations": [],
+  "clubList": [
+   "mt-b"
+  ],
+  "minutes": {
+   "total": 0,
+   "ids": []
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": {
+   "total": 0,
+   "ids": []
+  },
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": "✗ NOT_FOUND",
+  "meeting:mt-sport": "✗ NOT_FOUND",
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": {
+   "canEdit": true,
+   "canDelete": true,
+   "canInvite": true
+  },
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "lost-club": {
+  "list": {
+   "total": 0,
+   "ids": []
+  },
+  "dashboard": {
+   "total": 0,
+   "upcoming": 0,
+   "held": 0,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": false,
+   "canCreate": false,
+   "canManageTypes": false
+  },
+  "access": false,
+  "invitations": [],
+  "clubList": [],
+  "minutes": {
+   "total": 0,
+   "ids": []
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": "✗ NOT_FOUND",
+  "meeting:mt-sport": "✗ NOT_FOUND",
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "coach-a1": {
+  "list": {
+   "total": 1,
+   "ids": [
+    "mt-team"
+   ]
+  },
+  "dashboard": {
+   "total": 1,
+   "upcoming": 0,
+   "held": 1,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": true,
+   "canCreate": true,
+   "canManageTypes": false
+  },
+  "access": true,
+  "invitations": [],
+  "clubList": [],
+  "minutes": {
+   "total": 1,
+   "ids": [
+    "mm-team"
+   ]
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": "✗ NOT_FOUND",
+  "meeting:mt-sport": "✗ NOT_FOUND",
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": {
+   "canEdit": false,
+   "canDelete": true,
+   "canInvite": false
+  }
+ },
+ "helper-a1": {
+  "list": {
+   "total": 1,
+   "ids": [
+    "mt-team"
+   ]
+  },
+  "dashboard": {
+   "total": 1,
+   "upcoming": 0,
+   "held": 1,
+   "thisMonth": 0,
+   "pendingInvitations": 1,
+   "canView": true,
+   "canCreate": false,
+   "canManageTypes": false
+  },
+  "access": true,
+  "invitations": [
+   "mt-fin"
+  ],
+  "clubList": [],
+  "minutes": {
+   "total": 1,
+   "ids": [
+    "mm-team"
+   ]
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": {
+   "canEdit": false,
+   "canDelete": false,
+   "canInvite": false
+  },
+  "meeting:mt-sport": "✗ NOT_FOUND",
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": {
+   "canEdit": false,
+   "canDelete": false,
+   "canInvite": false
+  }
+ },
+ "coach-a2": {
+  "list": {
+   "total": 0,
+   "ids": []
+  },
+  "dashboard": {
+   "total": 0,
+   "upcoming": 0,
+   "held": 0,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": true,
+   "canCreate": true,
+   "canManageTypes": false
+  },
+  "access": true,
+  "invitations": [
+   "mt-sport"
+  ],
+  "clubList": [],
+  "minutes": {
+   "total": 0,
+   "ids": []
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": "✗ NOT_FOUND",
+  "meeting:mt-sport": {
+   "canEdit": false,
+   "canDelete": false,
+   "canInvite": false
+  },
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "coach-b1": {
+  "list": {
+   "total": 0,
+   "ids": []
+  },
+  "dashboard": {
+   "total": 0,
+   "upcoming": 0,
+   "held": 0,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": true,
+   "canCreate": true,
+   "canManageTypes": false
+  },
+  "access": true,
+  "invitations": [],
+  "clubList": [],
+  "minutes": {
+   "total": 0,
+   "ids": []
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": "✗ NOT_FOUND",
+  "meeting:mt-sport": "✗ NOT_FOUND",
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "lost-team": {
+  "list": {
+   "total": 0,
+   "ids": []
+  },
+  "dashboard": {
+   "total": 0,
+   "upcoming": 0,
+   "held": 0,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": false,
+   "canCreate": false,
+   "canManageTypes": false
+  },
+  "access": false,
+  "invitations": [],
+  "clubList": [],
+  "minutes": {
+   "total": 0,
+   "ids": []
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": "✗ NOT_FOUND",
+  "meeting:mt-sport": "✗ NOT_FOUND",
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "league-a": {
+  "list": {
+   "total": 0,
+   "ids": []
+  },
+  "dashboard": {
+   "total": 0,
+   "upcoming": 0,
+   "held": 0,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": false,
+   "canCreate": false,
+   "canManageTypes": false
+  },
+  "access": false,
+  "invitations": [],
+  "clubList": [],
+  "minutes": {
+   "total": 0,
+   "ids": []
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": "✗ NOT_FOUND",
+  "meeting:mt-sport": "✗ NOT_FOUND",
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "league-b": {
+  "list": {
+   "total": 0,
+   "ids": []
+  },
+  "dashboard": {
+   "total": 0,
+   "upcoming": 0,
+   "held": 0,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": false,
+   "canCreate": false,
+   "canManageTypes": false
+  },
+  "access": false,
+  "invitations": [],
+  "clubList": [],
+  "minutes": {
+   "total": 0,
+   "ids": []
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": "✗ NOT_FOUND",
+  "meeting:mt-sport": "✗ NOT_FOUND",
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "official": {
+  "list": {
+   "total": 0,
+   "ids": []
+  },
+  "dashboard": {
+   "total": 0,
+   "upcoming": 0,
+   "held": 0,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": false,
+   "canCreate": false,
+   "canManageTypes": false
+  },
+  "access": false,
+  "invitations": [],
+  "clubList": [],
+  "minutes": {
+   "total": 0,
+   "ids": []
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": "✗ NOT_FOUND",
+  "meeting:mt-sport": "✗ NOT_FOUND",
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "stadium": {
+  "list": {
+   "total": 0,
+   "ids": []
+  },
+  "dashboard": {
+   "total": 0,
+   "upcoming": 0,
+   "held": 0,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": false,
+   "canCreate": false,
+   "canManageTypes": false
+  },
+  "access": false,
+  "invitations": [],
+  "clubList": [],
+  "minutes": {
+   "total": 0,
+   "ids": []
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": "✗ NOT_FOUND",
+  "meeting:mt-sport": "✗ NOT_FOUND",
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "academy": {
+  "list": {
+   "total": 0,
+   "ids": []
+  },
+  "dashboard": {
+   "total": 0,
+   "upcoming": 0,
+   "held": 0,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": false,
+   "canCreate": false,
+   "canManageTypes": false
+  },
+  "access": false,
+  "invitations": [],
+  "clubList": [],
+  "minutes": {
+   "total": 0,
+   "ids": []
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": "✗ NOT_FOUND",
+  "meeting:mt-sport": "✗ NOT_FOUND",
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "store": {
+  "list": {
+   "total": 0,
+   "ids": []
+  },
+  "dashboard": {
+   "total": 0,
+   "upcoming": 0,
+   "held": 0,
+   "thisMonth": 0,
+   "pendingInvitations": 0,
+   "canView": false,
+   "canCreate": false,
+   "canManageTypes": false
+  },
+  "access": false,
+  "invitations": [],
+  "clubList": [],
+  "minutes": {
+   "total": 0,
+   "ids": []
+  },
+  "decisions": {
+   "total": 0,
+   "ids": []
+  },
+  "teamMinutes": "✗ FORBIDDEN",
+  "boardMinutes": "✗ NOT_FOUND",
+  "types": [
+   "t-admin",
+   "t-board",
+   "t-committee",
+   "t-general"
+  ],
+  "meeting:mt-board": "✗ NOT_FOUND",
+  "meeting:mt-fin": "✗ NOT_FOUND",
+  "meeting:mt-sport": "✗ NOT_FOUND",
+  "meeting:mt-gen": "✗ NOT_FOUND",
+  "meeting:mt-legacy": "✗ NOT_FOUND",
+  "meeting:mt-b": "✗ NOT_FOUND",
+  "meeting:mt-team": "✗ NOT_FOUND"
+ },
+ "anonymous": {
+  "list": "✗ UNAUTHENTICATED",
+  "dashboard": "✗ UNAUTHENTICATED",
+  "access": "✗ UNAUTHENTICATED",
+  "invitations": "✗ UNAUTHENTICATED",
+  "clubList": "✗ UNAUTHENTICATED",
+  "minutes": "✗ UNAUTHENTICATED",
+  "decisions": "✗ UNAUTHENTICATED",
+  "teamMinutes": "✗ UNAUTHENTICATED",
+  "boardMinutes": "✗ UNAUTHENTICATED",
+  "types": "✗ UNAUTHENTICATED",
+  "meeting:mt-board": "✗ UNAUTHENTICATED",
+  "meeting:mt-fin": "✗ UNAUTHENTICATED",
+  "meeting:mt-sport": "✗ UNAUTHENTICATED",
+  "meeting:mt-gen": "✗ UNAUTHENTICATED",
+  "meeting:mt-legacy": "✗ UNAUTHENTICATED",
+  "meeting:mt-b": "✗ UNAUTHENTICATED",
+  "meeting:mt-team": "✗ UNAUTHENTICATED"
+ },
+ "portal": {
+  "list": "✗ UNAUTHENTICATED",
+  "dashboard": "✗ UNAUTHENTICATED",
+  "access": "✗ UNAUTHENTICATED",
+  "invitations": "✗ UNAUTHENTICATED",
+  "clubList": "✗ UNAUTHENTICATED",
+  "minutes": "✗ UNAUTHENTICATED",
+  "decisions": "✗ UNAUTHENTICATED",
+  "teamMinutes": "✗ UNAUTHENTICATED",
+  "boardMinutes": "✗ UNAUTHENTICATED",
+  "types": "✗ UNAUTHENTICATED",
+  "meeting:mt-board": "✗ UNAUTHENTICATED",
+  "meeting:mt-fin": "✗ UNAUTHENTICATED",
+  "meeting:mt-sport": "✗ UNAUTHENTICATED",
+  "meeting:mt-gen": "✗ UNAUTHENTICATED",
+  "meeting:mt-legacy": "✗ UNAUTHENTICATED",
+  "meeting:mt-b": "✗ UNAUTHENTICATED",
+  "meeting:mt-team": "✗ UNAUTHENTICATED"
+ }
+}

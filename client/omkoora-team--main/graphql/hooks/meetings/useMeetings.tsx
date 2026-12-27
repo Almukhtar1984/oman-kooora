@@ -27,8 +27,10 @@ export const useMeetingsToWrite = (purpose: "decisions" | "minutes") =>
 export const useMeetingDetails = (id?: string | null) =>
     useQuery(MeetingDetails, { variables: { id }, skip: !id, fetchPolicy: "cache-and-network" });
 
-export const useMeetingTypes = (skip = false) => useQuery(MeetingTypes, { fetchPolicy: "cache-and-network", skip });
-export const useMeetingCommittees = (skip = false) => useQuery(MeetingCommittees, { fetchPolicy: "cache-and-network", skip });
+export const useMeetingTypes = (skip = false, forCreate = false) =>
+    useQuery(MeetingTypes, { fetchPolicy: "cache-and-network", skip, variables: forCreate ? { forCreate: true } : {} });
+export const useMeetingCommittees = (skip = false, forCreate = false) =>
+    useQuery(MeetingCommittees, { fetchPolicy: "cache-and-network", skip, variables: forCreate ? { forCreate: true } : {} });
 /** لبند «الاجتماعات» في القائمة: من دُعي أو كُلّف بلا صلاحية «عرض». */
 export const useMeetingAccess = (skip = false) => useQuery(MeetingAccess, { skip });
 export const useMeetingPeople = (skip = false) => useQuery(MeetingPeople, { fetchPolicy: "cache-and-network", skip });

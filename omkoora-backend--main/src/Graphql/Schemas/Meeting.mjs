@@ -23,9 +23,10 @@ export const typeDefs = gql`
         "الاجتماعات التي دُعي إليها المستدعي بشخصه — من ناديه أو فريقه أو غيرهما."
         myMeetingInvitations(pendingOnly: Boolean): [Meeting!]! @auth(requires: user)
         "الأنواع الافتراضية وأنواع النادي."
-        meetingTypes: [MeetingType!]! @auth(requires: user)
+        # forCreate: ما يُختار في «اجتماع جديد» — في نطاق المستدعي وحده (القسم 16).
+        meetingTypes(forCreate: Boolean): [MeetingType!]! @auth(requires: user)
         "لجان النادي — لاختيار لجنة «اجتماع لجنة»."
-        meetingCommittees: [MeetingCommittee!]! @auth(requires: user)
+        meetingCommittees(forCreate: Boolean): [MeetingCommittee!]! @auth(requires: user)
         "من يُدعى: سجلات النادي أو الفريق نفسها (الإدارة، الأعضاء، الجهاز الفني، اللجان، الجمعية العمومية)."
         meetingPeople: [MeetingPerson!]! @auth(requires: user)
         "رابطٌ موقّع صالح دقائق لتنزيل مرفقٍ محميّ."

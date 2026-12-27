@@ -14,6 +14,8 @@ interface VariableProps {
         inbox:      string[];
         outbox:      string[];
         meeting:      string[];
+        // ["all"] لكل الاجتماعات، أو type:<id> وcommittee:<id> وcommittees:all — لم يُرسَل = لا تغيير.
+        meeting_scope?: string[];
         blogs:      string[];
         forms:      string[];
         permissions:      string[];

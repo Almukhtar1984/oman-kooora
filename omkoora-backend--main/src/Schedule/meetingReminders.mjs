@@ -5,6 +5,7 @@
 import sequelize from "sequelize";
 
 import { Meeting, MeetingParticipant, Notification } from "../Models/index.mjs";
+import { pushToUser } from "../Helpers/meetingNotify.mjs";
 import { muscatDate, notifiable, reminderDue, reminderNotice } from "../Helpers/meetings.mjs";
 import { sendPushToPerson } from "../Config/firebase.mjs";
 
@@ -32,7 +33,8 @@ export const sendDueReminders = async (now = new Date()) => {
             const participants = await MeetingParticipant.findAll({ where: { id_meeting: meeting.id, invited_at: { [Op.ne]: null } } });
             const body = reminderNotice(meeting);
             for (const p of participants.filter((row) => notifiable(row, { onlyAccepted: true }))) {
-                await Notification.create({ body, id_user: p.id_user || null, id_person: p.id_person || null });
+                const notification = await Notification.create({ body, id_user: p.id_user || null, id_person: p.id_person || null });
+                if (p.id_user) await pushToUser(p.id_user, notification);
                 if (p.id_person) {
                     Promise.resolve(sendPushToPerson(p.id_person, { title: "تذكير بالاجتماع", body, data: { category: "meeting" } }))
                         .catch(() => {});

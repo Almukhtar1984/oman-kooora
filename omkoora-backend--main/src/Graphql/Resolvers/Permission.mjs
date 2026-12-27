@@ -4,7 +4,8 @@ import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
 
-import {ClubManagement, Permission, User,Person} from '../../Models/index.mjs';
+import {ClubManagement, Committee, MeetingType, Permission, User,Person} from '../../Models/index.mjs';
+import { SCOPE_ALL_COMMITTEES, formatMeetingScope, parseMeetingScope } from "../../Helpers/meetings.mjs";
 import {createWriteStream} from "fs";
 import {__dirname} from "../../app.mjs";
 import {
@@ -92,6 +93,87 @@ const assertMayGrant = async (context, target, content, stored = null) => {
     if (widens) forbid("لا توسّع صلاحيات حسابك — يطلبها مدير ناديك");
 };
 
+// ───────────────── نطاق الاجتماعات (القسم 16، 2026-12-28) ─────────────────
+//
+// رموز الاجتماعات تعمل داخل نطاقٍ لكل حساب (permissions.meeting_scope): NULL كل الاجتماعات،
+// أو أنواعٌ ولجانٌ بعينها. يُرسَل من نافذة الصلاحيات قائمةً: ["all"] لكل الاجتماعات، أو
+// type:<id> وcommittee:<id> وcommittees:all.
+//   - حقلٌ لم يُرسَل (نافذةٌ قديمة لا تعرفه): لا تغيير — لا يُمسح النطاق بصمت.
+//   - قائمةٌ فارغة تُرفض: لا يصير الحساب «لا شيء» ولا «كل شيء» بالخطأ.
+//   - الأنواع والجان من نادي صاحب الحساب، ونوع «اجتماع لجنة» يُختار بلجانه لا نوعاً.
+//   - من نطاقه محدود لا يمنح أوسع منه، ولا «كل الاجتماعات».
+export const MEETING_SCOPE_ALL = "all";
+
+/** نطاق المانح: null لمن لا حدّ له (السوبر أدمن، ومدير النادي، ورئيس الفريق). */
+const granterScope = async (context) => {
+    const { user } = context;
+    const role = callerRole(context);
+    if (role === SUPER_ADMIN) return null;
+    if (role === CLUB) {
+        const management = await ClubManagement.findOne({ where: { id_person: user.id_person } });
+        if (String(management?.role) === MANAGER) return null;
+    }
+    if (role === TEAM && await isTeamHead(user)) return null;
+    const own = await Permission.findOne({ where: { id_user: user.id }, attributes: ["meeting_scope"] });
+    return parseMeetingScope(own?.meeting_scope);
+};
+
+/** هل النطاق wanted داخل have؟ (null = كل الاجتماعات) */
+const scopeCovers = (have, wanted) => {
+    if (!have) return true;
+    if (!wanted) return false;
+    if ([...wanted.types].some((type) => !have.types.has(type))) return false;
+    if (wanted.allCommittees && !have.allCommittees) return false;
+    return have.allCommittees || [...wanted.committees].every((id) => have.committees.has(id));
+};
+
+/**
+ * ما يُحفظ في meeting_scope من المرسَل: نصٌّ، أو null لكل الاجتماعات — أو undefined فلا يُغيَّر.
+ * @param {object} target صاحب الصلاحية
+ */
+const meetingScopeValue = async (context, content, target) => {
+    const sent = content?.meeting_scope;
+    if (sent === undefined || sent === null) return undefined;
+    const tokens = [...new Set(sent.map((token) => String(token ?? "").trim()).filter(Boolean))];
+    if (!tokens.length) forbid("اختر نطاق الاجتماعات: «كل الاجتماعات»، أو أنواعاً ولجاناً بعينها", "MEETING_SCOPE_EMPTY");
+
+    let value = null;
+    if (tokens.includes(MEETING_SCOPE_ALL)) {
+        if (tokens.length > 1) forbid("«كل الاجتماعات» لا تُجمع مع أنواعٍ أو لجان", "MEETING_SCOPE_INVALID");
+    } else {
+        const team = String(target?.role) === TEAM;
+        const idClub = await clubOfAccount(target);
+        const parsed = parseMeetingScope(tokens.join(","));
+        const understood = parsed.types.size + parsed.committees.size + (parsed.allCommittees ? 1 : 0);
+        if (understood !== tokens.length) forbid("في نطاق الاجتماعات ما لا يُفهم — اختر من القائمة", "MEETING_SCOPE_INVALID");
+        if (team && (parsed.committees.size || parsed.allCommittees)) {
+            forbid("اللجان لاجتماعات النادي — نطاق حساب الفريق أنواع اجتماعات", "MEETING_SCOPE_INVALID");
+        }
+        if (parsed.types.size) {
+            const types = await MeetingType.findAll({ where: { id: [...parsed.types] }, attributes: ["id", "id_club", "code"], raw: true });
+            const valid = types.filter((type) => !type.id_club || sameId(type.id_club, idClub));
+            if (valid.length !== parsed.types.size) forbid("نوع اجتماعٍ ليس من أنواع النادي", "MEETING_SCOPE_INVALID");
+            if (valid.some((type) => type.code === "committee")) {
+                forbid("«اجتماع لجنة» يُختار بلجانه أو بـ«كل اللجان»، لا نوعاً", "MEETING_SCOPE_INVALID");
+            }
+        }
+        if (parsed.committees.size) {
+            const committees = await Committee.findAll({ where: { id: [...parsed.committees], id_club: idClub }, attributes: ["id"], raw: true });
+            if (committees.length !== parsed.committees.size) forbid("لجنةٌ ليست من لجان النادي", "MEETING_SCOPE_INVALID");
+        }
+        value = formatMeetingScope(tokens);
+    }
+    if (!scopeCovers(await granterScope(context), parseMeetingScope(value))) {
+        forbid("لا تمنح نطاق اجتماعاتٍ أوسع من نطاقك", "MEETING_SCOPE_WIDER");
+    }
+    return value;
+};
+
+/** النطاق كما يُعرض: null لكل الاجتماعات، وإلا قائمته. */
+const scopeTokens = (stored) => (stored === null || stored === undefined
+    ? null
+    : String(stored).split(",").map((token) => token.trim()).filter(Boolean));
+
 export const resolvers = {
     Query: {
         // صلاحيات حسابٍ في نطاق المستدعي: حسابه، أو حسابات ناديه أو فريقه.
@@ -136,6 +218,7 @@ export const resolvers = {
     },
 
     Permission: {
+        meeting_scope: (row) => scopeTokens(row.meeting_scope),
         user: async ({id_user}, {id}, context, info) =>  {
             try {
                 return await User.findByPk(id_user)
@@ -162,9 +245,15 @@ export const resolvers = {
                 }
             }
             await assertMayGrant(context, targetUser, content);
+            const sentScope = await meetingScopeValue(context, content, targetUser);
+            const inherited = sentScope === undefined ? await granterScope(context) : null;
+            const meeting_scope = sentScope !== undefined ? sentScope
+                : inherited ? formatMeetingScope([...inherited.types].map((id) => `type:${id}`)
+                    .concat([...inherited.committees].map((id) => `committee:${id}`), inherited.allCommittees ? [SCOPE_ALL_COMMITTEES] : []))
+                : null;
 
             try {
-                return await Permission.create({ ...permissionRow(context, content), id_user: content.id_user })
+                return await Permission.create({ ...permissionRow(context, content), meeting_scope, id_user: content.id_user })
             } catch (error) {
                 console.log(error)
                 // logger.error(`Permission.createPermission: ${error?.message || error}`)
@@ -180,9 +269,13 @@ export const resolvers = {
             if (targetUser?.role === "1") forbid("Cannot manage super-admin permissions");
             if (callerRole(context) === TEAM) await assertTeamMayGrant(context, targetUser, content, "update");
             await assertMayGrant(context, targetUser, content, existing);
+            const meeting_scope = await meetingScopeValue(context, content, targetUser);
 
             try {
-                let result = await Permission.update(permissionRow(context, content, existing), { where: { id } })
+                let result = await Permission.update({
+                    ...permissionRow(context, content, existing),
+                    ...(meeting_scope === undefined ? {} : { meeting_scope }),
+                }, { where: { id } })
 
                 return {
                     status: result[0] === 1

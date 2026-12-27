@@ -4,6 +4,8 @@ import React, {useEffect, useState} from "react";
 import TextInput from "../Input/TextInput";
 import Modal, { Props as ModalProps } from "./Modal";
 import {AllMembersHasAccount, useAddPermission, useMember, useUpdateAdminMember, useUpdatePermission, useUpdateUser} from "../../graphql";
+import { MeetingScopeField } from "../Permissions/MeetingScopeField";
+import { scopeFromStored, scopeProblem } from "../../lib/helpers/meetingScope";
 import useStore from "../../store/useStore";
 import {DateInput, DatePicker} from "@mantine/dates";
 import { useForm } from '@mantine/form';
@@ -41,6 +43,7 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
     const [inbox, setInbox] = useState<string[]>([]);
     const [outbox, setOutbox] = useState<string[]>([]);
     const [meeting, setMeeting] = useState<string[]>([]);
+    const [meetingScope, setMeetingScope] = useState<string[]>(["all"]);
     const [forms, setForms] = useState<string[]>([]);
     // "الأخبار" had no section here at all and was saved as [] on every edit,
     // so the news menu silently vanished for anyone whose permissions were touched.
@@ -87,6 +90,7 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
             setInbox(permission?.inbox?.split(",") || [])
             setOutbox(permission?.outbox?.split(",") || [])
             setMeeting(permission?.meeting?.split(",") || [])
+            setMeetingScope(scopeFromStored(permission?.meeting_scope))
             setForms(permission?.forms?.split(",") || [])
             // الشكاوى والمصاريف لها خانات في النموذج، وكانت لا تُحمَّل فيمحوها كل حفظ.
             setComplaints(permission?.complaints?.split(",") || [])
@@ -102,6 +106,11 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
     const onSubmit = (data: any) => {
         const {user } = data
         const notyf = typeof window !== 'undefined' ? new Notyf({ position: { x: "right", y: "bottom" } }) : null;
+        const scopeError = scopeProblem(meetingScope);
+        if (scopeError) {
+            notyf?.error({ message: scopeError, duration: 8000 });
+            return;
+        }
 
         updateUser({
             variables: {
@@ -124,6 +133,7 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
                     inbox:      inbox,
                     outbox:      outbox,
                     meeting:      meeting,
+                    meeting_scope:      meetingScope,
                     blogs:      blogs,
                     forms:      forms,
                     permissions:      permissions,
@@ -335,6 +345,10 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
                                                 <Checkbox value="5" label="اعتماد المحاضر وإغلاق القرارات" />
                                             </Group>
                                         </Checkbox.Group>
+                                    </Col>
+                                    <Col span={12}>
+                                        {/* القسم 16: الرموز أعلاه تعمل داخل هذا النطاق — أنواع الاجتماعات (اللجان للنادي). */}
+                                        <MeetingScopeField value={meetingScope} onChange={setMeetingScope} team showError />
                                     </Col>
                                     <Col span={12}>
                                         <Checkbox.Group

@@ -67,7 +67,7 @@ export const canWriteMinutes = (meeting, caller, participants = []) => {
 export const canApproveMinutes = (meeting, caller, participants = []) => {
     if (!meeting || !caller?.kind || caller.kind === "admin") return false;
     if (M.participantOf(participants, caller)?.role === "chair") return true;
-    return M.ownsMeeting(meeting, caller) && M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.approve);
+    return M.controlsMeeting(meeting, caller) && M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.approve);
 };
 
 /**
@@ -155,7 +155,7 @@ export const meetingLockReason = (minutes) => {
 export const deleteMinutesProblem = (minutes, meeting, caller, { versions = 0 } = {}) => {
     if (!minutes) return "المحضر غير موجود";
     if (versions > 0 || minutes.status === "approved") return "اعتُمد هذا المحضر — لا يُحذف، ويُعدَّل بإعادة فتحه";
-    if (!M.ownsMeeting(meeting, caller) || !M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.delete)) {
+    if (!M.controlsMeeting(meeting, caller) || !M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.delete)) {
         return "ليست لديك صلاحية حذف المحضر";
     }
     if (minutes.status !== "draft") return `المحضر الآن «${minutesStatusLabel(minutes.status)}» — يُعاد للمقرر قبل حذفه`;

@@ -5,11 +5,11 @@
 import sequelize from "sequelize";
 
 import { Meeting, MeetingDecision, Notification } from "../Models/index.mjs";
-import { muscatDate, parseScopeKey } from "../Helpers/meetings.mjs";
+import { muscatDate } from "../Helpers/meetings.mjs";
 import {
     DUE_SOON_DAYS, dueNotice, dueReminderDue, isDaytime, lateNotice, lateNoticeDue,
 } from "../Helpers/meetingDecisions.mjs";
-import { CreateDirectNotification } from "../Helpers/index.mjs";
+import { notifyMeetingViewers, pushToUser } from "../Helpers/meetingNotify.mjs";
 import { sendPushToPerson } from "../Config/firebase.mjs";
 
 const { Op } = sequelize;
@@ -18,7 +18,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const tell = async (decision, body) => {
     if (!decision.id_user_responsible && !decision.id_person_responsible) return 0;
-    await Notification.create({ body, id_user: decision.id_user_responsible || null, id_person: decision.id_person_responsible || null });
+    const notification = await Notification.create({ body, id_user: decision.id_user_responsible || null, id_person: decision.id_person_responsible || null });
+    if (decision.id_user_responsible) await pushToUser(decision.id_user_responsible, notification);
     if (decision.id_person_responsible) {
         Promise.resolve(sendPushToPerson(decision.id_person_responsible, { title: "متابعة القرارات", body, data: { category: "meeting" } })).catch(() => {});
     }
@@ -40,9 +41,9 @@ export const sendDecisionNotices = async (now = new Date()) => {
         });
         if (!rows.length) return sent;
         // اجتماعٌ حُذف لا يُنبَّه على قراراته.
-        const living = new Set((await Meeting.findAll({
-            where: { id: { [Op.in]: rows.map((row) => row.id_meeting) } }, attributes: ["id"], raw: true,
-        })).map((meeting) => String(meeting.id)));
+        const living = new Map((await Meeting.findAll({
+            where: { id: { [Op.in]: rows.map((row) => row.id_meeting) } },
+        })).map((meeting) => [String(meeting.id), meeting]));
         for (const decision of rows.filter((row) => living.has(String(row.id_meeting)))) {
             const late = lateNoticeDue(decision, now);
             if (!late && !dueReminderDue(decision, now)) continue;
@@ -53,8 +54,10 @@ export const sendDecisionNotices = async (now = new Date()) => {
             if (late) {
                 const body = lateNotice(decision);
                 await tell(decision, body);
-                const scope = parseScopeKey(decision.scope_key);
-                if (scope) await CreateDirectNotification({ body, id_club: scope.type === "club" ? scope.id : null, id_team: scope.type === "team" ? scope.id : null });
+                // ولحسابات صاحب الاجتماع التي تراه — لا موجز النادي أو الفريق العام (2026-12-28).
+                await notifyMeetingViewers(living.get(String(decision.id_meeting)), body, {
+                    except: [decision.id_user_responsible, decision.id_person_responsible],
+                });
                 sent.late += 1;
             } else {
                 sent.due += await tell(decision, dueNotice(decision, now));

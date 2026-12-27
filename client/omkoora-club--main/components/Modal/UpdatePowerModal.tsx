@@ -4,6 +4,8 @@ import React, {useEffect, useState} from "react";
 import TextInput from "../Input/TextInput";
 import Modal, { Props as ModalProps } from "./Modal";
 import {AllTechnicals, useMember, useChangeStatusMember, useUpdateMember, useAdminUpdateMember, useUpdatePermission, useUpdateClubManagement, AllClubManagement, usePermission, useClubManagement} from "../../graphql";
+import { MeetingScopeField } from "../Permissions/MeetingScopeField";
+import { scopeFromStored, scopeProblem } from "../../lib/helpers/meetingScope";
 import useStore from "../../store/useStore";
 import {DateInput, DatePicker} from "@mantine/dates";
 import { useForm } from '@mantine/form';
@@ -53,6 +55,7 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
     const [inbox, setInbox] = useState<string[]>([]);
     const [outbox, setOutbox] = useState<string[]>([]);
     const [meeting, setMeeting] = useState<string[]>([]);
+    const [meetingScope, setMeetingScope] = useState<string[]>(["all"]);
     const [blogs, setBlogs] = useState<string[]>([]);
     const [forms, setForms] = useState<string[]>([]);
     const [permissions, setPermissions] = useState<string[]>([]);
@@ -107,6 +110,7 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
             setInbox(permission?.inbox?.split(","))
             setOutbox(permission?.outbox?.split(","))
             setMeeting(permission?.meeting?.split(","))
+            setMeetingScope(scopeFromStored(permission?.meeting_scope))
             setBlogs(permission?.blogs?.split(","))
             setForms(permission?.forms?.split(","))
             setPermissions(permission?.permissions?.split(","))
@@ -117,6 +121,11 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
     const onSubmit = (data: any) => {
         const {membership_date, membership_date_end, person, user } = data
         const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
+        const scopeError = idPermissions !== undefined ? scopeProblem(meetingScope) : null;
+        if (scopeError) {
+            notyf.open({ message: scopeError, type: "error", duration: 8000 });
+            return;
+        }
 
         updateAdminMember({
             variables: {
@@ -162,6 +171,7 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
                             inbox:      inbox,
                             outbox:      outbox,
                             meeting:      meeting,
+                            meeting_scope:      meetingScope,
                             blogs:      blogs,
                             forms:      forms,
                             permissions:      permissions,
@@ -464,6 +474,10 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
                                                 <Checkbox value="5" label="اعتماد المحاضر وإغلاق القرارات" />
                                             </Group>
                                         </Checkbox.Group>
+                                    </Col>
+                                    <Col span={12}>
+                                        {/* القسم 16: الرموز أعلاه تعمل داخل هذا النطاق. */}
+                                        <MeetingScopeField value={meetingScope} onChange={setMeetingScope} showError />
                                     </Col>
                                     <Col span={12}>
                                         <Checkbox.Group

@@ -46,6 +46,12 @@ export default (db, types) => {
             type: types.STRING(25),
             allowNull: true
         },
+        // نطاق رموز الاجتماعات (2026-12-28): NULL كل الاجتماعات؛ وإلا type:<id>,committee:<id>,committees:all.
+        // نصٌّ فارغ أو تالف = لا شيء — لا يتّسع بالخطأ (Helpers/meetings.mjs: parseMeetingScope).
+        meeting_scope: {
+            type: types.TEXT,
+            allowNull: true
+        },
         blogs: {
             type: types.STRING(25),
             allowNull: true

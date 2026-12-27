@@ -6,6 +6,7 @@ import {
     MeetingMinutesSignature, MeetingMinutesNote, MeetingTypeSetting, MeetingDecision, SignatureAsset,
 } from '../../Models/index.mjs';
 import * as M from "../../Helpers/meetings.mjs";
+import { exceptOf } from "../../Helpers/meetingNotify.mjs";
 import * as MM from "../../Helpers/meetingMinutes.mjs";
 import * as MD from "../../Helpers/meetingDecisions.mjs";
 import { allocateSerial } from "../../Helpers/meetingCounter.mjs";
@@ -115,7 +116,7 @@ const authorsOf = (minutes, participants) => [
 /** من يراجع ويعتمد: رئيس الاجتماع بحسابه، وصندوق النادي أو الفريق ما لم يكن المرسل نفسه معتمِداً. */
 const notifyApprovers = async ({ meeting, caller, participants }, body) => {
     await notifyPeople(caller, [chairOf(participants)], body);
-    if (!MM.canApproveMinutes(meeting, caller, participants)) await notifyOwner(meeting, body);
+    if (!MM.canApproveMinutes(meeting, caller, participants)) await notifyOwner(meeting, body, { except: exceptOf(caller, chairOf(participants)) });
 };
 
 // ───────────────────────── الانتقال ─────────────────────────
@@ -622,7 +623,7 @@ export const resolvers = {
         saveMinutesSigners: async (obj, { idMeetingType, signers }, context) => {
             try {
                 const caller = await meetingCaller(context);
-                if (caller.kind !== "club" || !M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit)) {
+                if (caller.kind !== "club" || !M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit) || M.isScoped(caller)) {
                     throw refuse("إعدادات الاجتماعات يديرها مدير النادي أو من له صلاحية التعديل");
                 }
                 const type = await MeetingType.findByPk(idMeetingType);

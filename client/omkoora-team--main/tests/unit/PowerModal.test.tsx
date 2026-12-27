@@ -19,6 +19,9 @@ vi.mock("../../graphql", () => ({
     useUpdatePermission: () => [h.updatePermission],
     useAddPermission: () => [h.createPermission],
     useUpdateAdminMember: () => [h.updateAdminMember],
+    // «نطاق الاجتماعات» (القسم 16): أنواع الاجتماعات، واللجان للنادي.
+    useMeetingTypes: () => ({ data: { meetingTypes: [{ id: "t1", name: "اجتماع إداري", code: "admin" }] } }),
+    useMeetingCommittees: () => ({ data: { meetingCommittees: [] } }),
 }));
 
 vi.mock("../../store/useStore", () => ({
@@ -31,7 +34,7 @@ import { UpdatePowerModal } from "../../components/Modal/UpdatePowerModal";
 
 // A sub-user the club granted everything to when the team was created.
 const FULL = "1,2,3,4";
-const member = (overrides: Record<string, string> = {}) => ({
+const member = (overrides: Record<string, any> = {}) => ({
     id: "m-1",
     person: {
         id: "p-1",
@@ -91,6 +94,25 @@ describe("<UpdatePowerModal /> (team app) — صلاحيات الأخبار", ()
                 .filter((c: any) => c.checked);
             expect(checked.length).toBeGreaterThan(0);
         });
+    });
+
+    // نطاق الاجتماعات (القسم 16، 2026-12-28): حفظٌ بلا لمسٍ لا يغيّره، وNULL «كل الاجتماعات».
+    it("keeps the meeting scope when the form is saved untouched", async () => {
+        h.memberResult = { data: { member: member({ meeting_scope: ["type:t1"] }) }, loading: false, error: undefined };
+        renderModal();
+        await screen.findByText("نطاق الاجتماعات");
+        fireEvent.submit(document.getElementById("submit_form")!);
+        await waitFor(() => expect(h.updateUser).toHaveBeenCalled());
+        expect(savedPermission()?.meeting_scope).toEqual(["type:t1"]);
+    });
+
+    it("sends «all» for an account that sees every meeting (NULL)", async () => {
+        h.memberResult = { data: { member: member({ meeting_scope: null }) }, loading: false, error: undefined };
+        renderModal();
+        await screen.findByText("نطاق الاجتماعات");
+        fireEvent.submit(document.getElementById("submit_form")!);
+        await waitFor(() => expect(h.updateUser).toHaveBeenCalled());
+        expect(savedPermission()?.meeting_scope).toEqual(["all"]);
     });
 
     // The bug: every save wrote blogs: [], so the news menu disappeared for good.

@@ -31,6 +31,7 @@ export const Member = gql`
                         inbox
                         outbox
                         meeting
+                        meeting_scope
                         forms
                         permissions
                         complaints

@@ -165,6 +165,71 @@ export const hasMeetingPermission = (caller, code) => {
     return (caller.codes || []).includes(String(code));
 };
 
+// ───────────────────────── نطاق الاجتماعات (القسم 16) ─────────────────────────
+//
+// «قابلة للتخصيص حسب المستخدم واللجنة ونوع الاجتماع» (2026-12-28). لكل حسابٍ نطاقٌ تعمل
+// رموزه داخله (permissions.meeting_scope):
+//   NULL                 — كل الاجتماعات، كما كان كل حسابٍ قبله.
+//   type:<id>            — نوع اجتماع (المجلس، الجمعية العمومية، إداري…).
+//   committee:<id>       — لجنةٌ بعينها.
+//   committees:all       — كل اللجان.
+// اجتماع اللجنة يطابق بلجنته وحدها؛ ونوع «اجتماع لجنة» لا يُختار نوعاً. واجتماعٌ قديم بلا
+// نوع ولا لجنة لا يراه المقيَّد. ولا يتّسع بالخطأ: نصٌّ فارغ أو تالف، أو قائمةٌ حُذفت
+// أنواعها ولجانها، لا شيء — لا «كل الاجتماعات».
+// ورئيس النادي أو الفريق بلا نطاق، والمدعوّ والمسؤول عن التنفيذ يبقيان كما هما: الدعوة
+// والتكليف منحٌ صريح لاجتماعٍ بعينه.
+
+export const SCOPE_ALL_COMMITTEES = "committees:all";
+const SCOPE_TOKEN = /^(type|committee):([A-Za-z0-9_-]{1,64})$/;
+
+/**
+ * النطاق كما يُخزَّن ← { types, committees, allCommittees } — أو null لكل الاجتماعات.
+ * null وحده «كل الاجتماعات»؛ وكل نصٍّ (ولو فارغاً) قائمةٌ، وما لا يُقرأ منها يُسقَط.
+ */
+export const parseMeetingScope = (stored) => {
+    if (stored === null || stored === undefined) return null;
+    const scope = { types: new Set(), committees: new Set(), allCommittees: false };
+    for (const token of String(stored).split(",").map((part) => part.trim()).filter(Boolean)) {
+        if (token === SCOPE_ALL_COMMITTEES) { scope.allCommittees = true; continue; }
+        const match = SCOPE_TOKEN.exec(token);
+        if (!match) continue;
+        (match[1] === "type" ? scope.types : scope.committees).add(match[2]);
+    }
+    return scope;
+};
+
+/** القائمة كما تُخزَّن، مرتّبةً بلا تكرار. */
+export const formatMeetingScope = (tokens = []) => [...new Set(tokens.map((token) => String(token).trim()).filter(Boolean))].sort().join(",");
+
+/**
+ * هل يقع الاجتماع في النطاق؟ committeeTypeIds: معرّفات نوع «اجتماع لجنة» — اجتماعٌ من هذا
+ * النوع بلا لجنةٍ مختارة لا يطابقه إلا «كل اللجان».
+ */
+export const meetingInScope = (meeting, scope, committeeTypeIds = new Set()) => {
+    if (!scope) return true;
+    if (!meeting) return false;
+    if (meeting.id_committee) return scope.allCommittees || scope.committees.has(String(meeting.id_committee));
+    const type = meeting.id_meeting_type ? String(meeting.id_meeting_type) : null;
+    if (!type) return false;
+    if (committeeTypeIds.has(type)) return scope.allCommittees;
+    return scope.types.has(type);
+};
+
+/** نطاق المستدعي على هذا الاجتماع — بلا نطاقٍ (null) يقع فيه كل شيء. */
+export const withinScope = (meeting, caller) =>
+    meetingInScope(meeting, caller?.meetingScope || null, caller?.committeeTypeIds || new Set());
+
+/** هل يملك نطاقاً محدوداً؟ (يُمنع من إعدادات النادي العامة: الأنواع والموقّعون.) */
+export const isScoped = (caller) => Boolean(caller?.meetingScope);
+
+/** لماذا لا يُنشأ اجتماعٌ بهذا النوع واللجنة، أو يُنقل إليهما — أو null. */
+export const scopeProblem = (caller, { id_meeting_type = null, id_committee = null } = {}) => {
+    if (!isScoped(caller)) return null;
+    return withinScope({ id_meeting_type, id_committee }, caller)
+        ? null
+        : "هذا النوع أو هذه اللجنة خارج نطاق اجتماعاتك — اختر من نطاقك، أو اطلب توسيعه من رئيس النادي";
+};
+
 export const callerScopeKey = (caller) => {
     if (caller?.kind === "club") return scopeKeyOf({ idClub: caller.idClub });
     if (caller?.kind === "team") return scopeKeyOf({ idTeam: caller.idTeam });
@@ -178,6 +243,9 @@ export const ownsMeeting = (meeting, caller) => {
     const mine = callerScopeKey(caller);
     return Boolean(mine) && meetingScopeKey(meeting) === mine;
 };
+
+/** صاحبه وفي نطاقه: الباب الذي تمرّ منه رموز الصلاحيات (عرض، تعديل، حذف، اعتماد). */
+export const controlsMeeting = (meeting, caller) => ownsMeeting(meeting, caller) && withinScope(meeting, caller);
 
 /** مشاركة المستدعي في هذا الاجتماع — بشخصه أو بحسابه. */
 export const participantOf = (participants, caller) => {
@@ -193,7 +261,7 @@ export const participantOf = (participants, caller) => {
 export const canViewMeeting = (meeting, caller, participants = []) => {
     if (!meeting || !caller?.kind) return false;
     if (caller.kind === "admin") return true;
-    if (ownsMeeting(meeting, caller) && hasMeetingPermission(caller, MEETING_PERMISSIONS.view)) return true;
+    if (controlsMeeting(meeting, caller) && hasMeetingPermission(caller, MEETING_PERMISSIONS.view)) return true;
     return Boolean(participantOf(participants, caller)) && !isLegacyMeeting(meeting);
 };
 
@@ -202,16 +270,16 @@ export const canCreateMeeting = (caller) =>
     && Boolean(callerScopeKey(caller))
     && hasMeetingPermission(caller, MEETING_PERMISSIONS.add);
 
-/** يعدّله صاحبه بصلاحية «تعديل»، أو رئيس الاجتماع ومقرره من حسابات صاحبه. */
+/** يعدّله صاحبه بصلاحية «تعديل» في نطاقه، أو رئيس الاجتماع ومقرره من حسابات صاحبه. */
 export const canEditMeeting = (meeting, caller, participants = []) => {
     if (!meeting || !ownsMeeting(meeting, caller)) return false;
-    if (hasMeetingPermission(caller, MEETING_PERMISSIONS.edit)) return true;
+    if (withinScope(meeting, caller) && hasMeetingPermission(caller, MEETING_PERMISSIONS.edit)) return true;
     const mine = participantOf(participants, caller);
     return Boolean(mine) && (mine.role === "chair" || mine.role === "secretary");
 };
 
 export const canDeleteMeeting = (meeting, caller) =>
-    Boolean(meeting) && ownsMeeting(meeting, caller) && hasMeetingPermission(caller, MEETING_PERMISSIONS.delete);
+    Boolean(meeting) && controlsMeeting(meeting, caller) && hasMeetingPermission(caller, MEETING_PERMISSIONS.delete);
 
 /** الاجتماع المنعقد يحذفه رئيس النادي أو الفريق وحده: حضوره سجلٌّ لا يضيع بخطأ. */
 export const deleteProblem = (meeting, caller) => {

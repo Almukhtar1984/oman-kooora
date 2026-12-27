@@ -36,8 +36,10 @@ type Props = {
 export const MeetingFormModal = ({ opened, onClose, meeting = null, onSaved }: Props) => {
     const editing = Boolean(meeting?.id);
     const mobile = useMediaQuery("(max-width: 48em)");
-    const { data: typesData } = useMeetingTypes(!opened);
-    const { data: committeesData } = useMeetingCommittees(!opened);
+    // «اجتماع جديد»: أنواع نطاق اجتماعات الحساب ولجانه وحدها. والتعديل بالقائمة كلها: رئيس
+    // الاجتماع من خارج النطاق يعدّله ولا يُسقط لجنته — والخادم يمنع نقله خارج نطاق المقيَّد.
+    const { data: typesData } = useMeetingTypes(!opened, !editing);
+    const { data: committeesData } = useMeetingCommittees(!opened, !editing);
     const { data: peopleData, loading: peopleLoading } = useMeetingPeople(!opened);
     const [schedule, { loading: scheduling }] = useScheduleMeeting();
     const [edit, { loading: saving }] = useEditMeeting();

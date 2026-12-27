@@ -5,6 +5,7 @@ import {
     Committee, Meeting, MeetingAgendaItem, MeetingDecision, MeetingDecisionUpdate, MeetingFile, MeetingMinutes, Message, Team,
 } from '../../Models/index.mjs';
 import * as M from "../../Helpers/meetings.mjs";
+import { exceptOf } from "../../Helpers/meetingNotify.mjs";
 import * as MM from "../../Helpers/meetingMinutes.mjs";
 import * as MD from "../../Helpers/meetingDecisions.mjs";
 import { buildReport, periodProblem, reportByKey } from "../../Helpers/meetingReports.mjs";
@@ -358,7 +359,7 @@ export const resolvers = {
         decisions: (dash, args, context) => dashboardDecisions(dash, context),
         canWrite: async (dash, args, context) => {
             const caller = await meetingCaller(context);
-            if (dash.canView && M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit)) return true;
+            if (dash.canView && M.hasMeetingPermission(caller, M.MEETING_PERMISSIONS.edit) && !M.isScoped(caller)) return true;
             const meetings = await dashboardMeetings(dash, context);
             return meetings.some((meeting) => !M.isLegacyMeeting(meeting) && MD.canWriteDecisions(meeting, caller, meeting.__participants));
         },
@@ -563,8 +564,10 @@ export const resolvers = {
                     `${decision.reference}: ${done ? "تم التنفيذ — بانتظار الإغلاق" : MD.decisionStatusLabel(values.status)}${values.progress !== null ? ` (${values.progress}%)` : ""}`);
                 const body = MD.updateNotice(decision, { ...values, name: await callerName(context) });
                 await notifyPeople(caller, [...leadersOf(found), responsibleOf(decision)], body);
-                // ما ينتظر اعتماداً يصل صندوق النادي أو الفريق أيضاً: الرئيس قد يكون بلا حساب.
-                if (done && !MD.canCloseDecisions(meeting, caller, participants)) await notifyOwner(meeting, body);
+                // ما ينتظر اعتماداً يصل حسابات صاحب الاجتماع التي تراه أيضاً: الرئيس قد يكون بلا حساب.
+                if (done && !MD.canCloseDecisions(meeting, caller, participants)) {
+                    await notifyOwner(meeting, body, { except: exceptOf(caller, leadersOf(found), responsibleOf(decision)) });
+                }
                 return await reload(context, id);
             } catch (error) { rethrow("updateMeetingDecision", error); }
         },

@@ -93,15 +93,16 @@ export const MeetingDetails = gql`
     }
 `;
 
+// forCreate: ما يُختار في «اجتماع جديد» — في نطاق اجتماعات الحساب وحده (القسم 16).
 export const MeetingTypes = gql`
-    query MeetingTypes {
-        meetingTypes { id name code isDefault minutesSigners }
+    query MeetingTypes($forCreate: Boolean) {
+        meetingTypes(forCreate: $forCreate) { id name code isDefault minutesSigners }
     }
 `;
 
 export const MeetingCommittees = gql`
-    query MeetingCommittees {
-        meetingCommittees { id name }
+    query MeetingCommittees($forCreate: Boolean) {
+        meetingCommittees(forCreate: $forCreate) { id name }
     }
 `;
 

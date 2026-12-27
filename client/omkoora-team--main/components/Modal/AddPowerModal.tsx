@@ -8,6 +8,8 @@ import {
     useAddMember,
     useAddPermission, useAllMembers, useCreateUser
 } from "../../graphql";
+import { MeetingScopeField } from "../Permissions/MeetingScopeField";
+import { scopeFromStored, scopeProblem } from "../../lib/helpers/meetingScope";
 import useStore from "../../store/useStore";
 import {DateInput, DatePicker} from "@mantine/dates";
 import { useForm } from "@mantine/form";
@@ -62,6 +64,8 @@ export const AddPowerModal = ({ id, existingMember, setExistingMember, ...props 
     const [complaints, setComplaints] = useState<string[]>([]);
 
     const [meeting, setMeeting] = useState<string[]>([]);
+    // يبدأ بنطاق المانح نفسه: من نطاقه محدود لا يمنح أوسع منه (والخادم يرفضه).
+    const [meetingScope, setMeetingScope] = useState<string[]>(() => scopeFromStored(userData?.permission?.meeting_scope));
     const [forms, setForms] = useState<string[]>([]);
     // "الأخبار" had no section here at all and was saved as [] on every edit,
     // so the news menu silently vanished for anyone whose permissions were touched.
@@ -95,6 +99,12 @@ export const AddPowerModal = ({ id, existingMember, setExistingMember, ...props 
     const onSubmit = (data: any) => {
         const {id_person, user } = data
         const notyf = typeof window !== 'undefined' ? new Notyf({ position: { x: "right", y: "bottom" } }) : null;
+        // قبل إنشاء الحساب: نطاقٌ فارغ يرفضه الخادم بعد أن يُنشأ الحساب بلا صلاحيات.
+        const scopeError = scopeProblem(meetingScope);
+        if (scopeError) {
+            notyf?.open({ message: scopeError, type: "error", duration: 8000 });
+            return;
+        }
 
         createUser({
             variables: {
@@ -120,6 +130,7 @@ export const AddPowerModal = ({ id, existingMember, setExistingMember, ...props 
                             inbox:      inbox,
                             outbox:      outbox,
                             meeting:      meeting,
+                            meeting_scope:      meetingScope,
                             blogs:      blogs,
                             forms:      forms,
                             permissions:      permissions,
@@ -478,6 +489,10 @@ export const AddPowerModal = ({ id, existingMember, setExistingMember, ...props 
                                                 <Checkbox value="5" label="اعتماد المحاضر وإغلاق القرارات" />
                                             </Group>
                                         </Checkbox.Group>
+                                    </Col>
+                                    <Col span={12}>
+                                        {/* القسم 16: الرموز أعلاه تعمل داخل هذا النطاق — أنواع الاجتماعات (اللجان للنادي). */}
+                                        <MeetingScopeField value={meetingScope} onChange={setMeetingScope} team showError />
                                     </Col>
                                     <Col span={12}>
                                         <Checkbox.Group

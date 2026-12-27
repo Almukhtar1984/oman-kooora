@@ -1,13 +1,13 @@
 import sequelize from 'sequelize';
 
 import DB from "../../Config/DBContact.mjs";
-import { MeetingFile, MeetingMinutes, MeetingMinutesSubmission, MeetingMinutesVersion, Team } from '../../Models/index.mjs';
-import { CreateDirectNotification } from "../../Helpers/index.mjs";
+import { Meeting, MeetingFile, MeetingMinutes, MeetingMinutesSubmission, MeetingMinutesVersion, Team } from '../../Models/index.mjs';
+import { notifyAccountsOf, notifyMeetingViewers } from "../../Helpers/meetingNotify.mjs";
 import { LINK_TTL_SECONDS, signedFilePath } from "../../Helpers/meetingFiles.mjs";
 import * as M from "../../Helpers/meetings.mjs";
 import * as MM from "../../Helpers/meetingMinutes.mjs";
 import * as TM from "../../Helpers/teamMinutes.mjs";
-import { audit, callerName, meetingCaller, ownerOf, refuse, rethrow } from "./Meeting.mjs";
+import { audit, callerName, meetingCaller, ownerOf, refuse, rethrow, scopeFilterWhere } from "./Meeting.mjs";
 import { auditMinutes, load, openNextVersion, reload, versionDocument, versionsOf } from "./MeetingMinutes.mjs";
 
 const { Op } = sequelize;
@@ -22,11 +22,28 @@ const text = (value) => String(value ?? "").trim();
 const NOT_FOUND = "المحضر غير موجود أو ليس لديك الاطلاع عليه";
 const NEWEST = [["version", "DESC"]];
 
+/**
+ * محاضر الفرق في نطاق حسابٍ محدود (القسم 16): اجتماعات الفرق من أنواع نطاقه — واللجان لا
+ * تنطبق على اجتماعات الفرق. شرطٌ في الاستعلام نفسه، أو null لمن لا نطاق له.
+ */
+const submissionScope = async (caller) => {
+    const filter = scopeFilterWhere(caller);
+    if (!filter) return null;
+    const meetings = await Meeting.findAll({
+        where: { [Op.and]: [{ scope_key: { [Op.like]: "team:%" } }, filter] }, attributes: ["id"], raw: true,
+    });
+    return { id_meeting: { [Op.in]: meetings.map((row) => row.id) } };
+};
+
 /** المحضر الوارد لمن يراه في النادي، أو رفض. */
 const received = async (context, id) => {
     const submission = id ? await MeetingMinutesSubmission.findByPk(id) : null;
     const caller = await meetingCaller(context);
     if (!TM.canSeeSubmission(submission, caller)) throw refuse(NOT_FOUND, "NOT_FOUND");
+    if (M.isScoped(caller)) {
+        const meeting = await Meeting.findByPk(submission.id_meeting, { paranoid: false, attributes: ["id", "id_meeting_type", "id_committee"] });
+        if (!M.withinScope(meeting, caller)) throw refuse(NOT_FOUND, "NOT_FOUND");
+    }
     return { submission, caller };
 };
 
@@ -117,7 +134,13 @@ const auditClub = (context, row, action, note) => audit(context, {
     action: `minutes_club_${action}`, summary: SUMMARIES[action](row, note),
 });
 
-const notifyTeam = (row, body) => CreateDirectNotification({ body, id_team: row.id_team });
+// قرار النادي يصل حسابات الفريق التي ترى ذلك الاجتماع — لا موجز الفريق العام (2026-12-28).
+// ولا يضيع: اجتماعٌ حُذف أو لا حساب يراه، فإلى من أرسله.
+const notifyTeam = async (row, body) => {
+    const meeting = await Meeting.findByPk(row.id_meeting, { paranoid: false });
+    if (meeting) return notifyMeetingViewers(meeting, body);
+    return notifyAccountsOf({ type: "team", id: String(row.id_team) }, { id: row.id_meeting }, body, { fallbackUser: row.id_user_sent });
+};
 
 const asTeamMinutes = (submission) => ({ id: submission.id, submission });
 
@@ -127,7 +150,8 @@ export const resolvers = {
             try {
                 const caller = await meetingCaller(context);
                 if (!TM.canReceive(caller)) throw refuse("محاضر الفرق الواردة لحسابات النادي التي لها صلاحية عرض الاجتماعات");
-                const rows = TM.latestPerMinutes(await MeetingMinutesSubmission.findAll({ where: { id_club: caller.idClub } }));
+                const inScope = await submissionScope(caller);
+                const rows = TM.latestPerMinutes(await MeetingMinutesSubmission.findAll({ where: { id_club: caller.idClub, ...(inScope || {}) } }));
                 const items = TM.filterSubmissions(rows, {
                     status: filter?.status || null, idTeam: filter?.idTeam || null,
                     from: filter?.from || null, to: filter?.to || null, search: filter?.search || "",
@@ -220,7 +244,8 @@ export const resolvers = {
         teamMinutesWaiting: async (dash, args, context) => {
             const caller = await meetingCaller(context);
             if (!TM.canDecide({ id_club: caller.idClub }, caller)) return 0;
-            return MeetingMinutesSubmission.count({ where: { id_club: caller.idClub, status: { [Op.in]: TM.OPEN_STATUSES } } });
+            const inScope = await submissionScope(caller);
+            return MeetingMinutesSubmission.count({ where: { id_club: caller.idClub, status: { [Op.in]: TM.OPEN_STATUSES }, ...(inScope || {}) } });
         },
     },
 
@@ -254,7 +279,8 @@ export const resolvers = {
                     }, { transaction });
                 });
                 await auditMinutes(context, meeting, { id }, "minutes_send_club", `إرسال ${submission.reference} إلى النادي — النسخة ${submission.version}`);
-                await CreateDirectNotification({ body: TM.sentNotice(submission), id_club: submission.id_club });
+                // حسابات النادي التي ترى المحاضر الواردة من هذا النوع — لا موجز النادي العام.
+                await notifyAccountsOf({ type: "club", id: String(submission.id_club) }, meeting, TM.sentNotice(submission), { except: [caller.idUser] });
                 return await reload(context, id);
             } catch (error) { rethrow("sendMinutesToClub", error); }
         },
