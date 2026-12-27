@@ -4,6 +4,7 @@ import { Assembly, Members, Players, Person, MemberPayment, RequestPayment, Team
 import { actingClubId, assertOwnersScope, forbid, mayManageTeam, sameId } from "../../Helpers/accessScope.mjs";
 import { buildMemberAccounts } from "../../Helpers/memberAccounts.mjs";
 import { muscatYear } from "../../Helpers/omanTime.mjs";
+import { MEMBER_FEE_TYPES } from "../../Helpers/clubFees.mjs";
 
 const personName = (p) => [p?.first_name, p?.second_name, p?.third_name, p?.tribe].filter(Boolean).join(" ").trim();
 
@@ -37,7 +38,7 @@ export const resolvers = {
                         ],
                     }) : [],
                     RequestPayment.findAll({
-                        where: { id_club: idClub, fee_type: "member_registration", entity_type: "assembly", status: "accepted" },
+                        where: { id_club: idClub, fee_type: MEMBER_FEE_TYPES, entity_type: "assembly", status: "accepted" },
                     }),
                 ]);
 

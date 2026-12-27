@@ -17,7 +17,7 @@ import {
 } from "../Models/index.mjs";
 import { CreateDirectNotification } from "./Notification.mjs";
 import {
-    feeTypeFor, isExternalMove, isPaidOnline, normalizeAmount, paidOnlineRefusal, roadCertificateYear,
+    FEE_FALLBACK, feeTypeFor, isExternalMove, isPaidOnline, normalizeAmount, paidOnlineRefusal, roadCertificateYear,
     PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
 } from "./clubFees.mjs";
 import { createPendingCertificate } from "./certificateIssuer.mjs";
@@ -127,14 +127,19 @@ const mirrorLegacy = async (flow) => {
     }
 };
 
-/** نوع الرسوم الذي يخصّ هذا الطلب: عمر لاعبه، وداخلية الإعارة أو خارجيتها. */
-const feeTypeOf = async (flow, { transfer } = {}) => {
+/** نوع الرسوم الذي يخصّ هذا الطلب: عمر لاعبه أو عضوه، وداخلية الإعارة أو خارجيتها. */
+export const feeTypeOf = async (flow, { transfer } = {}) => {
     if (flow.entity_type === "player") {
         const player = await Players.findByPk(flow.entity_id, {
             attributes: ["id"],
             include: [{ model: Person, as: "person", attributes: ["date_birth"] }],
         });
         return feeTypeFor(flow.request_type, { birth: player?.person?.date_birth });
+    }
+    // العضو: تاريخ ميلاده في سجلّ عضويته (نصٌّ تقرؤه ageOn). وعمرٌ لا يُقرأ يبقى على السعر العام.
+    if (flow.entity_type === "assembly") {
+        const member = await Assembly.findByPk(flow.entity_id, { attributes: ["id", "date_birth"], paranoid: false });
+        return feeTypeFor(flow.request_type, { birth: member?.date_birth });
     }
     if (flow.entity_type === "transfer") {
         const row = transfer || await Transfer.findByPk(flow.entity_id, { paranoid: false });
@@ -147,7 +152,11 @@ const feeTypeOf = async (flow, { transfer } = {}) => {
 export const suggestedAmountFor = async (flow, { transfer } = {}) => {
     if (!requestTypeInfo(flow?.request_type)?.fee || !flow?.id_club) return null;
     const feeType = await feeTypeOf(flow, { transfer });
-    const fee = await ClubFee.findOne({ where: { id_club: flow.id_club, fee_type: feeType } });
+    let fee = await ClubFee.findOne({ where: { id_club: flow.id_club, fee_type: feeType } });
+    // نوعٌ لم يسعّره النادي بعد يُقترح له سعر نوعه العام (FEE_FALLBACK).
+    if (!fee && FEE_FALLBACK[feeType]) {
+        fee = await ClubFee.findOne({ where: { id_club: flow.id_club, fee_type: FEE_FALLBACK[feeType] } });
+    }
     return suggestedFee({ type: flow.request_type, fee });
 };
 

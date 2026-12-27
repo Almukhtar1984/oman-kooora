@@ -18,6 +18,9 @@ import DataState from "../components/Loading/DataState";
 
 type Draft = { amount: number; active: boolean };
 
+// نوعٌ لم يسعّره النادي بعد يُقترح له سعر نوعه العام (الخادم: FEE_FALLBACK في clubFees.mjs).
+const FALLBACK: Record<string, string> = { member_registration_under18: "member_registration" };
+
 export default function Fees() {
     const [drafts, setDrafts] = useState<Record<string, Draft>>({});
     const [getFees, { data, loading }] = useClubFees();
@@ -101,6 +104,11 @@ export default function Fees() {
                                                     ? `يُطالب الفريق بـ ${draft.amount.toLocaleString("en-US")} ر.ع عند هذا الطلب`
                                                     : "لا رسوم على هذا الطلب"}
                                             </Text>
+                                            {!fee.id && FALLBACK[fee.fee_type] && !drafts[fee.fee_type] && (
+                                                <Text size="xs" color="orange.7" mt={2}>
+                                                    لم تسعّره بعد — حتى تسعّره يُقترح للطلب سعر «{fees.find((other: any) => other.fee_type === FALLBACK[fee.fee_type])?.label || "العام"}».
+                                                </Text>
+                                            )}
                                         </Box>
                                         <Group spacing="md" noWrap>
                                             <NumberInput

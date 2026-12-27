@@ -37,12 +37,23 @@ export const FEE_TYPES = [
     { type: "competition_registration",    label: "تسجيل في المسابقات" },
     // «هذا العضو يدفع سنوياً للنادي» (العميل، 2026-11-08) — يُطلب مع «تسجيل عضو جديد».
     { type: "member_registration",         label: "رسوم العضوية السنوية",   bill: "رسوم العضوية" },
+    // «للعضو تحت 18 سنة سعرٌ آخر» (موظف نادٍ، 2026-12-27): كان يصحّح كل مطالبة بيده.
+    { type: "member_registration_under18", label: "رسوم العضوية السنوية — تحت 18 سنة", bill: "رسوم العضوية تحت 18 سنة" },
     // «غرامات» (العميل، 2026-12-21): لا سعر ثابت لها، فليست في قائمة الأسعار (PRICED_TYPES)
     // — يكتب النادي مبلغها وسببها كل مرة (fineProblem).
     { type: "fine",                        label: "غرامات",                bill: "غرامة" },
 ];
 
 export const FINE = "fine";
+
+/** رسوم العضوية بنوعيها — حيث يُسأل «أهذه رسوم عضوية؟». */
+export const MEMBER_FEE_TYPES = ["member_registration", "member_registration_under18"];
+
+/**
+ * سعرٌ يُقترح لنوعٍ لم يسعّره النادي بعد: رسوم العضوية تحت 18 تأخذ سعر العضوية العام حتى
+ * يسعّرها، فلا يقف النادي بلا اقتراح يوم يظهر النوع الجديد. وما سعّره ولو أوقفه فقراره.
+ */
+export const FEE_FALLBACK = { member_registration_under18: "member_registration" };
 
 /** ما يُسعَّر في قائمة أسعار النادي. */
 export const PRICED_TYPES = FEE_TYPES.filter((f) => f.type !== FINE);
@@ -59,8 +70,14 @@ export const priceLabel = (type) => feeOf(type)?.label || "";
 
 export const isFeeType = (type) => FEE_KEYS.includes(type);
 
-/** «رسوم انتقال لاعب» — أو «غرامة»: لا تُسمّى الغرامة رسوماً. */
-export const claimName = (type) => (type === FINE ? feeLabel(type) : `رسوم ${feeLabel(type)}`);
+/**
+ * «رسوم انتقال لاعب» — أو «غرامة»: لا تُسمّى الغرامة رسوماً. واسمٌ يبدأ بـ«رسوم» (رسوم
+ * العضوية) لا تُكرَّر قبله: كانت المطالبة تُسمّى «رسوم رسوم العضوية».
+ */
+export const claimName = (type) => {
+    const label = feeLabel(type);
+    return type === FINE || label.startsWith("رسوم") ? label : `رسوم ${label}`;
+};
 
 /** بيان المطالبة كما يُقرأ في الإشعار: وبيان الغرامة سببها. */
 export const claimNote = ({ fee_type, note } = {}) =>
@@ -102,9 +119,9 @@ export const isExternalMove = (transfer) => Boolean(transfer) && (
  * يراه النادي قبل أن يطالب، ولا يُفترض أن اللاعب قاصر.
  */
 export const feeTypeFor = (requestType, { birth = null, external = false, now = new Date() } = {}) => {
-    if (requestType === "player_registration") {
+    if (requestType === "player_registration" || requestType === "member_registration") {
         const age = ageOn(birth, now);
-        return age !== null && age < 18 ? "player_registration_under18" : "player_registration";
+        return age !== null && age < 18 ? `${requestType}_under18` : requestType;
     }
     if (requestType === "transfer" || requestType === "loan") {
         return external ? `${requestType}_external` : requestType;
