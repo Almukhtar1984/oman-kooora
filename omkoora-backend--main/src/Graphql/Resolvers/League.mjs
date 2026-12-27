@@ -19,7 +19,9 @@ import {
 } from '../../Helpers/accessScope.mjs';
 import { generateMatchCode, matchOfficialEmail } from '../../Helpers/matchCode.mjs';
 import { callerTeamId } from '../../Helpers/clubScope.mjs';
-import { assertTeamsExist, leaguesForTeam, notifyClubTeams } from '../../Helpers/clubLeagues.mjs';
+import {
+    assertTeamsExist, clubTeamsToInvite, defaultGroup, enrollTeams, holdLeagueCreation, leaguesForTeam, notifyClubTeams,
+} from '../../Helpers/clubLeagues.mjs';
 
 
 dotenv.config();
@@ -1760,21 +1762,34 @@ export const resolvers = {
         createLeague: async (obj, {content}, context, info) =>  {
             // السوبر أدمن في أي نادٍ، والنادي في ناديه — ومعه حساب مسؤول الدوري.
             const id_club = await clubForNewRecord(context, content?.id_club)
+            const { adminEmail, adminPassword, inviteClubTeams, ...rest } = content || {}
+
+            // «دعوة كل فرق النادي»: يُعرف قبل الإنشاء إن كانت فرق النادي أكثر من عدد فرق الدورة.
+            const invite = inviteClubTeams ? await clubTeamsToInvite(id_club, rest.numberTeams) : []
+            // ضغطتان على «تأكيد» لا تُنشئان دورتين.
+            const release = await holdLeagueCreation(id_club, rest)
 
             try {
-                const { adminEmail, adminPassword, ...rest } = content || {}
                 const league = await League.create({ ...rest, id_club })
 
                 if (adminEmail && adminEmail !== "") {
                     await upsertLeagueAdmin(league.id, adminEmail, adminPassword)
                 }
-                // دورة النادي تصل فرقه: تظهر في «المسابقات» ويصل كل فريقٍ إشعار.
-                void notifyClubTeams(league)
+                if (invite.length) {
+                    await enrollTeams(invite.map((id_team, index) => ({
+                        id_league: league.id, id_team, group: defaultGroup(index, rest.numberGroups),
+                    })))
+                }
+                // دورة النادي تصل فرقه: تظهر في «المسابقات» ويصل كل فريقٍ إشعار — والمدعوّ يُقال له.
+                void notifyClubTeams(league, { invited: invite.length > 0 })
 
                 return await League.findByPk(league.id)
             } catch (error) {
+                if (error instanceof ApolloError) throw error
                 console.log(error)
                 throw new ApolloError(error)
+            } finally {
+                release()
             }
         },
         updateLeague: async (obj, {id, content}, context, info) =>  {
@@ -1792,7 +1807,7 @@ export const resolvers = {
                 if (context?.user?.role === LEAGUE_ADMIN_ROLE) {
                     await assertLeaguesNotEnded(id)
                 }
-                const { adminEmail, adminPassword, ...rest } = content || {}
+                const { adminEmail, adminPassword, inviteClubTeams, ...rest } = content || {}
                 let result = await League.update({ ...rest }, { where: { id } })
 
                 if (adminEmail && adminEmail !== "") {
@@ -1873,58 +1888,8 @@ export const resolvers = {
                 await assertLeaguesNotEnded(rows.map((r) => r.id_league))
                 await assertTeamsExist(rows.map((r) => r.id_team))
 
-                // Never invite the same team into the same league twice. Guards
-                // against duplicate/over-invitation when the modal is submitted
-                // more than once or the same team is picked in two rows.
-                const leagueIds = [...new Set(rows.map((r) => r.id_league))]
-                const existing = await ParticipatingTeams.findAll({
-                    where: { id_league: { [Op.in]: leagueIds } },
-                    attributes: ['id_league', 'id_team'],
-                    raw: true
-                })
-                const seen = new Set(existing.map((e) => `${e.id_league}::${e.id_team}`))
-                const freshRows = rows.filter((r) => {
-                    const key = `${r.id_league}::${r.id_team}`
-                    if (seen.has(key)) return false
-                    seen.add(key)
-                    return true
-                })
-                if (freshRows.length === 0) return []
-                const created = await ParticipatingTeams.bulkCreate(freshRows)
-
-                // Auto-import the team's accepted technical staff so the
-                // league dashboard's "عرض جهاز فني" modal isn't empty
-                // for newly enrolled teams. Wrapped in its own try/catch:
-                // a failure here must not roll back the team enrolment.
-                try {
-                    const teamIds = [...new Set(created.map((pt) => pt.id_team).filter(Boolean))]
-                    if (teamIds.length > 0) {
-                        const staff = await TechnicalApparatus.findAll({
-                            where: { id_team: { [Op.in]: teamIds }, status: 'accepted' },
-                            attributes: ['id', 'id_team']
-                        })
-                        const staffByTeam = new Map()
-                        for (const s of staff) {
-                            const list = staffByTeam.get(s.id_team) || []
-                            list.push(s.id)
-                            staffByTeam.set(s.id_team, list)
-                        }
-                        const staffRows = []
-                        for (const pt of created) {
-                            for (const idTech of (staffByTeam.get(pt.id_team) || [])) {
-                                staffRows.push({
-                                    id_participating_team: pt.id,
-                                    id_technical_apparatus: idTech
-                                })
-                            }
-                        }
-                        if (staffRows.length > 0) {
-                            await ParticipatingTechnicalStaff.bulkCreate(staffRows)
-                        }
-                    }
-                } catch (e) {
-                    logger.error("createParticipatingTeams: auto-import technical staff failed", e)
-                }
+                // لا يُدعى فريقٌ إلى الدورة نفسها مرتين، ويُستورد جهازه الفني (Helpers/clubLeagues.mjs).
+                const created = await enrollTeams(rows)
 
                 return created
             } catch (error) {

@@ -117,26 +117,34 @@ console.log(`${c.cyan}▶ createParticipatingTeams auto-imports technical staff$
 // Regression: without this, club.omkooora shows the team's staff but the
 // league dashboard's "عرض جهاز فني" modal stays empty for newly
 // enrolled teams because ParticipatingTechnicalStaff is never populated.
+//
+// The enrolment now lives in Helpers/clubLeagues.mjs (enrollTeams), shared by
+// «إضافة فرق» and «دعوة كل فرق النادي» (2026-12-27); the resolver calls it.
+assert(/enrollTeams\(rows\)/.test(createTeamsBody), "createParticipatingTeams enrols through enrollTeams");
+const helperSrc = readFileSync(resolve(__dirname, "..", "src", "Helpers", "clubLeagues.mjs"), "utf8");
+const enrollAt = helperSrc.search(/export const enrollTeams\s*=\s*async/);
+assert(enrollAt >= 0, "enrollTeams exists in Helpers/clubLeagues.mjs");
+const enrollBody = helperSrc.slice(enrollAt, enrollAt + 2500);
 assert(
-    /TechnicalApparatus\.findAll/.test(createTeamsBody),
-    "createParticipatingTeams looks up TechnicalApparatus for the created teams"
+    /TechnicalApparatus\.findAll/.test(enrollBody),
+    "enrollTeams looks up TechnicalApparatus for the created teams"
 );
 assert(
-    /status:\s*['"]accepted['"]/.test(createTeamsBody),
+    /status:\s*['"]accepted['"]/.test(enrollBody),
     "auto-import filters by status: 'accepted' (skips rejected/waiting)"
 );
 assert(
-    /ParticipatingTechnicalStaff\.bulkCreate/.test(createTeamsBody),
+    /ParticipatingTechnicalStaff\.bulkCreate/.test(enrollBody),
     "auto-import bulkCreates ParticipatingTechnicalStaff join rows"
 );
 assert(
-    /id_participating_team[\s\S]{0,120}id_technical_apparatus/.test(createTeamsBody),
+    /id_participating_team[\s\S]{0,120}id_technical_apparatus/.test(enrollBody),
     "join rows carry both id_participating_team and id_technical_apparatus"
 );
 // The inner failure must not abort the outer mutation — partial failure
 // where the team is enrolled but staff import throws would be worse than
 // just logging and continuing.
-const innerTry = createTeamsBody.match(/try\s*\{[\s\S]*?TechnicalApparatus\.findAll[\s\S]*?\}\s*catch/);
+const innerTry = enrollBody.match(/try\s*\{[\s\S]*?TechnicalApparatus\.findAll[\s\S]*?\}\s*catch/);
 assert(
     !!innerTry,
     "auto-import is wrapped in its own try/catch so a failure doesn't roll back the team enrolment"

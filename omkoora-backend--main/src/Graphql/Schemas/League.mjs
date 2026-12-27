@@ -170,6 +170,9 @@ export const typeDefs = gql`
 
         adminEmail:     String
         adminPassword:  String
+
+        # عند الإنشاء: تُدعى فرق نادي الدورة كلها «بانتظار ردّها» (العميل، 2026-12-27).
+        inviteClubTeams: Boolean
     }
 
     type ParticipatingTeams {
