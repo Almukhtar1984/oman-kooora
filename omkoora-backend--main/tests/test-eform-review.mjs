@@ -1,0 +1,138 @@
+// مراجعة الاستمارات الموقّعة (جلسة المتابعة، 2026-12-28): خمسة بنود، لكلٍّ اختبارٌ يفشل على
+// 09948bb وينجح بعد إصلاحه. يكتفي بما كان في 09948bb (المخطط وsyncFlowForms والصفوف) كي
+// يُشغَّل عليه أيضاً.
+//
+//   1) تغيّرُ ما يظهر في الاستمارة بعد توقيعها يصدر إصداراً جديداً ويُشعر من وقّع — إلا طرفاً
+//      كان فارغاً فسُمّي، أو اسم فريقٍ في ملفه. والتوقيع أثناء صدور إصدارٍ جديد يُرفض.
+//   2) الإلغاء يلغي النسخة الحيّة، وإعادة الفتح تصدر نسخةً بلا توقيعاتٍ قديمة.
+//   3) طلبٌ أُعيد للفريق بين فحص التوقيع ومعاملته لا يُوقَّع.
+//   4) من ليس طرفاً في الطلب لا يولّد له استمارةً ولا إشعاراً.
+//   5) مزامنتان معاً لا ترسلان الإشعار نفسه مرتين.
+//
+//   node tests/test-eform-review.mjs
+
+import { eFormWorld } from "./support/eFormWorld.mjs";
+
+const {
+    server, DB, syncFlowForms, seed, ask, check, title, done, forms, signaturesOf, PIN, tick,
+} = await eFormWorld();
+
+const SIGN = "mutation ($id: ID!, $pin: String!) { signEForm(id: $id, pin: $pin) { id statusCode } }";
+const live = (idFlow) => forms(idFlow).filter((row) => row.status === "active");
+const bodiesTo = (idTeam) => server.rows("Notification").filter((row) => row.id_team === idTeam).map((row) => row.body);
+const withStage = (rows, id, stage) => rows.map((flow) => (flow.id === id ? { ...flow, stage } : flow));
+
+// ══ 1 ══
+title("1) تغيّر البيانات بعد التوقيع");
+{
+    server.load(seed());
+    const first = await syncFlowForms("fl-in");
+    await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
+    await tick();
+    const before = bodiesTo("a1").length;
+    server.row("Transfer", "tr-in").date_start = "2027-02-01";
+    await syncFlowForms("fl-in");
+    await tick();
+    const [current] = live("fl-in");
+    check("تغيّر ما يظهر فيها: الموقَّعة تُلغى ويصدر إصدارٌ جديد بالرقم نفسه",
+        [server.row("EForm", first.id).status, current?.version, current?.serial === first.serial, signaturesOf(current?.id).length], ["cancelled", 2, true, 0]);
+    check("ويُشعر من وقّعها مرةً واحدة: «صدر الإصدار 2… بانتظار التوقيع من جديد»", bodiesTo("a1").slice(before), [bodiesTo("a1").slice(before).find((body) => body.includes("صدر الإصدار 2"))].filter(Boolean));
+    check("وذلك الإشعار نفسه", bodiesTo("a1").slice(before).length, 1);
+}
+{
+    // فريقٌ مستقبِل لم يُسمَّ بعد، يسمّيه ناديه بعد توقيع المُرسِل.
+    server.load({
+        ...seed(),
+        Transfer: seed().Transfer.map((row) => (row.id === "tr-in" ? { ...row, id_team_to: null } : row)),
+        RequestFlow: seed().RequestFlow.map((row) => (row.id === "fl-in" ? { ...row, id_team: null } : row)),
+    });
+    const first = await syncFlowForms("fl-in");
+    await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
+    server.row("Transfer", "tr-in").id_team_to = "a2";
+    server.row("RequestFlow", "fl-in").id_team = "a2";
+    await syncFlowForms("fl-in");
+    check("فريقٌ مستقبِل كان فارغاً فسُمّي: يُضاف، ولا يُسقط توقيع المُرسِل",
+        [forms("fl-in").length, server.row("EForm", first.id).status, server.row("EForm", first.id).id_team_to, signaturesOf(first.id).length], [1, "active", "a2", 1]);
+}
+{
+    server.load(seed());
+    const first = await syncFlowForms("fl-in");
+    await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
+    server.row("Team", "a1").name = "الأول بعد التغيير";
+    server.row("Club", "club-a").name = "نادي أ الجديد";
+    await syncFlowForms("fl-in");
+    check("اسم الفريق والنادي في ملفيهما ليس تغيّراً في الطلب", [forms("fl-in").length, server.row("EForm", first.id).status], [1, "active"]);
+}
+{
+    server.load({ ...seed(), RequestFlow: withStage(seed().RequestFlow, "fl-in", "club_processing") });
+    const first = await syncFlowForms("fl-in");
+    await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
+    server.row("Transfer", "tr-in").date_start = "2027-03-01";
+    const answer = await ask("coach-a2", SIGN, { id: first.id, pin: PIN });
+    check("ومن يوقّع نسخةً صدر غيرها أثناء توقيعه يُرفض", [answer.error?.code, signaturesOf(first.id).length], ["EFORM_CANCELLED", 1]);
+}
+
+// ══ 2 ══
+title("2) الإغلاق وإعادة الفتح");
+{
+    server.load(seed());
+    const first = await syncFlowForms("fl-in");
+    await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
+    server.row("RequestFlow", "fl-in").stage = "cancelled";
+    await syncFlowForms("fl-in");
+    check("إلغاء الطلب يلغي النسخة الحيّة الموقَّعة", [server.row("EForm", first.id).status, live("fl-in").length], ["cancelled", 0]);
+    server.row("RequestFlow", "fl-in").stage = "submitted";
+    await syncFlowForms("fl-in");
+    const [reopened] = live("fl-in");
+    check("وإعادة فتحه تصدر نسخةً جديدة بلا توقيعاتٍ قديمة", [reopened?.version, signaturesOf(reopened?.id).length], [2, 0]);
+}
+{
+    server.load(seed());
+    const first = await syncFlowForms("fl-in");
+    server.row("RequestFlow", "fl-in").stage = "rejected_final";
+    await syncFlowForms("fl-in");
+    check("والرفض النهائي يلغيها ولو لم تُوقَّع", server.row("EForm", first.id).status, "cancelled");
+}
+
+// ══ 3 ══
+title("3) المرحلة تُقرأ داخل معاملة التوقيع");
+{
+    server.load(seed());
+    // انتقالٌ متزامن: الطلب يُعاد للفريق بعد الفحص الأول وقبل أن تبدأ معاملة التوقيع.
+    const original = DB.transaction;
+    DB.transaction = async (...args) => {
+        DB.transaction = original;
+        server.row("RequestFlow", "fl-rel").stage = "rejected_initial";
+        return original(...args);
+    };
+    const answer = await ask("coach-a1", SIGN, { id: "ef-rel", pin: PIN });
+    DB.transaction = original;
+    check("طلبٌ أُعيد للفريق في أثناء التوقيع لا يُوقَّع", [answer.error?.code, signaturesOf("ef-rel").length], ["EFORM_RETURNED", 0]);
+}
+
+// ══ 4 ══
+title("4) من ليس طرفاً لا يولّد استمارة");
+{
+    server.load({ ...seed(), EForm: [] });
+    const outsider = await ask("coach-b1", `query { requestEForms(id_flow: "fl-in") { id } }`, {});
+    await tick();
+    check("فريق نادٍ آخر يعرف معرّف الطلب: لا استمارة ولا إشعار", [outsider.data?.requestEForms, server.rows("EForm").length, server.rows("Notification").length], [[], 0, 0]);
+    const sister = await ask("coach-a2", `query { requestEForms(id_flow: "fl-rel") { id } }`, {});
+    check("ولا الفريق الشقيق في طلبٍ ليس له", [sister.data?.requestEForms, server.rows("EForm").length], [[], 0]);
+    server.load({ ...seed(), EForm: [] });
+    const party = await ask("coach-a1", `query { requestEForms(id_flow: "fl-in") { id } }`, {});
+    check("وطرف الطلب يجدها", [party.data?.requestEForms?.length, forms("fl-in").length], [1, 1]);
+}
+
+// ══ 5 ══
+title("5) الإشعار مرةً واحدة");
+{
+    server.load({ ...seed(), EForm: [] });
+    await syncFlowForms("fl-in");
+    server.row("RequestFlow", "fl-in").stage = "club_processing";
+    await Promise.all([syncFlowForms("fl-in"), syncFlowForms("fl-in"), syncFlowForms("fl-in")]);
+    await tick();
+    check("ثلاث مزامناتٍ معاً تُشعر الفريق المستقبِل مرةً واحدة", bodiesTo("a2").length, 1);
+}
+
+done();

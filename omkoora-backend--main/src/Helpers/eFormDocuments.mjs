@@ -7,8 +7,9 @@
 //     مفتوحاً قبل الاستمارات تُولَّد له عند أول انتقالٍ له (أو أول قراءة)، بخانات ما مضى من
 //     مراحله مفتوحة. والمنتهي لا يُولَّد له شيء.
 //   - قبل أول توقيع تتبع لقطتها بيانات الطلب. وبعده: إن تغيّر ما يظهر فيها (eForms.mjs:
-//     substanceChanged) أُلغيت الموقَّعة بسببها، وصدر إصدارٌ جديد بالرقم نفسه بانتظار التوقيع،
-//     وأُشعر من وقّع. وما لا يظهر فيها (مرفق، شعار) لا يمسّها.
+//     requestChange — الشخص والمدة والسبب، أو طرفٌ تبدّل) أُلغيت الموقَّعة بسببها، وصدر إصدارٌ
+//     جديد بالرقم نفسه بانتظار التوقيع، وأُشعر من وقّع. وطرفٌ كان فارغاً فسُمّي يُضاف ولا يُسقط
+//     توقيعاً. وما ليس من الطلب (مرفق، اسم فريقٍ أو شعاره في ملفه) لا يمسّها.
 //   - أُعيد الطلب للتعديل: الموقَّعة تُلغى ويصدر غيرها حين يُعاد إرساله؛ وغير الموقَّعة تبقى.
 //   - أُلغي الطلب أو رُفض نهائياً: الاستمارة تُلغى. وإعادة فتحه تصدر إصداراً جديداً.
 //   - بعد الاعتماد النهائي تثبت: ما يتغيّر بعده في بيانات الشخص لا يمسّ مستنداً اعتُمد.
@@ -28,9 +29,9 @@ import { CreateDirectNotification } from "./Notification.mjs";
 import { muscatDate, muscatYear } from "./omanTime.mjs";
 import { APPROVED, isDone } from "./requestFlow.mjs";
 import {
-    ACTIVE, CANCEL_REASONS, CANCELLED_FORM, DOC_TYPE, TEMPLATE, awaitingNotice, canonical, closedReason, eFormSerial,
-    formTypeFor, isClosed, isReturned, parseNotified, parseSnapshot, reissuedNotice, signatureOf, slotOpen, slotsOf,
-    substanceChanged,
+    ACTIVE, CANCEL_REASONS, CANCELLED_FORM, DOC_TYPE, PARTY_COLUMNS, TEMPLATE, awaitingNotice, canonical, closedReason, eFormSerial,
+    formTypeFor, isClosed, isReturned, parseNotified, parseSnapshot, reissuedNotice, requestChange, signatureOf, slotOpen,
+    slotsOf,
 } from "./eForms.mjs";
 
 /** سطر السجل: نوع الخطأ ورمزه وحدهما — رسالة القاعدة قد تحمل قطعةً من اللقطة (رقماً مدنياً). */
@@ -126,6 +127,18 @@ export const liveFormData = async (flow, { now = new Date() } = {}) => {
     return null;
 };
 
+/** أطراف الطلب نفسه — فرقه وأنديته — قبل أن تكون له استمارة (eForms.mjs: mayTouchFlow). */
+export const flowParties = async (flow) => {
+    const teams = [flow?.id_team];
+    const clubs = [flow?.id_club];
+    if (flow?.entity_type === "transfer") {
+        const move = await Transfer.findByPk(flow.entity_id, { paranoid: false });
+        teams.push(move?.id_team_from, move?.id_team_to);
+        clubs.push(move?.id_club_from, move?.id_club_to);
+    }
+    return { teams: teams.filter(Boolean), clubs: clubs.filter(Boolean) };
+};
+
 export const signaturesOf = (form) => DocumentSignature.findAll({ where: { doc_type: DOC_TYPE, doc_id: form.id } });
 
 /** هل في جهة الخانة من يوقّع؟ — بلا مفوَّضٍ لا إشعار يُرسل بلا جدوى. */
@@ -134,25 +147,38 @@ const hasSigner = async (slot) => {
     return Boolean(await SignatureGrant.findOne({ where, attributes: ["id"] }));
 };
 
-/** يُشعر كل جهةٍ فُتحت خانتها ولم توقّع بعد — مرةً واحدة لكل خانة. */
+/**
+ * يُشعر كل جهةٍ فُتحت خانتها ولم توقّع بعد — مرةً واحدة لكل خانة.
+ *
+ * الخانة تُحجز قبل الإرسال بتحديثٍ مشروط على notified كما قُرئ: مزامنتان معاً (انتقالٌ وفتحُ
+ * درج) تقرآن القيمة نفسها، فتنجح واحدةٌ فقط في كتابتها — والأخرى تعيد القراءة فلا تجد جديداً.
+ */
 const notifyOpenSlots = async (form, flow, subject) => {
     if (form.status !== ACTIVE) return;
-    const notified = parseNotified(form.notified);
     const signatures = await signaturesOf(form);
-    const fresh = [];
-    for (const slot of slotsOf(form)) {
-        if (notified.includes(slot.key) || !slotOpen(slot, flow.stage) || signatureOf(slot, signatures)) continue;
-        fresh.push(slot.key);
-        if (!(await hasSigner(slot))) continue;
-        void CreateDirectNotification({
-            ...(slot.kind === "team" ? { id_team: slot.id } : { id_club: slot.id }),
-            body: awaitingNotice({ form_type: form.form_type, serial: form.serial, subject }),
-        });
+    let current = form;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (attempt) current = await EForm.findByPk(form.id);
+        if (!current || current.status !== ACTIVE) return;
+        const notified = parseNotified(current.notified);
+        const fresh = slotsOf(current)
+            .filter((slot) => !notified.includes(slot.key) && slotOpen(slot, flow.stage) && !signatureOf(slot, signatures));
+        if (!fresh.length) return;
+        const next = [...notified, ...fresh.map((slot) => slot.key)].join(",").slice(0, 255);
+        const [reserved] = await EForm.update({ notified: next }, { where: { id: current.id, notified: current.notified ?? null } });
+        if (!reserved) continue;
+        for (const slot of fresh) {
+            if (!(await hasSigner(slot))) continue;
+            void CreateDirectNotification({
+                ...(slot.kind === "team" ? { id_team: slot.id } : { id_club: slot.id }),
+                body: awaitingNotice({ form_type: current.form_type, serial: current.serial, subject }),
+            });
+        }
+        return;
     }
-    if (fresh.length) await form.update({ notified: [...notified, ...fresh].join(",").slice(0, 255) });
 };
 
-const createForm = async ({ flow, live, previous = null }) => DB.transaction(async (transaction) => {
+const createForm = async ({ flow, live, previous = null, notified = null }) => DB.transaction(async (transaction) => {
     let serial = previous?.serial;
     if (!serial) {
         const year = muscatYear(new Date());
@@ -169,23 +195,14 @@ const createForm = async ({ flow, live, previous = null }) => DB.transaction(asy
         snapshot: JSON.stringify(live.snapshot),
         ...live.parties,
         id_previous: previous?.id || null,
+        notified,
     }, { transaction });
 });
 
-const PARTY_SLOT = { id_team_from: "team_from", id_team_to: "team_to", id_club_from: "club_from", id_club: "club" };
-
-/** أطرافٌ تغيّرت بعد التجميد (فريقٌ مستقبِل سمّاه ناديه) — ما لم توقّع خانتها. */
-const partyPatch = (form, parties, signatures) => {
-    const patch = {};
-    for (const [column, key] of Object.entries(PARTY_SLOT)) {
-        const next = parties[column] || null;
-        if (String(form[column] || "") === String(next || "")) continue;
-        const slot = slotsOf(form).find((row) => row.key === key);
-        if (slot && signatureOf(slot, signatures)) continue;
-        patch[column] = next;
-    }
-    return patch;
-};
+/** أطراف النسخة غير الموقَّعة تتبع الطلب كما تتبعه لقطتها. */
+const partyPatch = (form, parties) => Object.fromEntries(PARTY_COLUMNS
+    .filter((column) => String(form[column] || "") !== String(parties[column] || ""))
+    .map((column) => [column, parties[column] || null]));
 
 const cancel = (form, reason, now) => form.update({ status: CANCELLED_FORM, cancelled_at: now, cancel_reason: reason });
 
@@ -250,16 +267,20 @@ export const syncFlowForms = async (flowOrId, { now = new Date(), moved = false 
             const patch = {};
             if (canonical(parseSnapshot(active.snapshot)) !== canonical(live.snapshot)) patch.snapshot = JSON.stringify(live.snapshot);
             if (active.form_type !== live.formType) patch.form_type = live.formType;
-            Object.assign(patch, partyPatch(active, live.parties, []));
+            Object.assign(patch, partyPatch(active, live.parties));
             if (Object.keys(patch).length) await active.update(patch);
             await notifyOpenSlots(active, flow, live.subject);
             return active;
         }
 
         // موقَّعة وتغيّر ما يظهر فيها: تُلغى، ويصدر غيرها، ويُشعر من وقّع.
-        if (substanceChanged(active.snapshot, live.snapshot)) {
+        const change = requestChange(active, live);
+        if (change.changed) {
             await cancel(active, CANCEL_REASONS.changed, now);
-            const form = await createForm({ flow, live, previous: active });
+            // من وقّع يُقال له «صدر الإصدار … بانتظار التوقيع من جديد»: خانته في الجديدة مُشعَرٌ
+            // بها، فلا يصله إشعار «بانتظار التوقيع» ثانٍ للأمر نفسه.
+            const informed = slotsOf(active).filter((slot) => signatureOf(slot, signatures)).map((slot) => slot.key);
+            const form = await createForm({ flow, live, previous: active, notified: informed.join(",") || null });
             for (const party of signedParties(active, signatures)) {
                 void CreateDirectNotification({ ...party, body: reissuedNotice(form) });
             }
@@ -267,9 +288,9 @@ export const syncFlowForms = async (flowOrId, { now = new Date(), moved = false 
             return form;
         }
 
-        // موقَّعة وما تغيّر فيها شيءٌ يظهر: أطرافٌ لم توقّع بعد قد تتغيّر، واللقطة باقية.
-        const patch = partyPatch(active, live.parties, signatures);
-        if (Object.keys(patch).length) await active.update(patch);
+        // موقَّعة وما تغيّر فيها شيء: طرفٌ كان فارغاً فسُمّي يُضاف (لم يوقّع بعد، فلا توقيع
+        // يسقط)، واللقطة باقية كما وُقّعت.
+        if (Object.keys(change.added).length) await active.update(change.added);
         await notifyOpenSlots(active, flow, live.subject);
         return active;
     } catch (error) {

@@ -166,6 +166,16 @@ export const mayReadForm = (form, { role, idClub = null, idTeam = null } = {}) =
     return false;
 };
 
+/**
+ * هل المستدعي طرفٌ في الطلب نفسه — قبل أن تكون له استمارة؟ parties: { teams, clubs } من
+ * flowParties (eFormDocuments.mjs). ومن ليس طرفاً لا يُولِّد لطلبٍ غيره استمارةً ولا إشعاراً.
+ */
+export const mayTouchFlow = ({ teams = [], clubs = [] } = {}, { role, idClub = null, idTeam = null } = {}) => {
+    if (String(role) === "1") return true;
+    if (idTeam && teams.some((id) => same(id, idTeam))) return true;
+    return String(role) === "2" && Boolean(idClub) && clubs.some((id) => same(id, idClub));
+};
+
 // ——— اللقطة والرقم ———
 
 /** JSON بمفاتيح مرتّبة: لقطتان متساويتان تعطيان النص نفسه. */
@@ -182,27 +192,39 @@ export const parseSnapshot = (text) => {
     try { return JSON.parse(text || "{}") || {}; } catch { return {}; }
 };
 
-// ما يظهر في الاستمارة من بيانات الطلب: الاسم والرقم المدني وتاريخ الميلاد والهاتف، والفريقان
-// والناديان، ومدة الإعارة، وسبب الاستقالة، وتاريخ الطلب. تغيّرُ شيءٍ منها بعد التوقيع يلغي
-// الموقَّعة ويصدر غيرها: النادي لا يوقّع مستنداً يخالف ما يعتمده. والشعار ليس من بيانات
-// الطلب — تغيّره لا يُسقط توقيعاً.
+// ما يظهر في الاستمارة من بيانات الطلب نفسه: الشخص (الاسم والرقم المدني وتاريخ الميلاد
+// والهاتف)، ومدة الإعارة، وسبب الاستقالة، وتاريخ الطلب. والفريقان والناديان بمعرّفاتهم لا
+// بأسمائهم: تغيّرُ اسم فريقٍ أو نادٍ أو شعاره في ملفه ليس تغيّراً في الطلب.
 const substanceOf = (snapshot = {}) => ({
     person: snapshot?.player?.person || null,
-    playerTeam: snapshot?.player?.team?.name ?? null,
-    club: snapshot?.club?.name ?? null,
-    team: snapshot?.team?.name ?? null,
-    toTeam: snapshot?.toTeam ?? null,
-    toClub: snapshot?.toClub ?? null,
     startDate: snapshot?.startDate ?? null,
     endDate: snapshot?.endDate ?? null,
     reason: snapshot?.reason ?? null,
     date: snapshot?.date ?? null,
 });
 
-/** هل تختلف لقطتان فيما يظهر في الاستمارة؟ (نصّ JSON أو كائن) */
-export const substanceChanged = (a, b) => {
-    const read = (value) => (typeof value === "string" ? parseSnapshot(value) : value || {});
-    return canonical(substanceOf(read(a))) !== canonical(substanceOf(read(b)));
+export const PARTY_COLUMNS = ["id_team_from", "id_team_to", "id_club_from", "id_club"];
+
+/**
+ * ما تغيّر في الطلب منذ لقطة الاستمارة.
+ *
+ * @returns {{changed: boolean, added: object}}
+ *   changed — تغيّر ما يظهر فيها: شخصٌ أو مدةٌ أو سبب، أو طرفٌ تبدّل أو أُزيل. يلغي الموقَّعة.
+ *   added   — أطرافٌ كانت فارغة فسُمّيت (فريقٌ مستقبِل سمّاه ناديه): طرفٌ يُضاف ولا يتبدّل، فلا
+ *             يُسقط توقيع من وقّع قبله. { id_team_to: … }
+ */
+export const requestChange = (form, live) => {
+    const changed = canonical(substanceOf(parseSnapshot(form?.snapshot))) !== canonical(substanceOf(live?.snapshot || {}));
+    const added = {};
+    let replaced = false;
+    for (const column of PARTY_COLUMNS) {
+        const before = form?.[column] || null;
+        const after = live?.parties?.[column] || null;
+        if (String(before || "") === String(after || "")) continue;
+        if (!before && after) added[column] = after;
+        else replaced = true;
+    }
+    return { changed: changed || replaced, added };
 };
 
 /** بصمة ما يُوقَّع عليه: القالب والنوع والرقم والإصدار واللقطة. */

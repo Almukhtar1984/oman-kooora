@@ -15,10 +15,10 @@ import { Club, DocumentSignature, EForm, RequestFlow, SignatureAsset, Team } fro
 import { actingClubId, callerRole, forbid, SUPER_ADMIN } from "../../Helpers/accessScope.mjs";
 import { callerTeamId } from "../../Helpers/clubScope.mjs";
 import {
-    ACTIVE, DOC_TYPE, FORM_LABELS, formHash, mayReadForm, opensLabel, parseSnapshot, signatureOf, signProblem,
+    ACTIVE, DOC_TYPE, FORM_LABELS, formHash, mayReadForm, mayTouchFlow, opensLabel, parseSnapshot, signatureOf, signProblem,
     slotFor, slotOpen, slotsOf, statusOf,
 } from "../../Helpers/eForms.mjs";
-import { syncFlowForms } from "../../Helpers/eFormDocuments.mjs";
+import { flowParties, syncFlowForms } from "../../Helpers/eFormDocuments.mjs";
 import { requestTypeLabel, stageLabel } from "../../Helpers/requestFlow.mjs";
 import { assetDataUrl } from "../../Helpers/signatureVault.mjs";
 import { documentSignerState, prepareDocumentSign, recordDocumentSign } from "./Signature.mjs";
@@ -147,6 +147,10 @@ export const resolvers = {
         requestEForms: async (obj, { id_flow }, context) => {
             const flow = await RequestFlow.findByPk(id_flow);
             if (!flow) return [];
+            // طرفٌ في الطلب أولاً: من يعرف معرّف طلبٍ ليس له لا يولّد له استمارةً ولا يرسل إشعاراً.
+            const caller = await callerOf(context);
+            const existing = await EForm.findAll({ where: { id_flow: flow.id } });
+            if (!mayTouchFlow(await flowParties(flow), caller) && !existing.some((form) => mayReadForm(form, caller))) return [];
             try {
                 await syncFlowForms(flow);
                 const forms = await EForm.findAll({ where: { id_flow: flow.id } });
@@ -220,9 +224,12 @@ export const resolvers = {
             form = await EForm.findByPk(id);
             try {
                 await DB.transaction(async (transaction) => {
+                    // المرحلة والنسخة تُقرآن ثانيةً هنا مقفولتين: طلبٌ أُعيد للفريق أو أُلغي بين الفحص
+                    // الأول والتوقيع لا يُوقَّع — وانتقالٌ متزامن ينتظر حتى تنتهي المعاملة.
+                    const stage = (await RequestFlow.findByPk(form.id_flow, { transaction, lock: transaction.LOCK.UPDATE }))?.stage;
                     const locked = await EForm.findByPk(form.id, { transaction, lock: transaction.LOCK.UPDATE });
                     const signatures = await DocumentSignature.findAll({ where: { doc_type: DOC_TYPE, doc_id: form.id }, transaction });
-                    const again = signProblem({ form: locked, stage: flow?.stage, slot, signatures });
+                    const again = signProblem({ form: locked, stage, slot, signatures });
                     if (again) throw new ApolloError(again.message, again.code);
                     const now = new Date();
                     if (!locked.frozen_at) await locked.update({ frozen_at: now }, { transaction });
