@@ -218,7 +218,7 @@ const raiseFee = async (flow, { amount, id_user = null } = {}) => {
 };
 
 // نصّ الإشعار لكل مرحلة، ولمن يُرسل.
-const announce = async (flow, { payment = null, acceptedNow = false, withdrawn = null } = {}) => {
+const announce = async (flow, { payment = null, acceptedNow = false, withdrawn = null, returned = false, reopened = false } = {}) => {
     const what = requestTypeLabel(flow.request_type);
     const reason = flow.reason ? ` — ${flow.reason}` : "";
 
@@ -227,9 +227,13 @@ const announce = async (flow, { payment = null, acceptedNow = false, withdrawn =
 
     switch (flow.stage) {
         case SUBMITTED:
-            return toClub(`طلب ${what} بانتظار مراجعتك المبدئية`);
+            return reopened
+                ? toTeam(`أعاد النادي فتح طلب ${what}${reason} — بانتظار مراجعته المبدئية`)
+                : toClub(`طلب ${what} بانتظار مراجعتك المبدئية`);
         case REJECTED_INITIAL:
-            return toTeam(`رُفض طلب ${what} مبدئياً${reason} — عدّله وأعد إرساله`);
+            return toTeam(returned
+                ? `أعاد النادي طلب ${what} إليك للتعديل${reason}${withdrawn ? ` — وسُحبت مطالبته (${Number(withdrawn.amount)} ر.ع)` : ""} — عدّله وأعد إرساله`
+                : `رُفض طلب ${what} مبدئياً${reason} — عدّله وأعد إرساله`);
         case CLUB_PROCESSING:
             return toTeam(`قُبل طلب ${what} مبدئياً — النادي يستكمل الإجراءات`);
         case AWAITING_PAYMENT:
@@ -318,6 +322,10 @@ export const advanceFlow = async ({
             to, by, reason, type: current.request_type, viaReceipt, viaGateway, amount: billAmount,
         });
         if (!allowed.ok) return allowed;
+        // إعادة فتح المغلق (2026-12-27): طريقٌ مستقلّ ضيّق.
+        if (allowed.reopen) return reopenFlow(current, { reason: why, id_user });
+        // إرجاعٌ للفريق بعد القبول المبدئي: يعود الطلب «مرفوضاً مبدئياً» وتُسحب مطالبته.
+        const returning = to === REJECTED_INITIAL && [CLUB_PROCESSING, AWAITING_PAYMENT].includes(from) && by === "club";
 
         const outcome = outcomeOf(current.entity_type, to);
         const blocked = outcome ? await outcomeBlocker(current, outcome) : null;
@@ -335,10 +343,10 @@ export const advanceFlow = async ({
             return paidOnlineRefusal(payment);
         }
 
-        // الإعفاء بعد المطالبة يسحبها — ما لم يكن الفريق قد دفع أو بدأ يدفع.
+        // الإعفاء بعد المطالبة والإرجاع للفريق يسحبانها — ما لم يكن الفريق قد دفع أو بدأ يدفع.
         let withdrawn = null;
-        if (waivingBilled && payment) {
-            const refused = await waiverRefusal(payment);
+        if ((waivingBilled || returning) && payment) {
+            const refused = await waiverRefusal(payment, returning ? "الإرجاع" : "الإعفاء");
             if (refused) return refused;
             withdrawn = payment;
         }
@@ -392,7 +400,9 @@ export const advanceFlow = async ({
             stage: to,
             note: waiving
                 ? `أُعفي من الرسوم: ${why}${withdrawn ? ` — وسُحبت مطالبته (${Number(withdrawn.amount)} ر.ع)` : ""}`
-                : (why || note || null),
+                : returning
+                    ? `أُرجع للفريق للتعديل: ${why}${withdrawn ? ` — وسُحبت مطالبته (${Number(withdrawn.amount)} ر.ع)` : ""}`
+                    : (why || note || null),
             actor: eventActor || by || "system",
             id_user,
         });
@@ -407,7 +417,7 @@ export const advanceFlow = async ({
             }
         }
 
-        void announce(current, { payment: withdrawn ? null : payment, acceptedNow, withdrawn });
+        void announce(current, { payment: withdrawn ? null : payment, acceptedNow, withdrawn, returned: returning });
 
         return { ok: true, flow: current, payment, stage: to, label: stageLabelFor(to, current) };
     } catch (error) {
@@ -416,22 +426,71 @@ export const advanceFlow = async ({
     }
 };
 
+/**
+ * لماذا لا يُعاد فتح هذا الطلب — أو null. سجلّه محذوف، أو لصاحب رقمه المدني سجلٌّ آخر فعّال
+ * (عضوية أو لاعب): فتحه يُنشئ شخصاً مكرراً.
+ */
+const reopenBlocker = async (flow) => {
+    const ACTIVE = ["accepted", "waiting", "waiting_club", "suspended", null, undefined];
+    if (flow.entity_type === "assembly") {
+        const row = await Assembly.findByPk(flow.entity_id);
+        if (!row) return { code: "RECORD_DELETED", message: "سجلّ العضو محذوف — لا يُعاد فتح طلبه" };
+        const card = String(row.card_number || "").trim();
+        if (card) {
+            const twins = await Assembly.findAll({ where: { card_number: card }, attributes: ["id", "status", "id_club"] });
+            if (twins.some((other) => other.id !== row.id && ACTIVE.includes(other.status))) {
+                return { code: "CARD_ACTIVE_ELSEWHERE", message: "لصاحب هذا الرقم المدني عضويةٌ أخرى فعّالة — لا يُعاد فتح طلبه" };
+            }
+        }
+        return null;
+    }
+    if (flow.entity_type === "player") {
+        const row = await Players.findByPk(flow.entity_id, { include: [{ model: Person, as: "person", attributes: ["card_number"] }] });
+        if (!row) return { code: "RECORD_DELETED", message: "سجلّ اللاعب محذوف — لا يُعاد فتح طلبه" };
+        const card = String(row.person?.card_number || "").trim();
+        if (card) {
+            const people = await Person.findAll({ where: { card_number: card }, attributes: ["id"] });
+            const others = people.length ? await Players.findAll({ where: { id_person: people.map((p) => p.id) }, attributes: ["id", "status"] }) : [];
+            if (others.some((other) => other.id !== row.id && other.status !== "rejected")) {
+                return { code: "CARD_ACTIVE_ELSEWHERE", message: "لصاحب هذا الرقم المدني سجلّ لاعبٍ آخر فعّال — لا يُعاد فتح طلبه" };
+            }
+        }
+        return null;
+    }
+    return { code: "REOPEN_NOT_ALLOWED", message: "لا يُعاد فتح هذا النوع من الطلبات" };
+};
+
+/**
+ * «إعادة فتح الطلب» (2026-12-27): الملغى أو المرفوض نهائياً من تسجيل اللاعب والعضو يعود
+ * «مقدّماً» بسببٍ يُكتب، وتعود حالة سجلّه (mirrorLegacy)، ويُبلَّغ الفريق. ومطالبته المسحوبة
+ * تبقى مسحوبة: القبول المبدئي يطالب من جديد.
+ */
+const reopenFlow = async (flow, { reason, id_user = null }) => {
+    const blocked = await reopenBlocker(flow);
+    if (blocked) return { ok: false, ...blocked };
+    await flow.update({ stage: SUBMITTED, reason, fee_waived: false, id_payment: null });
+    await addEvent(flow, { stage: SUBMITTED, note: `أُعيد فتح الطلب: ${reason}`, actor: "club", id_user });
+    await mirrorLegacy(flow);
+    void announce(flow, { reopened: true });
+    return { ok: true, flow, payment: null, stage: SUBMITTED, label: stageLabelFor(SUBMITTED, flow), reopened: true };
+};
+
 // دفعةٌ إلكترونية بدأت ولم يصل إشعارها: ساعة صفحة الدفع وربع ساعة لتأخّر الإشعار.
 const ONLINE_IN_FLIGHT_MS = (60 + 15) * 60 * 1000;
 
-/** لماذا لا تُسحب هذه المطالبة بالإعفاء — أو null. */
-const waiverRefusal = async (payment) => {
+/** لماذا لا تُسحب هذه المطالبة بالإعفاء أو الإرجاع — أو null. */
+const waiverRefusal = async (payment, what = "الإعفاء") => {
     if (payment.status !== PAYMENT_WAITING || payment.receipt || isPaidOnline(payment)) {
         return {
             ok: false, code: "RECEIPT_SUBMITTED",
-            message: "رفع الفريق إيصال هذه المطالبة أو دفعها — راجعها من «المدفوعات» بدل الإعفاء",
+            message: `رفع الفريق إيصال هذه المطالبة أو دفعها — راجعها من «المدفوعات» بدل ${what}`,
         };
     }
     const pending = await PaymentTransaction.findAll({ where: { id_payment: payment.id, status: "pending" } });
     if (pending.some((tx) => Date.now() - new Date(tx.createdAt).getTime() < ONLINE_IN_FLIGHT_MS)) {
         return {
             ok: false, code: "PAYMENT_IN_PROGRESS",
-            message: "الفريق يدفع هذه المطالبة إلكترونياً الآن — انتظر نتيجتها قبل الإعفاء",
+            message: `الفريق يدفع هذه المطالبة إلكترونياً الآن — انتظر نتيجتها قبل ${what}`,
         };
     }
     return null;

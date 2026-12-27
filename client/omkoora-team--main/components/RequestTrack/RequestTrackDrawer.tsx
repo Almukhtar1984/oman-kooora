@@ -269,6 +269,11 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
                             )}
                             {pending ? (
                                 <Stack spacing="xs">
+                                    {pending.hint && (
+                                        <Alert color={pending.kind === "reopen" ? "blue" : pending.kind === "return_to_team" ? "orange" : "red"} variant="light" p="xs">
+                                            <Text size="sm">{pending.hint}</Text>
+                                        </Alert>
+                                    )}
                                     <Textarea
                                         label={pending.needsReason ? "سبب القرار" : "سبب الإلغاء (اختياري)"}
                                         description={pending.needsReason
@@ -283,7 +288,7 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
                                     <Group position="right" spacing="xs">
                                         <Button variant="outline" onClick={() => setPending(null)}>رجوع</Button>
                                         <Button
-                                            color="red"
+                                            color={pending.kind === "reopen" ? "blue" : pending.kind === "return_to_team" ? "orange" : "red"}
                                             loading={advancing}
                                             disabled={pending.needsReason && !reason.trim()}
                                             onClick={() => act(pending, reason)}
@@ -296,12 +301,14 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
                                 <Group spacing="xs">
                                     {actions.map((action: any) => (
                                         <Button
-                                            key={action.to}
+                                            key={`${action.to}-${action.kind || ""}`}
                                             size="xs"
                                             loading={advancing}
-                                            color={isRefusal(action.to)
-                                                ? "red"
-                                                : action.to === "approved" ? "teal" : "blue"}
+                                            color={action.kind === "return_to_team"
+                                                ? "orange"
+                                                : isRefusal(action.to) && action.kind !== "reopen"
+                                                    ? "red"
+                                                    : action.to === "approved" ? "teal" : "blue"}
                                             variant={action.to === "cancelled" ? "outline" : "filled"}
                                             onClick={() => onAction(action)}
                                         >
@@ -309,6 +316,16 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
                                         </Button>
                                     ))}
                                 </Group>
+                            )}
+                            {/* الفرق بين ما يُرجِع الطلب وما يُغلقه، قبل الضغط (2026-12-27). */}
+                            {!pending && actions.some((action: any) => action.hint) && (
+                                <Stack spacing={2}>
+                                    {actions.filter((action: any) => action.hint).map((action: any) => (
+                                        <Text key={`hint-${action.to}-${action.kind || ""}`} size="xs" color="gray.6">
+                                            «{action.label}»: {action.hint}
+                                        </Text>
+                                    ))}
+                                </Stack>
                             )}
                         </>
                     )}

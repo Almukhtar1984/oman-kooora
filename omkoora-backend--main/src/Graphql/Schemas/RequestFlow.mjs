@@ -104,8 +104,10 @@ export const typeDefs = gql`
         # المرحلة التي ينقل إليها — فارغة لقرارَي سلسلة الناديين.
         to:          String
         label:       String
-        # bill | waive | return_receipt | transfer_accept | transfer_reject — أو فارغ.
+        # bill | waive | return_receipt | return_to_team | reopen | transfer_accept | transfer_reject — أو فارغ.
         kind:        String
+        # ما يفعله الإجراء، يُقرأ قبل ضغطه: الفرق بين الإرجاع والإلغاء والرفض النهائي (2026-12-27).
+        hint:        String
         needsReason: Boolean
         # المطالبة بالرسوم: مبلغها.
         needsAmount: Boolean

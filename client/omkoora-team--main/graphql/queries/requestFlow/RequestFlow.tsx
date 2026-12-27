@@ -44,6 +44,7 @@ export const MyRequestFlows = gql`
                 to
                 label
                 kind
+                hint
                 needsReason
                 needsAmount
                 needsTeam
@@ -122,6 +123,7 @@ export const RequestFlowTrack = gql`
                 to
                 label
                 kind
+                hint
                 needsReason
                 needsAmount
                 needsTeam

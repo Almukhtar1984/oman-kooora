@@ -177,8 +177,11 @@ const TRANSITIONS = {
                          { to: REJECTED_FINAL,   by: "club", label: "رفض نهائي (مع السبب)" }],
     [REJECTED_INITIAL]: [{ to: SUBMITTED,        by: "team", label: "إعادة إرسال الطلب", needsResubmit: true }],
     // لا اعتماد من هنا: «مقبول مبدئياً» يليه السداد، فالنادي يطالب أو يُعفي.
+    // و«إرجاع للفريق للتعديل» (2026-12-27): نقصٌ يصلحه الفريق لا يُغلق الطلب — كان الإلغاء
+    // وحده متاحاً فيُغلق نهائياً ولا يُسجَّل الشخص بعده.
     [CLUB_PROCESSING]:  [{ to: AWAITING_PAYMENT, by: "club", label: "مطالبة بالرسوم", kind: "bill" },
                          { to: PAID_REVIEW,      by: "club", label: "إعفاء من الرسوم", kind: "waive" },
+                         { to: REJECTED_INITIAL, by: "club", label: "إرجاع للفريق للتعديل", kind: "return_to_team" },
                          { to: REJECTED_FINAL,   by: "club", label: "رفض نهائي (مع السبب)" }],
     // والسداد لا يُعلنه زرّ: الفريق ينتقل من الانتظار إلى المراجعة برفع
     // الإيصال ورقمه المرجعي، فيحرّكه رفعُ الإيصال نفسه (viaReceipt). ولو كان
@@ -187,6 +190,7 @@ const TRANSITIONS = {
     // فيبقى للنادي أن يُعفي بسببٍ مكتوب — وتُسحب المطالبة ما لم يُرفع إيصالها أو يُدفع.
     [AWAITING_PAYMENT]: [{ to: PAID_REVIEW,      by: "team", label: "رفع إيصال السداد", viaReceipt: true },
                          { to: PAID_REVIEW,      by: "club", label: "إعفاء من الرسوم", kind: "waive" },
+                         { to: REJECTED_INITIAL, by: "club", label: "إرجاع للفريق للتعديل", kind: "return_to_team" },
                          { to: REJECTED_FINAL,   by: "club", label: "رفض نهائي (مع السبب)" }],
     // ردّ الإيصال يعيد الطلب إلى السداد لا إلى طريق مسدود: يصحّح الفريق
     // إيصاله ويرسله ثانية، كما يفعل بالتسجيل المرفوض تماماً.
@@ -199,6 +203,29 @@ const TRANSITIONS = {
 };
 
 const CANCEL_MOVE = { to: CANCELLED, label: "إلغاء الطلب" };
+
+// الإرجاع للفريق لكل نوعٍ إلا الانتقال والإعارة: بعد اتفاق الناديين لا يعود الطلب «مقدّماً»
+// تمرّ به سلسلتهما ثانيةً — يُرفض نهائياً أو يُلغى.
+const NOT_RETURNABLE = ["transfer", "loan"];
+export const allowsReturn = (type) => !NOT_RETURNABLE.includes(type);
+
+// «إعادة فتح الطلب» (2026-12-27): المغلق لا يقبل إجراءً — إلا هذا، للنادي وحده، ولطلبَي
+// تسجيل اللاعب والعضو وحدهما: يعود «مقدّماً» كأن الفريق أرسله. والاستثناء ضيّقٌ صريح، لا
+// ثغرةٌ في isDone: الانتقال والإعارة والاستقالة والانتساب أثرها وقع أو أُبطل، فلا تُفتح.
+export const REOPENABLE_TYPES = ["player_registration", "member_registration"];
+const REOPEN_MOVE = { to: SUBMITTED, by: "club", label: "إعادة فتح الطلب", kind: "reopen" };
+const REOPENABLE_STAGES = [CANCELLED, REJECTED_FINAL];
+export const canReopen = (flow) =>
+    Boolean(flow) && REOPENABLE_STAGES.includes(flow.stage) && REOPENABLE_TYPES.includes(flow.request_type);
+
+// ما يقوله كل إجراءٍ مغلِق أو مُرجِع للنادي قبل أن يضغطه — الفرق بينها.
+export const ACTION_HINTS = {
+    return_to_team: "يعود الطلب إلى الفريق ليعدّله ويعيد إرساله، وتُسحب مطالبته غير المسددة",
+    [REJECTED_INITIAL]: "يعود الطلب إلى الفريق ليعدّله ويعيد إرساله",
+    [REJECTED_FINAL]: "يُغلق الطلب نهائياً ولا يُعاد إرساله — للنادي إعادة فتحه في التسجيل وحده",
+    [CANCELLED]: "يُغلق الطلب نهائياً، ولا يستطيع الفريق إعادته ولا تسجيل الشخص من جديد — للنادي إعادة فتحه في التسجيل وحده",
+    reopen: "يعود الطلب «مقدّماً» بانتظار مراجعتك المبدئية، ويُبلَّغ الفريق",
+};
 
 /**
  * الانتقال إلى هذه المرحلة — ولمرحلةٍ واحدة انتقالان أحياناً بيدين مختلفتين (من «بانتظار
@@ -230,6 +257,12 @@ export const canAdvance = (flow, { to, by, reason, type, viaReceipt = false, via
     }
 
     const from = flow.stage;
+    // الاستثناء الوحيد على المغلق: إعادة فتح التسجيل (REOPENABLE_TYPES) للنادي بسببٍ مكتوب.
+    if (isDone(from) && to === SUBMITTED && canReopen(flow)) {
+        if (by !== "club") return { ok: false, code: "FLOW_FORBIDDEN", message: "إعادة فتح الطلب من حق النادي" };
+        if (!String(reason ?? "").trim()) return { ok: false, code: "REASON_REQUIRED", message: "اكتب سبب إعادة فتح الطلب" };
+        return { ok: true, reopen: true };
+    }
     if (isDone(from)) {
         return {
             ok: false,
@@ -272,6 +305,12 @@ export const canAdvance = (flow, { to, by, reason, type, viaReceipt = false, via
             ok: false,
             code: "RECEIPT_REQUIRED",
             message: "السداد يُسجَّل برفع الإيصال ورقمه المرجعي",
+        };
+    }
+    if (allowed.kind === "return_to_team" && !allowsReturn(type || flow.request_type)) {
+        return {
+            ok: false, code: "RETURN_NOT_ALLOWED",
+            message: "الانتقال والإعارة لا يُرجَعان للفريق بعد اتفاق الناديين — ارفضه نهائياً أو ألغِه",
         };
     }
     // إعادة الإرسال بعد رفض مبدئي — وليس كل طلب يقبلها.
@@ -319,12 +358,16 @@ export const canAdvance = (flow, { to, by, reason, type, viaReceipt = false, via
  * الإجراء الذي يملكه الإيصال لا يُعرض زرّاً: يُرفع الإيصال فيتحرّك الطلب.
  */
 export const availableActions = (flow, by) => {
+    if (flow && by === "club" && canReopen(flow)) {
+        return [{ to: REOPEN_MOVE.to, label: REOPEN_MOVE.label, kind: REOPEN_MOVE.kind, needsReason: true, needsAmount: false, hint: ACTION_HINTS.reopen }];
+    }
     if (!flow || isDone(flow.stage) || (by !== "team" && by !== "club")) return [];
 
     const moves = (TRANSITIONS[flow.stage] || [])
         .filter((move) => move.by === by && !move.viaReceipt)
         .filter((move) => !(move.kind === "return_receipt" && flow.fee_waived))
-        .filter((move) => !(move.needsResubmit && !allowsResubmit(flow.request_type)));
+        .filter((move) => !(move.needsResubmit && !allowsResubmit(flow.request_type)))
+        .filter((move) => !(move.kind === "return_to_team" && !allowsReturn(flow.request_type)));
 
     return [...moves, CANCEL_MOVE].map((move) => ({
         to: move.to,
@@ -332,6 +375,7 @@ export const availableActions = (flow, by) => {
         kind: move.kind || null,
         needsReason: Boolean(stageInfo(move.to)?.needsReason) || move.kind === "waive",
         needsAmount: move.kind === "bill",
+        hint: by === "club" ? ACTION_HINTS[move.kind] || ACTION_HINTS[move.to] || null : null,
     }));
 };
 

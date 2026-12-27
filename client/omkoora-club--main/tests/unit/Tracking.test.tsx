@@ -327,6 +327,42 @@ describe("لوحة مسار الطلبات (النادي)", () => {
         expect(h.advance.mock.calls[0][0].variables).toEqual({ id: "flow-9", to: "paid_review", reason: "عضو شرف", amount: null });
     });
 
+    // «إرجاع» و«إلغاء» و«رفض نهائي» يقول كلٌّ ما يفعله قبل الضغط (2026-12-27).
+    it("والإرجاع للفريق يقول ما يفعله، ولا يمرّ بلا سبب", async () => {
+        h.flowResult = { data: { requestFlow: { ...flow({
+            id: "flow-r", stage: "club_processing", label: "مقبول مبدئياً",
+            actions: [
+                { to: "rejected_initial", label: "إرجاع للفريق للتعديل", kind: "return_to_team", needsReason: true, hint: "يعود الطلب إلى الفريق ليعدّله ويعيد إرساله، وتُسحب مطالبته غير المسددة" },
+                { to: "cancelled", label: "إلغاء الطلب", needsReason: false, hint: "يُغلق الطلب نهائياً" },
+            ],
+        }), events: [] } }, loading: false };
+        renderPage();
+        await openTrack();
+        expect(await screen.findByText("«إلغاء الطلب»: يُغلق الطلب نهائياً")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "إرجاع للفريق للتعديل" }));
+        expect(screen.getByText("يعود الطلب إلى الفريق ليعدّله ويعيد إرساله، وتُسحب مطالبته غير المسددة")).toBeInTheDocument();
+        const confirm = screen.getByRole("button", { name: "تأكيد إرجاع للفريق للتعديل" });
+        expect(confirm).toBeDisabled();
+        fireEvent.change(screen.getByLabelText(/سبب القرار/), { target: { value: "صورة الاستمارة غير واضحة" } });
+        fireEvent.click(confirm);
+        await waitFor(() => expect(h.advance).toHaveBeenCalledTimes(1));
+        expect(h.advance.mock.calls[0][0].variables).toMatchObject({ id: "flow-r", to: "rejected_initial", reason: "صورة الاستمارة غير واضحة" });
+    });
+
+    it("والملغى يُعاد فتحه بسبب", async () => {
+        h.flowResult = { data: { requestFlow: { ...flow({
+            id: "flow-c", stage: "cancelled", label: "ملغي", done: true, actor: null,
+            actions: [{ to: "submitted", label: "إعادة فتح الطلب", kind: "reopen", needsReason: true, hint: "يعود الطلب «مقدّماً» بانتظار مراجعتك المبدئية، ويُبلَّغ الفريق" }],
+        }), events: [] } }, loading: false };
+        renderPage();
+        await openTrack();
+        fireEvent.click(await screen.findByRole("button", { name: "إعادة فتح الطلب" }));
+        fireEvent.change(screen.getByLabelText(/سبب القرار/), { target: { value: "أُلغي خطأً" } });
+        fireEvent.click(screen.getByRole("button", { name: "تأكيد إعادة فتح الطلب" }));
+        await waitFor(() => expect(h.advance).toHaveBeenCalledTimes(1));
+        expect(h.advance.mock.calls[0][0].variables).toMatchObject({ id: "flow-c", to: "submitted", reason: "أُلغي خطأً" });
+    });
+
     it("وما سُدّد يُعتمد معاً — موسم المسابقات", async () => {
         h.flowsResult = { data: { myRequestFlows: [paid("p1", "محمد"), paid("p2", "معاوية"), atTeam] }, loading: false };
         h.advance.mockResolvedValue({ data: { advanceRequestFlow: { ok: true } } });

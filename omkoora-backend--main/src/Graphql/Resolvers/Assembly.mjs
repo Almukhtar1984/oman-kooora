@@ -119,6 +119,29 @@ const liveTeamsOf = async (cardNumber) => {
     return teams.map((t) => ({ id: t.id, name: t.name }));
 };
 
+/**
+ * لماذا لا يُسجَّل صاحب هذا الرقم المدني من جديد — بحال طلبه لا بحاله القديمة (2026-12-27).
+ * كانت الرسالة تقول «عدّله وأعد إرساله» لطلبٍ ملغى لا يُعاد إرساله.
+ */
+export const duplicateMemberMessage = async (existing, idTeam) => {
+    const where = existing.team?.name || existing.club?.name || "نادٍ آخر";
+    if (existing.id_team !== idTeam) return `صاحب هذا الرقم المدني عضوٌ مسجَّل في ${where}`;
+    const flow = await flowFor("assembly", existing.id, { withEvents: false });
+    switch (flow?.stage) {
+        case "rejected_initial":
+            return "أعاد النادي طلب هذا العضو إليك للتعديل — عدّله وأعد إرساله من «الطلبات»";
+        case "cancelled":
+        case "rejected_final":
+            return `طلب هذا العضو ${flow.stage === "cancelled" ? "ملغى" : "مرفوض نهائياً"} — لا يُسجَّل من جديد، واطلب من النادي «إعادة فتح الطلب»`;
+        case "approved":
+            return "صاحب هذا الرقم المدني عضوٌ معتمد في فريقك";
+        default:
+            return existing.status === "accepted"
+                ? "صاحب هذا الرقم المدني عضوٌ معتمد في فريقك"
+                : "صاحب هذا الرقم المدني سجّلته من قبل وطلبه بانتظار النادي — تابعه من «الطلبات»";
+    }
+};
+
 export const resolvers = {
     Query: {
         // «إضافة عضو موجود»: البحث في جمعية النادي نفسها — لا في سجلّ الأشخاص
@@ -378,13 +401,7 @@ export const resolvers = {
                     include: [{ model: Team, attributes: ["name"] }, { model: Club, attributes: ["name"] }],
                 });
                 if (existing) {
-                    const where = existing.team?.name || existing.club?.name || "نادٍ آخر";
-                    return new ApolloError(
-                        existing.id_team === idTeam && existing.status === "rejected"
-                            ? "سجّلته من قبل ورفضه النادي — عدّل طلبه وأعد إرساله من «الطلبات»، أو احذفه ثم سجّله"
-                            : `صاحب هذا الرقم المدني عضوٌ مسجَّل في ${where}`,
-                        "CARD_NUMBER_ALREADY_EXISTS",
-                    );
+                    return new ApolloError(await duplicateMemberMessage(existing, idTeam), "CARD_NUMBER_ALREADY_EXISTS");
                 }
 
                 // صور البطاقة المدنية لا تُطلب ولا تُحفظ من هذا الباب (العميل، 2026-12-06:

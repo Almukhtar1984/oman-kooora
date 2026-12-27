@@ -23,6 +23,7 @@ const load = (file) => import(pathToFileURL(path.join(backend, file)).href);
 const server = await memoryServer();
 const fees = await load("src/Helpers/clubFees.mjs");
 const runner = await load("src/Helpers/requestFlowRunner.mjs");
+const { duplicateMemberMessage } = await load("src/Graphql/Resolvers/Assembly.mjs");
 
 const A = "club-a";
 // عمرٌ بعيدٌ عن حدّ الثامنة عشرة في الاتجاهين، فلا يتأرجح الاختبار بتاريخ تشغيله.
@@ -199,5 +200,88 @@ amountWorld();
 check("ولا بلا سبب، ولا بالمبلغ نفسه، ولا صفراً", [(await ask(3, "  ")).error?.code, (await ask(5)).error?.code, (await ask(0)).error?.code], ["REASON_REQUIRED", "AMOUNT_UNCHANGED", "AMOUNT_INVALID"]);
 check("ولا ناديٍ آخر ولا الفريق", [(await ask(3, "x", "manager-b")).error?.code, (await ask(3, "x", "coach-a1")).error?.code, (await ask(3, "x", "owner")).error?.code],
     ["FORBIDDEN_PAYMENT_AMOUNT", "FORBIDDEN_PAYMENT_AMOUNT", "FORBIDDEN_PAYMENT_AMOUNT"]);
+
+// ══ 4) إرجاع الطلب للفريق، وإعادة فتح المغلق ══
+
+title("4) الإرجاع للفريق للتعديل");
+const ACTIONS = `query ($t: String!, $i: ID!) { requestFlow(entity_type: $t, entity_id: $i) { stage actions { to kind label hint } } }`;
+const actionsAs = async (who, id, type = "assembly") => (await server.ask(context(who), ACTIONS, { t: type, i: id })).data?.requestFlow?.actions || [];
+server.load({ ...seed(), ClubFee: [fee("member_registration", 5)], RequestFlow: [memberFlow("m-adult", "club_processing")] });
+let acts = await actionsAs("manager-a", "m-adult");
+const back = acts.find((a) => a.kind === "return_to_team");
+check("أمام النادي بعد القبول المبدئي: «إرجاع للفريق للتعديل» بشرحه", [back?.to, back?.label, back?.hint], ["rejected_initial", "إرجاع للفريق للتعديل", "يعود الطلب إلى الفريق ليعدّله ويعيد إرساله، وتُسحب مطالبته غير المسددة"]);
+check("والإلغاء والرفض النهائي يقولان إنهما يُغلقان", [acts.find((a) => a.to === "cancelled")?.hint?.includes("نهائياً"), acts.find((a) => a.to === "rejected_final")?.hint?.includes("نهائياً")], [true, true]);
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "rejected_initial" });
+check("بلا سبب: يُرفض", r.data?.advanceRequestFlow?.code, "REASON_REQUIRED");
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "rejected_initial", reason: "صورة الاستمارة غير واضحة" });
+check("وبالسبب: يعود للفريق، وسجلّه «مرفوض» كما يقرؤه الفريق", [r.data?.advanceRequestFlow?.flow?.stage, server.row("Assembly", "m-adult").status], ["rejected_initial", "rejected"]);
+check("والفريق يُبلَّغ بالإرجاع وسببه", notesTo("a1").some((n) => n.body.startsWith("أعاد النادي طلب تسجيل عضو جديد إليك للتعديل — صورة الاستمارة غير واضحة")), true);
+r = await server.ask(context("coach-a1"), ADVANCE, { id: flowRow("m-adult").id, to: "submitted" });
+check("والفريق يعيد إرساله", r.data?.advanceRequestFlow?.flow?.stage, "submitted");
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "club_processing" });
+check("وقبوله ثانيةً يطالب من جديد", [r.data?.advanceRequestFlow?.flow?.stage, Number(claimOf("m-adult")?.amount)], ["awaiting_payment", 5]);
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "rejected_initial", reason: "اسم الأب ناقص" });
+check("ومن «بانتظار السداد»: يعود وتُسحب مطالبته", [r.data?.advanceRequestFlow?.flow?.stage, claimOf("m-adult"), flowRow("m-adult").id_payment], ["rejected_initial", undefined, null]);
+check("والخط يقول السحب", server.rows("RequestFlowEvent").slice(-1)[0]?.note, "أُرجع للفريق للتعديل: اسم الأب ناقص — وسُحبت مطالبته (5 ر.ع)");
+billedWorld({ status: "submitted", receipt: "r.png" });
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "rejected_initial", reason: "x" });
+check("ورُفع الإيصال: لا إرجاع", r.data?.advanceRequestFlow?.code, "RECEIPT_SUBMITTED");
+server.load({ ...seed(), RequestFlow: [{ id: "flow-loan", request_type: "loan", entity_type: "transfer", entity_id: "loan-x", id_club: A, id_team: "a1", stage: "club_processing", fee_waived: false }] });
+r = await server.ask(context("manager-a"), ADVANCE, { id: "flow-loan", to: "rejected_initial", reason: "x" });
+check("والإعارة لا تُرجَع بعد اتفاق الناديين", r.data?.advanceRequestFlow?.code, "RETURN_NOT_ALLOWED");
+
+title("4) إعادة فتح المغلق");
+const closedWorld = (stage = "cancelled", extraRows = {}) => server.load({
+    ...seed(),
+    Assembly: [member("m-adult", ADULT, { status: "rejected", card_number: "77001" }), ...(extraRows.Assembly || [])],
+    RequestFlow: [memberFlow("m-adult", stage, { id_payment: "old-claim" }), ...(extraRows.RequestFlow || [])],
+    ClubFee: [fee("member_registration", 5)],
+});
+closedWorld();
+acts = await actionsAs("manager-a", "m-adult");
+check("الملغى أمام النادي: «إعادة فتح الطلب» وحدها بشرحها", acts.map((a) => [a.to, a.kind, a.label, Boolean(a.hint)]), [["submitted", "reopen", "إعادة فتح الطلب", true]]);
+check("ولا شيء أمام الفريق", await actionsAs("coach-a1", "m-adult"), []);
+r = await server.ask(context("coach-a1"), ADVANCE, { id: flowRow("m-adult").id, to: "submitted", reason: "x" });
+check("والفريق لا يفتحه", r.data?.advanceRequestFlow?.code, "FLOW_FORBIDDEN");
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "submitted" });
+check("ولا بلا سبب", r.data?.advanceRequestFlow?.code, "REASON_REQUIRED");
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "submitted", reason: "أُلغي خطأً" });
+check("بالسبب: يعود «مقدّماً»، وسجلّه بانتظار النادي", [r.data?.advanceRequestFlow?.message, flowRow("m-adult").stage, server.row("Assembly", "m-adult").status, flowRow("m-adult").id_payment],
+    ["أُعيد فتح الطلب — بانتظار مراجعتك المبدئية، وأُبلغ الفريق", "submitted", "waiting_club", null]);
+check("والفريق يُبلَّغ، والخط يقول السبب", [notesTo("a1").some((n) => n.body === "أعاد النادي فتح طلب تسجيل عضو جديد — أُعيد فتح الطلب — أُلغي خطأً — بانتظار مراجعته المبدئية".replace(" — أُعيد فتح الطلب", "")), server.rows("RequestFlowEvent").slice(-1)[0]?.note], [true, "أُعيد فتح الطلب: أُلغي خطأً"]);
+closedWorld("rejected_final");
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "submitted", reason: "مراجعة" });
+check("والمرفوض نهائياً كذلك", flowRow("m-adult").stage, "submitted");
+closedWorld("cancelled", { Assembly: [member("m-twin", ADULT, { status: "accepted", card_number: "77001", id_team: "a2" })] });
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "submitted", reason: "x" });
+check("ولصاحب الرقم عضويةٌ أخرى فعّالة: لا يُفتح", [r.data?.advanceRequestFlow?.code, flowRow("m-adult").stage], ["CARD_ACTIVE_ELSEWHERE", "cancelled"]);
+closedWorld();
+server.row("Assembly", "m-adult").deletedAt = new Date();
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "submitted", reason: "x" });
+check("وسجلّه محذوف: لا يُفتح", r.data?.advanceRequestFlow?.code, "RECORD_DELETED");
+server.load({ ...seed(), RequestFlow: [{ id: "flow-pl", request_type: "player_registration", entity_type: "player", entity_id: "pl-a2", id_club: A, id_team: "a2", stage: "cancelled", fee_waived: false }] });
+server.row("Players", "pl-a2").status = "rejected";
+r = await server.ask(context("manager-a"), ADVANCE, { id: "flow-pl", to: "submitted", reason: "x" });
+check("وتسجيل اللاعب يُفتح، ويعود سجلّه بانتظار النادي", [r.data?.advanceRequestFlow?.ok, server.row("Players", "pl-a2").status], [true, "waiting_club"]);
+server.load({ ...seed(), RequestFlow: [{ id: "flow-tr2", request_type: "transfer", entity_type: "transfer", entity_id: "tr-done", id_club: A, id_team: "a2", stage: "cancelled", fee_waived: false }] });
+r = await server.ask(context("manager-a"), ADVANCE, { id: "flow-tr2", to: "submitted", reason: "x" });
+check("والانتقال المغلق لا يُفتح", r.data?.advanceRequestFlow?.code, "FLOW_CLOSED");
+
+title("4) رسالة التسجيل المكرر بحال الطلب");
+const dup = (stage, status = "rejected") => {
+    server.load({ ...seed(), Assembly: [member("m-adult", ADULT, { status })], RequestFlow: stage ? [memberFlow("m-adult", stage)] : [] });
+    return duplicateMemberMessage({ ...server.row("Assembly", "m-adult"), team: { name: "الأول" } }, "a1");
+};
+check("أُرجع للتعديل / مغلق / بانتظار النادي / معتمد / فريقٌ آخر", [
+    await dup("rejected_initial"), await dup("cancelled"), await dup("rejected_final"), await dup("submitted", "waiting_club"), await dup("approved", "accepted"),
+    await duplicateMemberMessage({ id: "z", id_team: "b1", team: { name: "فريق ب" } }, "a1"),
+], [
+    "أعاد النادي طلب هذا العضو إليك للتعديل — عدّله وأعد إرساله من «الطلبات»",
+    "طلب هذا العضو ملغى — لا يُسجَّل من جديد، واطلب من النادي «إعادة فتح الطلب»",
+    "طلب هذا العضو مرفوض نهائياً — لا يُسجَّل من جديد، واطلب من النادي «إعادة فتح الطلب»",
+    "صاحب هذا الرقم المدني سجّلته من قبل وطلبه بانتظار النادي — تابعه من «الطلبات»",
+    "صاحب هذا الرقم المدني عضوٌ معتمد في فريقك",
+    "صاحب هذا الرقم المدني عضوٌ مسجَّل في فريق ب",
+]);
 
 done();

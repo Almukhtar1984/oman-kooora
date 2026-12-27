@@ -449,7 +449,9 @@ export const resolvers = {
                     code: null,
                     message: result.autoBilled
                         ? `قُبل الطلب مبدئياً وطولب الفريق بـ ${result.autoBilled} ر.ع`
-                        : `الطلب الآن: ${result.label}`,
+                        : result.reopened
+                            ? "أُعيد فتح الطلب — بانتظار مراجعتك المبدئية، وأُبلغ الفريق"
+                            : `الطلب الآن: ${result.label}`,
                     flow: enriched,
                 };
             } catch (error) {
