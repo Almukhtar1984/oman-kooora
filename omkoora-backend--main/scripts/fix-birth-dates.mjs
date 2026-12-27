@@ -2,22 +2,27 @@
 // إصلاح تواريخ الميلاد — تجربةٌ افتراضياً، ولا يكتب إلا بـ--apply.
 //
 //   node scripts/fix-birth-dates.mjs                    (أ)+(ب): المقلوب الصريح ورقم Excel
-//   node scripts/fix-birth-dates.mjs --ambiguous        (ج): «سليم الشكل» في الدفعات المقلوبة، دفعةً دفعة
+//   node scripts/fix-birth-dates.mjs --ambiguous        (ج): «سليم الشكل» في الدفعات القديمة المقلوبة
+//   node scripts/fix-birth-dates.mjs --import-bug       (هـ): دفعات خلل الاستيراد (منذ 2026-08-26)
 //   node scripts/fix-birth-dates.mjs --fill-members     (د): ملء assemblies.date_birth الفارغ من people
 //   node scripts/fix-birth-dates.mjs --rollback=<run>   الرجوع عن تشغيلٍ بعينه
 //   …وأيٌّ منها مع --apply يكتب، في معاملةٍ واحدة.
 //
 // كل ما يُكتب يُحفظ قبلها في birth_date_fixes (run_id، الجدول، id، القديم، الجديد، السبب)،
-// والرجوع يعيد القديم لما لم يتغيّر بعد الإصلاح. الخرج أعدادٌ فقط: لا أسماء ولا أرقام مدنية.
-// الترتيب: (أ)+(ب) أولاً، ثم (ج) لدفعاتٍ يوافق عليها المستخدم، ثم (د). تفاصيل القرار في
-// src/Helpers/birthDateFix.mjs، والقارئ في src/Helpers/birthDate.mjs.
+// والرجوع يعيد القديم لما لم يتغيّر بعد الإصلاح. وكل قلبٍ في people (ج، هـ) يقلب معه
+// assemblies.date_birth لمن يحمل الرقم المدني نفسه حين تكون قيمته القديمة بعينها، بسطر
+// سجلٍّ مستقل. الخرج أعدادٌ فقط: لا أسماء ولا أرقام مدنية.
+// الترتيب: (أ)+(ب) أولاً، ثم (ج) و(هـ) لدفعاتٍ يوافق عليها المستخدم، ثم (د). تفاصيل القرار في
+// src/Helpers/birthDateFix.mjs، والقارئ في src/Helpers/birthDate.mjs، والترتيب في docs/birth-dates.md.
 //
-// خيارات (ج): --min-batch=20 --low=0.5 --high=0.72 --batch=<يوم>|<id الفريق> (تُكرَّر لقصر
-// القلب على دفعاتٍ بعينها بعد مراجعة التقرير).
+// خيارات (ج): --min-batch=20 --low=0.3 --high=1
+// خيارات (هـ): --since=2026-08-26 --min-dated=5 --min-empty=0.3 --isolation-min=5
+// ولكليهما: --batch=<يوم>|<id الفريق> (يُكرَّر) يقصر القلب على دفعاتٍ بعينها بعد مراجعة التقرير.
 import sequelize from "sequelize";
 import db from "../src/Config/DBContact.mjs";
 import {
-    analyseBatches, BATCH_DEFAULTS, planFormatFixes, planMemberFill, REASONS, todayOf,
+    analyseBatches, analyseImportBug, BATCH_DEFAULTS, IMPORT_BUG_DEFAULTS, isFlip,
+    planFormatFixes, planMemberFill, planMemberFollow, REASONS, todayOf,
 } from "../src/Helpers/birthDateFix.mjs";
 
 const { QueryTypes } = sequelize;
@@ -68,48 +73,61 @@ const previousFixes = async (table) => {
     return map;
 };
 
-/**
- * يكتب الإصلاحات في معاملة: يقفل الصفوف، ويتجاوز ما تغيّر منذ القراءة، ويحفظ القديم أولاً.
- * fixes: [{ id, old, new, reason }] على `table` (people أو assemblies).
- */
-const write = async (table, fixes, runId) => {
-    await ensureLog();
-    let written = 0;
+/** يكتب جدولاً واحداً داخل المعاملة: يقفل الصفوف، ويتجاوز ما تغيّر منذ القراءة، ويحفظ القديم أولاً. */
+const writeTable = async (table, fixes, runId, transaction) => {
+    const done = new Set();
     let changedMeanwhile = 0;
+    for (let i = 0; i < fixes.length; i += CHUNK) {
+        const chunk = fixes.slice(i, i + CHUNK);
+        const current = await select(
+            `SELECT id, CAST(date_birth AS CHAR) AS date_birth FROM ${table} WHERE id IN (:ids) FOR UPDATE`, { ids: chunk.map((f) => f.id) }, transaction,
+        );
+        const now = new Map(current.map((row) => [row.id, row.date_birth == null ? null : String(row.date_birth).slice(0, 50)]));
+        const ready = chunk.filter((fix) => {
+            const same = now.has(fix.id) && (now.get(fix.id) ?? null) === (fix.old == null ? null : String(fix.old));
+            if (!same) changedMeanwhile += 1;
+            return same;
+        });
+        if (!ready.length) continue;
+        const stamp = new Date();
+        await db.query(
+            `INSERT INTO ${LOG} (run_id, table_name, row_id, old_value, new_value, reason, createdAt) VALUES ${ready.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", ")}`,
+            { replacements: ready.flatMap((f) => [runId, table, f.id, f.old == null ? null : String(f.old), f.new, f.reason, stamp]), transaction },
+        );
+        // updatedAt لا يُلمس: إصلاح بيانات، لا تعديلٌ من مستخدم.
+        await db.query(
+            `UPDATE ${table} SET date_birth = CASE id ${ready.map(() => "WHEN ? THEN ?").join(" ")} END WHERE id IN (?)`,
+            { replacements: [...ready.flatMap((f) => [f.id, f.new]), ready.map((f) => f.id)], transaction },
+        );
+        ready.forEach((fix) => done.add(fix));
+    }
+    return { done, changedMeanwhile };
+};
+
+/**
+ * معاملةٌ واحدة: إصلاحات people، ثم ما يتبعها في assemblies (لما كُتب من people وحده)،
+ * أو إصلاحات assemblies وحدها.
+ */
+const write = async ({ people = [], follow = [], members = [] }, runId) => {
+    await ensureLog();
+    const result = { people: 0, members: 0, changedMeanwhile: 0 };
     await db.transaction(async (transaction) => {
-        for (let i = 0; i < fixes.length; i += CHUNK) {
-            const chunk = fixes.slice(i, i + CHUNK);
-            const current = await select(
-                `SELECT id, CAST(date_birth AS CHAR) AS date_birth FROM ${table} WHERE id IN (:ids) FOR UPDATE`, { ids: chunk.map((f) => f.id) }, transaction,
-            );
-            const now = new Map(current.map((row) => [row.id, row.date_birth == null ? null : String(row.date_birth).slice(0, 50)]));
-            const ready = chunk.filter((fix) => {
-                const same = now.has(fix.id) && (now.get(fix.id) ?? null) === (fix.old == null ? null : String(fix.old));
-                if (!same) changedMeanwhile += 1;
-                return same;
-            });
-            if (!ready.length) continue;
-            const stamp = new Date();
-            await db.query(
-                `INSERT INTO ${LOG} (run_id, table_name, row_id, old_value, new_value, reason, createdAt) VALUES ${ready.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", ")}`,
-                { replacements: ready.flatMap((f) => [runId, table, f.id, f.old == null ? null : String(f.old), f.new, f.reason, stamp]), transaction },
-            );
-            // updatedAt لا يُلمس: إصلاح بيانات، لا تعديلٌ من مستخدم.
-            await db.query(
-                `UPDATE ${table} SET date_birth = CASE id ${ready.map(() => "WHEN ? THEN ?").join(" ")} END WHERE id IN (?)`,
-                { replacements: [...ready.flatMap((f) => [f.id, f.new]), ready.map((f) => f.id)], transaction },
-            );
-            written += ready.length;
-        }
+        const wrote = await writeTable("people", people, runId, transaction);
+        const written = new Set([...wrote.done].map((fix) => fix.id));
+        const after = [...follow.filter((fix) => written.has(fix.source)), ...members];
+        const followed = await writeTable("assemblies", after, runId, transaction);
+        result.people = wrote.done.size;
+        result.members = followed.done.size;
+        result.changedMeanwhile = wrote.changedMeanwhile + followed.changedMeanwhile;
     });
-    return { written, changedMeanwhile };
+    return result;
 };
 
 const runIdFor = (what) => `${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}-${what}`;
 
 const footer = (result, runId) => {
     if (!APPLY) { say("\nتجربة: لم يُكتب شيء. للكتابة أضف --apply."); return; }
-    say(`\nكُتب: ${n(result.written)}${result.changedMeanwhile ? ` — وتُجووز ${n(result.changedMeanwhile)} تغيّر منذ القراءة` : ""}`);
+    say(`\nكُتب: people ${n(result.people)}، assemblies ${n(result.members)}${result.changedMeanwhile ? ` — وتُجووز ${n(result.changedMeanwhile)} تغيّر منذ القراءة` : ""}`);
     say(`رقم التشغيل: ${runId}  (للرجوع: --rollback=${runId})`);
 };
 
@@ -119,10 +137,12 @@ const loadPeople = () => select("SELECT id, date_birth FROM people");
 
 const loadPlayerPeople = () => select(`
     SELECT p.id, p.date_birth, p.card_number, p.createdAt, p.updatedAt,
-           DATE_FORMAT(pl.createdAt, '%Y-%m-%d') AS day, pl.id_team AS team, t.name AS teamName
+           DATE_FORMAT(pl.createdAt, '%Y-%m-%d') AS day, pl.createdAt AS at,
+           pl.id_team AS team, t.name AS teamName, c.name AS clubName
       FROM people p
       JOIN players pl ON pl.id_person = p.id AND pl.deletedAt IS NULL
       LEFT JOIN teams t ON t.id = pl.id_team
+      LEFT JOIN clubs c ON c.id = t.id_club
      WHERE p.deletedAt IS NULL
      ORDER BY pl.createdAt`);
 
@@ -138,21 +158,41 @@ const batchOptions = () => ({
     low: Number(option("low", BATCH_DEFAULTS.low)),
     high: Number(option("high", BATCH_DEFAULTS.high)),
 });
+const importBugOptions = () => ({
+    since: option("since", IMPORT_BUG_DEFAULTS.since),
+    minDated: Number(option("min-dated", IMPORT_BUG_DEFAULTS.minDated)),
+    minEmptyShare: Number(option("min-empty", IMPORT_BUG_DEFAULTS.minEmptyShare)),
+    isolationMs: Number(option("isolation-min", IMPORT_BUG_DEFAULTS.isolationMs / 60000)) * 60000,
+});
 
-/** الدفعات كما استُوردت: ما أصلحه (أ) يُقرأ بقيمته القديمة، وما قلبه (ج) معلَّم. */
-const analyse = async () => {
+/** الصفوف كما استُوردت: ما أصلحه (أ)/(ب) يُقرأ بقيمته القديمة، وما قُلب معلَّم. */
+const playerRows = async () => {
     const players = firstPerPerson(await loadPlayerPeople());
     const fixed = await previousFixes("people");
-    const rows = players.map((row) => {
+    return players.map((row) => {
         const prior = fixed.get(row.id);
         return {
             ...row,
-            // ما أصلحه (أ) أو (ب) يُقرأ بقيمته كما استُوردت.
-            original: prior && prior.reason !== REASONS.ambiguous ? prior.old : undefined,
-            flipped: Boolean(prior && prior.reason === REASONS.ambiguous),
+            original: prior && !isFlip(prior.reason) ? prior.old : undefined,
+            flipped: Boolean(prior && isFlip(prior.reason)),
         };
     });
-    return { players, rows, batches: analyseBatches(rows, batchOptions()) };
+};
+
+const loadMembers = () => select("SELECT id, card_number, CAST(date_birth AS CHAR) AS date_birth FROM assemblies WHERE card_number IS NOT NULL AND card_number <> ''");
+
+const picked = (batch) => {
+    const chosen = options("batch");
+    return !chosen.length || chosen.includes(`${batch.day}|${batch.team}`);
+};
+
+/** القلب المقترح لدفعاتٍ مختارة، وما يتبعه في سجل العضوية. */
+const flipPlan = async (batches, rows) => {
+    const take = batches.filter((batch) => batch.qualifies && picked(batch));
+    const people = take.flatMap((batch) => batch.candidates);
+    const cardOf = new Map(rows.map((row) => [row.id, row.card_number]));
+    const follow = planMemberFollow(people, cardOf, await loadMembers());
+    return { take, people, follow };
 };
 
 // ——— (أ) + (ب) ———
@@ -172,44 +212,77 @@ const fixFormats = async () => {
     say(`للعلم، لا يُلمس: سليم ${n(k.iso)}، D/M/YYYY ${n((k.dmy || 0) + (k.mdy || 0))}، فارغ ${n(k.empty)}، «Invalid Date» ${n(k.invalid_date_text)}، لا يُقرأ ${n(k.invalid)}`);
 
     const runId = runIdFor("formats");
-    footer(APPLY ? await write("people", fixes, runId) : null, runId);
+    footer(APPLY ? await write({ people: fixes }, runId) : null, runId);
 };
 
 // ——— (ج) ———
 
 const fixAmbiguous = async () => {
-    const { batches } = await analyse();
-    const chosen = options("batch");
-    const picked = (batch) => !chosen.length || chosen.includes(`${batch.day}|${batch.team}`);
+    const rows = await playerRows();
     const opts = batchOptions();
+    const batches = analyseBatches(rows, opts).filter((batch) => batch.swapped > 0);
 
-    say(`تواريخ الميلاد — (ج) «سليم الشكل» في الدفعات المقلوبة${APPLY ? "" : " — تجربة"}`);
-    say(`الشرط: ${n(opts.minSize)} تاريخاً فأكثر، ونسبة المقلوب الصريح بين ${pct(opts.low)} و${pct(opts.high)} (المتوقع لدفعةٍ مقلوبة كلها نحو 61%)، ولا «سليم» خانته الأخيرة فوق 12، ولم يُعدَّل السجل بعد إنشائه.`);
-    say("الدفعات التي فيها مقلوبٌ صريح (اليوم | الفريق | التواريخ | المقلوب | النسبة | لا يُحسم | يناقض | الحكم | يُقلب | عُدّل بعد الاستيراد):");
-    const WHY = { small: "عددٌ قليل", ratio: "النسبة بعيدة", contradictions: "فيها ما يناقض القلب" };
-    let total = 0;
-    const fixes = [];
-    batches.filter((batch) => batch.swapped > 0).forEach((batch) => {
-        const take = batch.qualifies && picked(batch);
-        if (take) { fixes.push(...batch.candidates); total += batch.candidates.length; }
-        say([
-            batch.day, `${batch.teamName || "—"} (${batch.team || "—"})`, n(batch.size), n(batch.swapped), pct(batch.ratio),
-            n(batch.ambiguous), n(batch.contradict),
-            batch.qualifies ? (take ? "مؤهلة" : "مؤهلة — لم تُختر") : `لا: ${WHY[batch.why]}`,
-            take ? n(batch.candidates.length) : "0", n(batch.edited),
-        ].join(" | "));
-    });
-    say(`\nيُقلب في الدفعات ${chosen.length ? "المختارة" : "المؤهلة"}: ${n(total)}`);
+    say(`تواريخ الميلاد — (ج) «سليم الشكل» في الدفعات القديمة المقلوبة${APPLY ? "" : " — تجربة"}`);
+    say(`الشرط: ${n(opts.minSize)} تاريخاً فأكثر، ولا «سليم» خانته الأخيرة فوق 12، والمقلوب الصريح ${pct(opts.low)} فأكثر${opts.high < 1 ? ` وحتى ${pct(opts.high)}` : ""}، ولم يُعدَّل السجل بعد إنشائه.`);
+    const count = (test) => batches.filter(test).length;
+    say(`الدفعات التي فيها مقلوبٌ صريح: ${n(batches.length)} — مؤهلة ${n(count((b) => b.qualifies))}`);
+    say(`  لا تستوفي العدد: ${n(count((b) => b.fails.small))}، فيها تناقض: ${n(count((b) => b.fails.contradictions))}، نسبتها خارج الحدّ: ${n(count((b) => b.fails.ratio))}`);
+    say(`  بلا تناقض وبعددٍ كافٍ لكن نسبتها دون الحدّ: ${n(count((b) => !b.fails.small && !b.fails.contradictions && b.fails.ratio))}`);
+    say("\n(اليوم | الفريق | التواريخ | المقلوب | النسبة | لا يُحسم | يناقض | الحكم | يُقلب | عُدّل بعد الإنشاء)");
+    const why = (b) => [b.fails.small && "عددٌ قليل", b.fails.contradictions && "فيها تناقض", b.fails.ratio && "النسبة"].filter(Boolean).join("، ");
+    batches.forEach((batch) => say([
+        batch.day, `${batch.teamName || "—"} (${batch.team || "—"})`, n(batch.size), n(batch.swapped), pct(batch.ratio),
+        n(batch.ambiguous), n(batch.contradict),
+        batch.qualifies ? (picked(batch) ? "مؤهلة" : "مؤهلة — لم تُختر") : `لا: ${why(batch)}`,
+        batch.qualifies && picked(batch) ? n(batch.candidates.length) : "0", n(batch.edited),
+    ].join(" | ")));
+
+    const plan = await flipPlan(batches, rows);
+    say(`\nيُقلب في الدفعات ${options("batch").length ? "المختارة" : "المؤهلة"}: ${n(plan.people.length)} تاريخاً، ومعها ${n(plan.follow.length)} في سجل العضوية`);
     const runId = runIdFor("ambiguous");
-    footer(APPLY ? await write("people", fixes, runId) : null, runId);
+    footer(APPLY ? await write(plan, runId) : null, runId);
+};
+
+// ——— (هـ) ———
+
+const fixImportBug = async () => {
+    const rows = await playerRows();
+    const opts = importBugOptions();
+    // دفعاتٌ فيها ما يُقلب أو ما فُرّغ: ما سواها لا يعني هذا الخلل.
+    const batches = analyseImportBug(rows, opts).filter((batch) => batch.empty + batch.dated > 0);
+
+    say(`تواريخ الميلاد — (هـ) دفعات خلل الاستيراد منذ ${opts.since}${APPLY ? "" : " — تجربة"}`);
+    say(`الشرط: لا مقلوب صريح، ولا يومٌ فوق 12، و${n(opts.minDated)} تواريخ فأكثر، والفارغ ${pct(opts.minEmptyShare)} فأكثر من المحفوظ والفارغ، ولم يُعدَّل السجل بعد إنشائه. والصفّ المنفرد (لا صفّ غيره في دفعته خلال ${n(opts.isolationMs / 60000)} دقائق) إضافةٌ يدوية فلا يُحسب ولا يُقلب.`);
+    const count = (test) => batches.filter(test).length;
+    say(`الدفعات: ${n(batches.length)} — مؤهلة ${n(count((b) => b.qualifies))}`);
+    say(`  فيها مقلوبٌ صريح: ${n(count((b) => b.fails.swapped))}، فيها يومٌ فوق 12: ${n(count((b) => b.fails.contradictions))}، تواريخ أقل من الحدّ: ${n(count((b) => b.fails.small))}، فارغ دون الحدّ: ${n(count((b) => b.fails.empty))}`);
+    say("\n(اليوم | الفريق | النادي | التواريخ | الفارغ | نسبة الفارغ | يومه شهره | منفرد | الحكم | يُقلب | عُدّل بعد الإنشاء)");
+    const why = (b) => [b.fails.swapped && "مقلوبٌ صريح", b.fails.contradictions && "يومٌ فوق 12", b.fails.small && "تواريخ قليلة", b.fails.empty && "فارغ قليل"].filter(Boolean).join("، ");
+    batches.forEach((batch) => say([
+        batch.day, `${batch.teamName || "—"} (${batch.team || "—"})`, batch.clubName || "—", n(batch.dated), n(batch.empty), pct(batch.emptyShare),
+        n(batch.same), n(batch.isolated),
+        batch.qualifies ? (picked(batch) ? "مؤهلة" : "مؤهلة — لم تُختر") : `لا: ${why(batch)}`,
+        batch.qualifies && picked(batch) ? n(batch.candidates.length) : "0", n(batch.edited),
+    ].join(" | ")));
+
+    const plan = await flipPlan(batches, rows);
+    const emptyInTaken = plan.take.reduce((sum, batch) => sum + batch.empty, 0);
+    say(`\nيُقلب في الدفعات ${options("batch").length ? "المختارة" : "المؤهلة"}: ${n(plan.people.length)} تاريخاً، ومعها ${n(plan.follow.length)} في سجل العضوية`);
+    say(`والفارغ فيها ${n(emptyInTaken)}: لا يُخمَّن — يستعيده إعادة رفع الملف نفسه بعد إصلاح الاستيراد.`);
+    const runId = runIdFor("import-bug");
+    footer(APPLY ? await write(plan, runId) : null, runId);
 };
 
 // ——— (د) ———
 
 const fillMembers = async () => {
-    const { batches } = await analyse();
-    // «سليم الشكل» في دفعةٍ مؤهلة ولم يُقلب بعد (ومنه ما عُدّل بعد الاستيراد): لا يُنقل حتى يُحسم.
-    const pending = new Set(batches.filter((b) => b.qualifies).flatMap((b) => b.undecided));
+    const rows = await playerRows();
+    const qualified = [
+        ...analyseBatches(rows, batchOptions()),
+        ...analyseImportBug(rows, importBugOptions()),
+    ].filter((batch) => batch.qualifies);
+    // «سليم الشكل» في دفعةٍ مؤهلة لم يُقلب بعد (ومنه ما عُدّل بعد الإنشاء): لا يُنقل حتى يُحسم.
+    const pending = new Set(qualified.flatMap((batch) => batch.undecided));
     const people = await select("SELECT id, card_number, date_birth FROM people WHERE deletedAt IS NULL AND card_number IS NOT NULL AND card_number <> ''");
     const members = await select("SELECT id, card_number FROM assemblies WHERE deletedAt IS NULL AND date_birth IS NULL");
     const { fixes, counts } = planMemberFill(members, people.map((p) => ({ ...p, blocked: pending.has(p.id) })), todayOf());
@@ -217,9 +290,9 @@ const fillMembers = async () => {
     say(`سجل العضوية — (د) ملء تاريخ الميلاد الفارغ من سجل الشخص برقمه المدني${APPLY ? "" : " — تجربة"}`);
     say(`أعضاء بلا تاريخ ميلاد: ${n(counts.empty)}`);
     say(`يُملأ: ${n(counts.filled)}`);
-    say(`لا يُملأ: بلا رقم مدني ${n(counts.noCard)}، لا شخص برقمه ${n(counts.noPerson)}، شخصٌ بلا تاريخ يُقرأ ${n(counts.noDate)}، تواريخ متعارضة ${n(counts.conflict)}، ينتظر حسم (ج) ${n(counts.blocked)}`);
+    say(`لا يُملأ: بلا رقم مدني ${n(counts.noCard)}، لا شخص برقمه ${n(counts.noPerson)}، شخصٌ بلا تاريخ يُقرأ ${n(counts.noDate)}، تواريخ متعارضة ${n(counts.conflict)}، ينتظر حسم (ج) أو (هـ) ${n(counts.blocked)}`);
     const runId = runIdFor("members");
-    footer(APPLY ? await write("assemblies", fixes, runId) : null, runId);
+    footer(APPLY ? await write({ members: fixes }, runId) : null, runId);
 };
 
 // ——— الرجوع ———
@@ -229,7 +302,7 @@ const rollback = async (runId) => {
     const rows = await select(`SELECT id, table_name, row_id, old_value, new_value FROM ${LOG} WHERE run_id = :runId AND rolled_back_at IS NULL ORDER BY id DESC`, { runId });
     say(`الرجوع عن ${runId}${APPLY ? "" : " — تجربة"}: ${n(rows.length)} قيمة في السجل`);
     if (!rows.length) return;
-    let restored = 0;
+    const restored = { people: 0, assemblies: 0 };
     let changedSince = 0;
     const run = async (transaction) => {
         for (const row of rows) {
@@ -238,14 +311,14 @@ const rollback = async (runId) => {
             const value = current?.date_birth == null ? null : String(current.date_birth).slice(0, 50);
             // ما عُدّل بعد الإصلاح يبقى كما هو.
             if (value !== row.new_value) { changedSince += 1; continue; }
-            restored += 1;
+            restored[row.table_name] += 1;
             if (!transaction) continue;
             await db.query(`UPDATE ${row.table_name} SET date_birth = :old WHERE id = :id`, { replacements: { old: row.old_value, id: row.row_id }, transaction });
             await db.query(`UPDATE ${LOG} SET rolled_back_at = :now WHERE id = :id`, { replacements: { now: new Date(), id: row.id }, transaction });
         }
     };
     if (APPLY) await db.transaction(run); else await run(null);
-    say(`${APPLY ? "أُعيد" : "يُعاد"}: ${n(restored)}${changedSince ? ` — وتُرك ${n(changedSince)} تغيّر بعد الإصلاح` : ""}`);
+    say(`${APPLY ? "أُعيد" : "يُعاد"}: people ${n(restored.people)}، assemblies ${n(restored.assemblies)}${changedSince ? ` — وتُرك ${n(changedSince)} تغيّر بعد الإصلاح` : ""}`);
     if (!APPLY) say("\nتجربة: لم يُكتب شيء. للكتابة أضف --apply.");
 };
 
@@ -253,6 +326,7 @@ try {
     const back = option("rollback", null);
     if (back) await rollback(back);
     else if (flag("ambiguous")) await fixAmbiguous();
+    else if (flag("import-bug")) await fixImportBug();
     else if (flag("fill-members")) await fillMembers();
     else await fixFormats();
 } catch (error) {

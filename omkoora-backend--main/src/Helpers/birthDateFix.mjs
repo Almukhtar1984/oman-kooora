@@ -2,13 +2,19 @@
 //
 //   (أ) المقلوب الصريح YYYY-DD-MM (الخانة الوسطى فوق 12) ← YYYY-MM-DD.
 //   (ب) رقم يوم Excel ← YYYY-MM-DD.
-//   (ج) «سليم الشكل» في دفعات الاستيراد المقلوبة: لا يُعرف من التاريخ وحده. يُقترح قلبه
-//       لدفعةِ فريقٍ (يوم الإنشاء + الفريق) فقط حين تشهد الدفعة كلها أنها مقلوبة:
-//       - لو كانت الدفعة كلها YYYY-DD-MM لكان المقلوب الصريح فيها نحو 61% (أيام 13–31
-//         من كل شهر = 221 يوماً من 365)، وما بقي خانته الأخيرة شهرٌ (≤ 12) دائماً.
-//       - فالشرط: عددٌ كافٍ، ونسبة المقلوب الصريح قريبة من 61%، ولا تاريخ «سليم» خانته
-//         الأخيرة فوق 12 (هذا لا يكون في دفعة مقلوبة كلها).
-//       - ولا يُقلب سجلٌّ عُدّل بعد الاستيراد (updatedAt بعد createdAt).
+//   (ج) «سليم الشكل» في دفعات الاستيراد القديمة المقلوبة (حتى 2026-05): لا يُعرف من التاريخ
+//       وحده، فيُحكم على دفعةِ فريقٍ (يوم الإنشاء + الفريق) كلها:
+//       - الدليل الأقوى غياب التناقض: «سليمٌ» خانته الأخيرة فوق 12 لا يكون في دفعةٍ مقلوبة
+//         كلها (الخانة الأخيرة فيها شهر). ودفعةٌ سليمة من 20 تاريخاً يغيب عنها يومٌ فوق 12
+//         باحتمال 0.39^20 (أقل من واحد في مئة مليون).
+//       - مع حدٍّ أدنى للمقلوب الصريح (30% افتراضاً؛ المتوقع لدفعةٍ مقلوبة كلها نحو 61%).
+//       - ولا يُقلب سجلٌّ عُدّل بعد إنشائه (updatedAt بعد createdAt).
+//   (هـ) خلل الاستيراد (2026-08-26 حتى إصلاحه): خانة التاريخ بتنسيق m/d/yy قُرئت يوماً/شهراً،
+//       فما يومه 12 أو أقل حُفظ مقلوباً، وما يومه فوق 12 حُفظ فارغاً. فالدفعة: لا مقلوب صريح،
+//       ولا يومٌ فوق 12، ونسبةٌ كبيرة من الفارغ. والفارغ لا يُخمَّن: يستعيده إعادة رفع الملف.
+//       صفٌّ منفرد في الدفعة (لا صفّ غيره قريبٌ منه في الوقت) إضافةٌ يدوية لا من الملف.
+//   وكل قلبٍ في people يقلب معه assemblies.date_birth لمن يحمل الرقم المدني نفسه حين تكون
+//   قيمته القديمة بعينها.
 //   (د) ملء assemblies.date_birth الفارغ من people لمن تطابق رقمه المدني.
 
 import { formatBirthDate, readBirthDate } from "./birthDate.mjs";
@@ -17,8 +23,16 @@ export const REASONS = {
     swapped: "swapped",
     excel: "excel",
     ambiguous: "ambiguous_batch",
+    importBug: "import_bug",
     member: "member_from_person",
 };
+
+/** سبب سطر سجل العضوية الذي يتبع قلباً في people. */
+export const followReason = (reason) => `${reason}_member`;
+
+/** الأسباب التي هي قلبُ «سليم الشكل»: ما قُلب منها لا يُقلب ثانية. */
+const FLIPS = new Set([REASONS.ambiguous, REASONS.importBug]);
+export const isFlip = (reason) => FLIPS.has(reason);
 
 const pad = (n) => String(n).padStart(2, "0");
 const ymd = ({ y, m, d }) => `${y}-${pad(m)}-${pad(d)}`;
@@ -55,86 +69,193 @@ export const planFormatFixes = (rows, today = todayOf()) => {
     return { fixes, counts };
 };
 
+const time = (value) => (value instanceof Date ? value.getTime() : Date.parse(String(value ?? "").replace(" ", "T")));
+
+const editedAfterCreation = (row, slackMs) => {
+    const created = time(row.createdAt);
+    const updated = time(row.updatedAt);
+    return !Number.isFinite(created) || !Number.isFinite(updated) || updated - created > slackMs;
+};
+
+/** «2008-05-11» المخزّن وهو في الحقيقة YYYY-DD-MM ← «2008-11-05». */
+const flipped = (date) => ymd({ y: date.y, m: date.d, d: date.m });
+
+/** يجمع الصفوف دفعاتٍ: يوم الإنشاء + الفريق. */
+const groupBatches = (rows, make) => {
+    const batches = new Map();
+    for (const row of rows || []) {
+        const key = `${row.day}|${row.team || ""}`;
+        if (!batches.has(key)) batches.set(key, make(row));
+        batches.get(key).members.push(row);
+    }
+    return [...batches.values()];
+};
+
+const byDayThenTeam = (a, b) => String(a.day).localeCompare(String(b.day)) || String(a.teamName || "").localeCompare(String(b.teamName || ""));
+
+/**
+ * يقرّر لكل «سليم الشكل» في دفعةٍ مؤهلة: يُقلب، أو عُدّل بعد إنشائه، أو قُلب من قبل.
+ * entries: [{ row, date }] — تواريخ YYYY-MM-DD خانتاها 12 أو أقل وغير متساويتين.
+ */
+const decide = (entries, reason, slackMs) => {
+    const candidates = [];
+    const undecided = [];
+    let edited = 0;
+    let alreadyFlipped = 0;
+    for (const { row, date } of entries) {
+        if (row.flipped) { alreadyFlipped += 1; continue; }
+        undecided.push(row.id);
+        if (editedAfterCreation(row, slackMs)) { edited += 1; continue; }
+        candidates.push({ id: row.id, old: row.date_birth, new: flipped(date), reason });
+    }
+    return { candidates, undecided, edited, alreadyFlipped };
+};
+
 export const BATCH_DEFAULTS = {
     /** أقل عددٍ من التواريخ المقروءة بصيغة السنة أولاً في الدفعة. */
     minSize: 20,
-    /** نطاق نسبة المقلوب الصريح حول 61%. */
-    low: 0.5,
-    high: 0.72,
+    /** أقل نسبةٍ للمقلوب الصريح. */
+    low: 0.3,
+    /** لا حدّ أعلى افتراضاً. */
+    high: 1,
     /** «سليمٌ» خانته الأخيرة فوق 12: لا يكون في دفعة مقلوبة كلها. */
     maxContradictions: 0,
     /** سجلٌّ عُدّل بعد إنشائه بأكثر من هذا لا يُقلب. */
     editSlackMs: 60 * 1000,
 };
 
-const time = (value) => (value instanceof Date ? value.getTime() : Date.parse(String(value ?? "").replace(" ", "T")));
-
 /**
- * (ج) تحليل الدفعات.
+ * (ج) تحليل الدفعات القديمة المقلوبة.
  * rows: [{ id, date_birth, original?, flipped?, day, team, teamName, createdAt, updatedAt }]
- *   original: القيمة قبل إصلاح (أ) إن كان قد طُبّق (من جدول السجل) — فالدفعة تُقرأ كما استُوردت.
- *   flipped:  قُلب من قبل بـ(ج).
- * → [{ day, team, teamName, size, swapped, ambiguous, same, contradict, ratio, qualifies, why,
- *      candidates: [{ id, old, new, reason }], edited, alreadyFlipped, undecided: [id] }]
- *   undecided: كل «سليم الشكل» لم يُقلب في دفعةٍ مؤهلة — ومنه ما عُدّل بعد الاستيراد.
+ *   original: القيمة قبل إصلاح (أ)/(ب) إن طُبّق (من سجل الإصلاحات) — فالدفعة تُقرأ كما استُوردت.
+ *   flipped:  قُلب من قبل.
+ * → [{ day, team, teamName, size, swapped, ambiguous, same, contradict, ratio, fails, qualifies,
+ *      candidates, undecided, edited, alreadyFlipped }]
+ *   fails: { small, contradictions, ratio } — كل شرطٍ على حدة.
+ *   undecided: كل «سليم الشكل» لم يُقلب في دفعةٍ مؤهلة — ومنه ما عُدّل بعد إنشائه.
  */
 export const analyseBatches = (rows, options = {}) => {
     const opts = { ...BATCH_DEFAULTS, ...options };
-    const batches = new Map();
-    for (const row of rows || []) {
-        const key = `${row.day}|${row.team || ""}`;
-        if (!batches.has(key)) {
-            batches.set(key, {
-                day: row.day, team: row.team || null, teamName: row.teamName || null,
-                size: 0, swapped: 0, ambiguous: 0, same: 0, contradict: 0, rows: [],
-            });
-        }
-        const batch = batches.get(key);
-        const raw = row.original ?? row.date_birth;
-        const { kind, date } = readBirthDate(raw);
-        if (kind === "swapped") { batch.size += 1; batch.swapped += 1; continue; }
-        if (kind !== "iso") continue;
-        batch.size += 1;
-        if (date.d > 12) { batch.contradict += 1; continue; }
-        if (date.d === date.m) { batch.same += 1; continue; }
-        batch.ambiguous += 1;
-        batch.rows.push({ row, date });
-    }
-
-    return [...batches.values()].map((batch) => {
-        const ratio = batch.size ? batch.swapped / batch.size : 0;
-        let why = null;
-        if (batch.size < opts.minSize) why = "small";
-        else if (ratio < opts.low || ratio > opts.high) why = "ratio";
-        else if (batch.contradict > opts.maxContradictions) why = "contradictions";
-        const qualifies = !why;
-        const candidates = [];
-        const undecided = [];
-        let edited = 0;
-        let alreadyFlipped = 0;
-        if (qualifies) {
-            for (const { row, date } of batch.rows) {
-                if (row.flipped) { alreadyFlipped += 1; continue; }
-                undecided.push(row.id);
-                const created = time(row.createdAt);
-                const updated = time(row.updatedAt);
-                if (!Number.isFinite(created) || !Number.isFinite(updated) || updated - created > opts.editSlackMs) {
-                    edited += 1;
-                    continue;
-                }
-                // المخزّن «YYYY-MM-DD» وهو في الحقيقة YYYY-DD-MM: اليوم في خانة الشهر.
-                candidates.push({ id: row.id, old: row.date_birth, new: ymd({ y: date.y, m: date.d, d: date.m }), reason: REASONS.ambiguous });
+    return groupBatches(rows, (row) => ({ day: row.day, team: row.team || null, teamName: row.teamName || null, clubName: row.clubName || null, members: [] }))
+        .map((batch) => {
+            let size = 0, swapped = 0, same = 0, contradict = 0;
+            const entries = [];
+            for (const row of batch.members) {
+                const { kind, date } = readBirthDate(row.original ?? row.date_birth);
+                if (kind === "swapped") { size += 1; swapped += 1; continue; }
+                if (kind !== "iso") continue;
+                size += 1;
+                if (date.d > 12) { contradict += 1; continue; }
+                if (date.d === date.m) { same += 1; continue; }
+                entries.push({ row, date });
             }
-        }
-        const { rows: _rows, ...summary } = batch;
-        return { ...summary, ratio, qualifies, why, candidates, edited, alreadyFlipped, undecided };
-    }).sort((a, b) => String(a.day).localeCompare(String(b.day)) || String(a.teamName || "").localeCompare(String(b.teamName || "")));
+            const ratio = size ? swapped / size : 0;
+            const fails = {
+                small: size < opts.minSize,
+                contradictions: contradict > opts.maxContradictions,
+                ratio: ratio < opts.low || ratio > opts.high,
+            };
+            const qualifies = !fails.small && !fails.contradictions && !fails.ratio;
+            const decided = qualifies ? decide(entries, REASONS.ambiguous, opts.editSlackMs)
+                : { candidates: [], undecided: [], edited: 0, alreadyFlipped: 0 };
+            const { members: _members, ...summary } = batch;
+            return { ...summary, size, swapped, ambiguous: entries.length, same, contradict, ratio, fails, qualifies, ...decided };
+        })
+        .sort(byDayThenTeam);
+};
+
+export const IMPORT_BUG_DEFAULTS = {
+    /** أول يومٍ للخلل في الإنتاج. */
+    since: "2026-08-26",
+    /** أقل عددٍ من التواريخ المحفوظة في الدفعة. */
+    minDated: 5,
+    /** أقل نسبةٍ للفارغ بين المحفوظ والفارغ (المتوقع نحو 61%: أيام 13–31). */
+    minEmptyShare: 0.3,
+    /** صفٌّ لا صفّ غيره في دفعته على هذا القرب منه في الوقت: إضافةٌ يدوية. */
+    isolationMs: 5 * 60 * 1000,
+    editSlackMs: 60 * 1000,
+};
+
+const isEmpty = (raw) => raw === null || raw === undefined || String(raw).trim() === "";
+
+/**
+ * (هـ) دفعات خلل الاستيراد.
+ * rows: [{ id, date_birth, original?, flipped?, day, team, teamName, clubName, at, createdAt, updatedAt }]
+ *   at: وقت إنشاء اللاعب (لمعرفة الصفّ المنفرد).
+ * → [{ day, team, teamName, clubName, isolated, dated, empty, same, swapped, contradict, other,
+ *      emptyShare, fails, qualifies, candidates, undecided, edited, alreadyFlipped }]
+ */
+export const analyseImportBug = (rows, options = {}) => {
+    const opts = { ...IMPORT_BUG_DEFAULTS, ...options };
+    const inRange = (rows || []).filter((row) => String(row.day) >= opts.since);
+    return groupBatches(inRange, (row) => ({ day: row.day, team: row.team || null, teamName: row.teamName || null, clubName: row.clubName || null, members: [] }))
+        .map((batch) => {
+            const times = batch.members.map((row) => time(row.at));
+            const lonely = (index) => !times.some((other, j) => j !== index && Number.isFinite(other)
+                && Number.isFinite(times[index]) && Math.abs(other - times[index]) <= opts.isolationMs);
+            let isolated = 0, dated = 0, empty = 0, same = 0, swapped = 0, contradict = 0, other = 0;
+            const entries = [];
+            batch.members.forEach((row, index) => {
+                if (batch.members.length > 1 && lonely(index)) { isolated += 1; return; }
+                const raw = row.original ?? row.date_birth;
+                if (isEmpty(raw)) { empty += 1; return; }
+                const { kind, date } = readBirthDate(raw);
+                if (kind === "swapped") { swapped += 1; return; }
+                if (kind !== "iso") { other += 1; return; }
+                dated += 1;
+                if (date.d > 12) { contradict += 1; return; }
+                if (date.d === date.m) { same += 1; return; }
+                entries.push({ row, date });
+            });
+            const emptyShare = empty + dated ? empty / (empty + dated) : 0;
+            const fails = {
+                swapped: swapped > 0,
+                contradictions: contradict > 0,
+                small: dated < opts.minDated,
+                empty: emptyShare < opts.minEmptyShare,
+            };
+            const qualifies = !fails.swapped && !fails.contradictions && !fails.small && !fails.empty;
+            const decided = qualifies ? decide(entries, REASONS.importBug, opts.editSlackMs)
+                : { candidates: [], undecided: [], edited: 0, alreadyFlipped: 0 };
+            const { members: _members, ...summary } = batch;
+            return { ...summary, isolated, dated, empty, same, swapped, contradict, other, emptyShare, fails, qualifies, ...decided };
+        })
+        .sort(byDayThenTeam);
 };
 
 const cardKey = (value) => String(value ?? "")
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(/\s+/g, "")
     .trim();
+
+const dayText = (value) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? "").trim());
+
+/**
+ * قلبٌ في people يتبعه سجل العضوية: لمن يحمل الرقم المدني نفسه وقيمته هي القديمة بعينها.
+ * fixes: إصلاحات people، cardOf: id الشخص ← رقمه المدني، members: [{ id, card_number, date_birth }].
+ * → إصلاحات assemblies بسببٍ مستقل (followReason)، ومع كلٍّ source: الشخص الذي تتبعه.
+ */
+export const planMemberFollow = (fixes, cardOf, members) => {
+    const byCard = new Map();
+    for (const member of members || []) {
+        const card = cardKey(member.card_number);
+        if (!card) continue;
+        if (!byCard.has(card)) byCard.set(card, []);
+        byCard.get(card).push(member);
+    }
+    const follow = [];
+    const seen = new Set();
+    for (const fix of fixes || []) {
+        const card = cardKey(cardOf.get(fix.id));
+        if (!card) continue;
+        for (const member of byCard.get(card) || []) {
+            if (dayText(member.date_birth) !== String(fix.old) || seen.has(member.id)) continue;
+            seen.add(member.id);
+            follow.push({ id: member.id, old: dayText(member.date_birth), new: fix.new, reason: followReason(fix.reason), source: fix.id });
+        }
+    }
+    return follow;
+};
 
 /** الصيغ التي يُنقل منها التاريخ إلى سجل العضوية: ما لا تخمين فيه. */
 const RELIABLE = new Set(["iso", "swapped", "excel", "dmy", "mdy", "date"]);
@@ -143,7 +264,7 @@ const RELIABLE = new Set(["iso", "swapped", "excel", "dmy", "mdy", "date"]);
  * (د) ملء تاريخ ميلاد العضو الفارغ من سجل الشخص برقمه المدني.
  * members: [{ id, card_number }] — من date_birth فارغ فيهم.
  * people:  [{ card_number, date_birth, blocked? }] — blocked: تاريخه «سليم الشكل» في دفعةٍ
- *          مقلوبة لم يُحسم بعد، فلا يُنقل.
+ *          مؤهلة لم تُحسم بعد، فلا يُنقل.
  * → { fixes: [{ id, old: null, new, reason }], counts }
  */
 export const planMemberFill = (members, people, today = todayOf()) => {
