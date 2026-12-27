@@ -301,6 +301,30 @@ describe("لوحة مسار الطلبات (النادي)", () => {
         });
     });
 
+    // القبول المبدئي يطالب تلقائياً بسعر النادي (2026-12-27)، فيبقى الإعفاء ممكناً بعد المطالبة.
+    it("والإعفاء بعد المطالبة من لوحة المطالبة نفسها، والمطالبة ظاهرة", async () => {
+        h.flowResult = { data: { requestFlow: { ...flow({
+            id: "flow-9", stage: "awaiting_payment", label: "بانتظار سداد الرسوم", actor: "team",
+            payment: { id: "pay-9", label: "رسوم العضوية", amount: 5, status: "waiting" },
+            actions: [
+                { to: "paid_review", label: "إعفاء من الرسوم", kind: "waive", needsAmount: false, needsReason: true },
+                { to: "rejected_final", label: "رفض نهائي (مع السبب)", needsReason: true },
+                { to: "cancelled", label: "إلغاء الطلب", needsReason: false },
+            ],
+        }), events: [] } }, loading: false };
+        renderPage();
+        await openTrack();
+
+        expect(await screen.findByText("رسوم العضوية: 5 ر.ع")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "إعفاء من الرسوم" }));
+        const confirm = await screen.findByRole("button", { name: "تأكيد الإعفاء" });
+        expect(confirm).toBeDisabled();
+        fireEvent.change(screen.getByLabelText(/سبب الإعفاء/), { target: { value: "عضو شرف" } });
+        fireEvent.click(confirm);
+        await waitFor(() => expect(h.advance).toHaveBeenCalledTimes(1));
+        expect(h.advance.mock.calls[0][0].variables).toEqual({ id: "flow-9", to: "paid_review", reason: "عضو شرف", amount: null });
+    });
+
     it("وما سُدّد يُعتمد معاً — موسم المسابقات", async () => {
         h.flowsResult = { data: { myRequestFlows: [paid("p1", "محمد"), paid("p2", "معاوية"), atTeam] }, loading: false };
         h.advance.mockResolvedValue({ data: { advanceRequestFlow: { ok: true } } });

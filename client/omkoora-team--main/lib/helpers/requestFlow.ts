@@ -107,3 +107,12 @@ export const canEditRequest = (flow?: Flow | null): boolean => {
     if (!EDITABLE_ENTITIES.includes(flow.entity_type || "")) return false;
     return !SEALED.includes(flow.stage || "");
 };
+
+/**
+ * عنوان رسوم المطالبة: «رسوم انتقال لاعب» — واسمٌ يبدأ بـ«رسوم» (رسوم العضوية) لا تُكرَّر
+ * قبله، كما في claimName على الخادم (2026-12-27).
+ */
+export const feeTitle = (label?: string | null): string => {
+    const text = String(label || "").trim();
+    return text.startsWith("رسوم") ? text : `رسوم ${text}`;
+};

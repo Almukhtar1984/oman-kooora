@@ -4,6 +4,7 @@ import Link from "next/link";
 import React, { useEffect, useState } from "react";
 
 import { useSubmitPaymentReceipt } from "../../graphql";
+import { feeTitle } from "../../lib/helpers/requestFlow";
 import { getImageUrl } from "../../lib/helpers/image";
 import { isGatewayPayment } from "../../lib/helpers/onlinePayment";
 import { PaidOnline } from "../OnlinePayment/PaidOnline";
@@ -61,7 +62,7 @@ function PayForm({ flow, onActed, onError }: Props) {
             <Group position="apart" mb="xs">
                 <Group spacing={8}>
                     <Coin size={18} />
-                    <Text weight={700} color="gray.8">سداد رسوم {payment.label}</Text>
+                    <Text weight={700} color="gray.8">سداد {feeTitle(payment.label)}</Text>
                 </Group>
                 <Badge color="orange" variant="filled" size="lg">{money(payment.amount)}</Badge>
             </Group>
@@ -118,7 +119,7 @@ function PaymentState({ payment }: { payment: any }) {
             <Group position="apart" mb={4}>
                 <Group spacing={8}>
                     <Receipt size={18} />
-                    <Text weight={600} color="gray.8">رسوم {payment.label}: {money(payment.amount)}</Text>
+                    <Text weight={600} color="gray.8">{feeTitle(payment.label)}: {money(payment.amount)}</Text>
                 </Group>
                 <Badge color={PAYMENT_COLOR[payment.status] || "gray"} variant="light">
                     {payment.status === "submitted" && isGatewayPayment(payment)

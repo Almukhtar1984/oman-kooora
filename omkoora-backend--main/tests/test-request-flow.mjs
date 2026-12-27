@@ -55,8 +55,11 @@ check("الفريق لا يقبل طلبه بنفسه",
     canAdvance(at(SUBMITTED), { to: CLUB_PROCESSING, by: "team" }).code, "FLOW_FORBIDDEN");
 check("ورسالتها تسمّي صاحب الحق",
     canAdvance(at(SUBMITTED), { to: CLUB_PROCESSING, by: "team" }).message, "هذا الإجراء من حق النادي");
-check("والنادي لا يسدّد عن الفريق",
-    canAdvance(at(AWAITING_PAYMENT), { to: PAID_REVIEW, by: "club" }).code, "FLOW_FORBIDDEN");
+// والنادي لا يسدّد عن الفريق: انتقاله من هنا إعفاءٌ بسببٍ مكتوب (2026-12-27)، لا سداد.
+check("والنادي لا يسدّد عن الفريق — انتقاله إعفاءٌ يحتاج سببه",
+    canAdvance(at(AWAITING_PAYMENT), { to: PAID_REVIEW, by: "club" }).code, "WAIVER_REASON_REQUIRED");
+check("وبالسبب يُعفي بعد المطالبة",
+    canAdvance(at(AWAITING_PAYMENT), { to: PAID_REVIEW, by: "club", reason: "عضو شرف" }).ok, true);
 // ——— السداد يملكه الإيصال، لا زرّ ———
 // ولو كان زراً لأعلن الفريق سدادَ نفسه ومضى الطلب بلا ريال.
 check("الفريق لا يعلن سداده بزرّ",
@@ -64,9 +67,9 @@ check("الفريق لا يعلن سداده بزرّ",
 check("ورسالتها تقول كيف يُسجَّل",
     canAdvance(at(AWAITING_PAYMENT), { to: PAID_REVIEW, by: "team" }).message,
     "السداد يُسجَّل برفع الإيصال ورقمه المرجعي");
-check("ولا يمنحه إيصالُ النادي نيابةً عنه",
+check("ولا يمنحه إيصالُ النادي نيابةً عنه — يبقى إعفاءً يحتاج سببه",
     canAdvance(at(AWAITING_PAYMENT), { to: PAID_REVIEW, by: "club", viaReceipt: true }).code,
-    "FLOW_FORBIDDEN");
+    "WAIVER_REASON_REQUIRED");
 check("ولا يفتح الإيصال انتقالاً آخر",
     canAdvance(at(SUBMITTED), { to: CLUB_PROCESSING, by: "team", viaReceipt: true }).code,
     "FLOW_FORBIDDEN");

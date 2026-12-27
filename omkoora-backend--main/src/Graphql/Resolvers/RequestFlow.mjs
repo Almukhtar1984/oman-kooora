@@ -176,9 +176,14 @@ const enrich = async (flows, context) => {
         const plain = flow.get ? flow.get({ plain: true }) : flow;
         const transfer = plain.entity_type === "transfer" ? transfers.get(plain.entity_id) || null : undefined;
         const side = await sideOf(caller, plain, transfer);
+        // المبلغ المقترح حين يطالب النادي — وحين يقبل مبدئياً أيضاً: قبوله يطالب تلقائياً
+        // بسعره (2026-12-27)، فيقول الزرّ المبلغ ويُجمع في القبول الجماعي.
+        const fees = String(plain.id_club) === String(idClub) ? myFees : null;
         const suggestedAmount = side === "club" && plain.stage === CLUB_PROCESSING
-            ? await suggestedAmountFor(plain, { transfer })
-            : null;
+            ? await suggestedAmountFor(plain, { transfer, fees })
+            : side === "club" && plain.stage === SUBMITTED && plain.entity_type !== "transfer" && !plain.fee_waived
+                ? await suggestedAmountFor(plain, { transfer, fees })
+                : null;
         // سعر النادي المُرسِل لهذا النوع — يقترح رسومه حين يوافق في السلسلة.
         const sendingFee = side === "chain"
             ? suggestedFee({
@@ -224,7 +229,10 @@ const withLabels = (flow, { side = null, transfer = null, idClub = null, suggest
             : null,
         // ما يجوز لهذا الطرف الآن — تُبنى منه الأزرار، فلا يُعرض زر يُرفض ضغطه.
         // ولا أزرار للمراقب: يرى الخط ولا يحرّكه.
-        actions: actionsFor(plain, side, transfer, idClub, sendingFee),
+        actions: actionsFor(plain, side, transfer, idClub, sendingFee)
+            .map((action) => (action.to === CLUB_PROCESSING && plain.stage === SUBMITTED && suggestedAmount > 0
+                ? { ...action, label: `قبول مبدئي ومطالبة بـ ${suggestedAmount} ر.ع` }
+                : action)),
     };
 };
 
@@ -439,7 +447,9 @@ export const resolvers = {
                 return {
                     ok: true,
                     code: null,
-                    message: `الطلب الآن: ${result.label}`,
+                    message: result.autoBilled
+                        ? `قُبل الطلب مبدئياً وطولب الفريق بـ ${result.autoBilled} ر.ع`
+                        : `الطلب الآن: ${result.label}`,
                     flow: enriched,
                 };
             } catch (error) {

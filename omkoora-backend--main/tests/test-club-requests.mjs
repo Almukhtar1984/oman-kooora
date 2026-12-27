@@ -84,4 +84,83 @@ check("وما سعّره ثم أوقفه فقراره: لا اقتراح، وا�
 
 check("ورسوم العضوية بنوعيها حيث يُسأل «أهذه رسوم عضوية؟»", fees.MEMBER_FEE_TYPES, ["member_registration", "member_registration_under18"]);
 
+// ══ 2) المطالبة تلقائياً عند القبول المبدئي ══
+
+title("2) القبول المبدئي يطالب بسعر النادي فوراً");
+const { context } = world;
+const ADVANCE = `mutation ($id: ID!, $to: String!, $reason: String, $amount: Float) {
+    advanceRequestFlow(id: $id, to: $to, reason: $reason, amount: $amount) { ok code message flow { stage } }
+}`;
+const LIST = `{ myRequestFlows { id entity_id stage suggestedAmount actions { to label } } }`;
+const submitted = (over = {}) => ({ ...seed(), RequestFlow: [memberFlow("m-child", "submitted"), memberFlow("m-adult", "submitted"), memberFlow("m-unknown", "club_processing")], ...over });
+const notesTo = (team) => server.rows("Notification").filter((n) => n.id_team === team);
+const eventsOf = (id) => server.rows("RequestFlowEvent").filter((e) => e.id_flow === flowRow(id).id).map((e) => [e.stage, e.actor]);
+
+server.load(submitted({ ClubFee: [fee("member_registration", 5), fee("member_registration_under18", 2)] }));
+let list = (await server.ask(context("manager-a"), LIST)).data.myRequestFlows;
+const childRow = list.find((f) => f.entity_id === "m-child");
+check("زرّ القبول يقول المبلغ", [childRow.suggestedAmount, childRow.actions.find((a) => a.to === "club_processing")?.label], [2, "قبول مبدئي ومطالبة بـ 2 ر.ع"]);
+check("والقائمة لا تطالب بأثرٍ رجعي ما كان مقبولاً مبدئياً من قبل", [flowRow("m-unknown").stage, server.rows("RequestPayment").filter((p) => p.entity_type === "assembly").length], ["club_processing", 0]);
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-child").id, to: "club_processing" });
+check("القبول: الطلب بانتظار السداد، والرسالة تقول المبلغ", [r.error, r.data?.advanceRequestFlow?.flow?.stage, r.data?.advanceRequestFlow?.message], [null, "awaiting_payment", "قُبل الطلب مبدئياً وطولب الفريق بـ 2 ر.ع"]);
+check("والمطالبة بنوعه وسعره", [claimOf("m-child")?.fee_type, Number(claimOf("m-child")?.amount), flowRow("m-child").id_payment === claimOf("m-child")?.id], ["member_registration_under18", 2, true]);
+check("وحدثان في الخط: القبول من النادي ثم المطالبة من النظام", eventsOf("m-child"), [["club_processing", "club"], ["awaiting_payment", "system"]]);
+const childNotes = notesTo("a1");
+check("وإشعارٌ واحد للفريق يذكر المبلغ", [childNotes.length, /مبدئياً — مطلوب سداد 2 ر.ع/.test(childNotes[0]?.body || "")], [1, true]);
+
+server.load(submitted());
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "club_processing" });
+check("بلا سعر: يبقى مقبولاً مبدئياً كما اليوم", [r.data?.advanceRequestFlow?.flow?.stage, server.rows("RequestPayment").filter((p) => p.entity_type === "assembly").length, notesTo("a1").length], ["club_processing", 0, 1]);
+server.load(submitted({ ClubFee: [fee("member_registration", 0)] }));
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "club_processing" });
+check("وسعرٌ صفر: كذلك", r.data?.advanceRequestFlow?.flow?.stage, "club_processing");
+server.load(submitted({ ClubFee: [fee("member_registration", 5, false)] }));
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "club_processing" });
+check("وسعرٌ موقوف: كذلك", r.data?.advanceRequestFlow?.flow?.stage, "club_processing");
+
+title("2) ما يفتحه النادي بنفسه، ونهاية سلسلة الناديين");
+server.load({ ...seed(), RequestFlow: [], ClubFee: [fee("member_registration", 5), fee("transfer_external", 30)] });
+let opened = await runner.openFlow({ request_type: "member_registration", entity_type: "assembly", entity_id: "m-adult", id_club: A, id_team: "a1", stage: "club_processing", actor: "club" });
+check("طلبٌ يفتحه النادي مقبولاً مبدئياً: يُطالَب بسعره", [opened?.stage, Number(claimOf("m-adult")?.amount)], ["awaiting_payment", 5]);
+opened = await runner.openFlow({ request_type: "member_registration", entity_type: "assembly", entity_id: "m-child", id_club: A, id_team: "a1", stage: "approved", actor: "club", fee_waived: true, quiet: true });
+check("واستيراد Excel المعفى: لا مطالبة", [opened?.stage, claimOf("m-child")], ["approved", undefined]);
+opened = await runner.openFlow({ request_type: "member_registration", entity_type: "assembly", entity_id: "m-unknown", id_club: A, id_team: "a1", stage: "club_processing", actor: "club", fee_waived: true });
+check("والطلب المفتوح معفى: لا مطالبة", [opened?.stage, claimOf("m-unknown")], ["club_processing", undefined]);
+server.load({
+    ...seed(), ClubFee: [fee("transfer_external", 30)],
+    RequestFlow: [{ id: "flow-tr", request_type: "transfer", entity_type: "transfer", entity_id: "tr-chain", id_club: A, id_team: "a1", stage: "submitted", fee_waived: false }],
+    Transfer: [{ id: "tr-chain", id_player: "pl-b1", transition_type: "transition", status: "waiting_club_to", id_club_from: "club-b", id_club_to: A, id_team_from: "b1", id_team_to: "a1" }],
+});
+const chainEnd = await runner.advanceFlow({ flow: await server.models.RequestFlow.findByPk("flow-tr"), to: "club_processing", by: "club" });
+check("نهاية سلسلة الناديين: يُطالَب بسعر الانتقال الخارجي", [chainEnd.ok, chainEnd.stage, claimOf("tr-chain")?.fee_type, Number(claimOf("tr-chain")?.amount)], [true, "awaiting_payment", "transfer_external", 30]);
+
+title("2) الإعفاء بعد المطالبة");
+const billedWorld = (claimOver = {}, extraRows = {}) => {
+    server.load({
+        ...seed(),
+        RequestFlow: [memberFlow("m-adult", "awaiting_payment", { id_payment: "claim-adult" })],
+        RequestPayment: [{ id: "claim-adult", fee_type: "member_registration", amount: 5, entity_type: "assembly", entity_id: "m-adult", id_club: A, id_team: "a1", status: "waiting", ...claimOver }],
+        ...extraRows,
+    });
+};
+billedWorld();
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "paid_review" });
+check("بلا سبب: يُرفض", r.data?.advanceRequestFlow?.code, "WAIVER_REASON_REQUIRED");
+r = await server.ask(context("coach-a1"), ADVANCE, { id: flowRow("m-adult").id, to: "paid_review", reason: "x" });
+check("والفريق لا يُعفي نفسه", r.data?.advanceRequestFlow?.code, "RECEIPT_REQUIRED");
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "paid_review", reason: "عضو شرف" });
+const waived = server.row("RequestPayment", "claim-adult");
+check("وبالسبب: معفى بانتظار الاعتماد، والمطالبة مسحوبة حذفاً ناعماً", [r.data?.advanceRequestFlow?.flow?.stage, flowRow("m-adult").fee_waived, flowRow("m-adult").id_payment, Boolean(waived.deletedAt)], ["paid_review", true, null, true]);
+check("والخط يقول السبب والسحب", server.rows("RequestFlowEvent").slice(-1)[0]?.note, "أُعفي من الرسوم: عضو شرف — وسُحبت مطالبته (5 ر.ع)");
+check("والفريق يُبلَّغ", notesTo("a1").some((n) => /أُعفي .* من الرسوم — عضو شرف وسُحبت مطالبته \(5 ر.ع\)/.test(n.body)), true);
+billedWorld({ receipt: "r.png", status: "submitted" });
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "paid_review", reason: "x" });
+check("ومطالبةٌ رُفع إيصالها: لا إعفاء", [r.data?.advanceRequestFlow?.code, Boolean(server.row("RequestPayment", "claim-adult").deletedAt)], ["RECEIPT_SUBMITTED", false]);
+billedWorld({}, { PaymentTransaction: [{ id: "tx-now", id_payment: "claim-adult", status: "pending", createdAt: new Date() }] });
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "paid_review", reason: "x" });
+check("ودفعٌ إلكتروني بدأ الآن: لا إعفاء", r.data?.advanceRequestFlow?.code, "PAYMENT_IN_PROGRESS");
+billedWorld({}, { PaymentTransaction: [{ id: "tx-old", id_payment: "claim-adult", status: "pending", createdAt: new Date(Date.now() - 3 * 3600000) }] });
+r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "paid_review", reason: "x" });
+check("ودفعٌ معلّقٌ قديم انتهت صفحته: يُعفى", r.data?.advanceRequestFlow?.flow?.stage, "paid_review");
+
 done();

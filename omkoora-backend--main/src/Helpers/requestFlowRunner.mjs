@@ -13,7 +13,8 @@
 import logger from "../Config/logger.mjs";
 import sequelize from "sequelize";
 import {
-    Assembly, ClubFee, Person, PlayerRelease, Players, RequestFlow, RequestFlowEvent, RequestPayment, Transfer,
+    Assembly, ClubFee, PaymentTransaction, Person, PlayerRelease, Players, RequestFlow, RequestFlowEvent, RequestPayment,
+    Transfer,
 } from "../Models/index.mjs";
 import { CreateDirectNotification } from "./Notification.mjs";
 import {
@@ -101,9 +102,14 @@ export const openFlow = async ({
         });
         await addEvent(flow, { stage, note, actor, id_user });
         // طلبٌ فتحه النادي بنفسه يبدأ «مقبولاً مبدئياً»، فسجلّه يتبعه من الآن،
-        // ويُخبَر الفريق الذي سيسدّد.
+        // ويُخبَر الفريق الذي سيسدّد — وبسعر النادي يُطالَب فوراً (autoBillAmount).
         if (stage !== SUBMITTED) {
             await mirrorLegacy(flow);
+            const amount = await autoBillAmount(flow);
+            if (amount) {
+                const billed = await autoBill(flow, { amount, id_user });
+                if (billed?.ok) return flow;
+            }
             if (!quiet) void announce(flow);
         }
         return flow;
@@ -148,16 +154,43 @@ export const feeTypeOf = async (flow, { transfer } = {}) => {
     return feeTypeFor(flow.request_type);
 };
 
-/** المبلغ الذي يقترحه سعر النادي لهذا الطلب، أو null إن لم يسعّره. */
-export const suggestedAmountFor = async (flow, { transfer } = {}) => {
+/**
+ * المبلغ الذي يقترحه سعر النادي لهذا الطلب، أو null إن لم يسعّره. وfees: أسعار النادي
+ * محمّلةً سلفاً (قائمة المسارات) — فلا يُسأل الجدول لكل سطر.
+ */
+export const suggestedAmountFor = async (flow, { transfer, fees = null } = {}) => {
     if (!requestTypeInfo(flow?.request_type)?.fee || !flow?.id_club) return null;
     const feeType = await feeTypeOf(flow, { transfer });
-    let fee = await ClubFee.findOne({ where: { id_club: flow.id_club, fee_type: feeType } });
+    const priceOf = async (type) => (fees
+        ? fees.find((fee) => fee.fee_type === type && String(fee.id_club) === String(flow.id_club)) || null
+        : ClubFee.findOne({ where: { id_club: flow.id_club, fee_type: type } }));
+    let fee = await priceOf(feeType);
     // نوعٌ لم يسعّره النادي بعد يُقترح له سعر نوعه العام (FEE_FALLBACK).
-    if (!fee && FEE_FALLBACK[feeType]) {
-        fee = await ClubFee.findOne({ where: { id_club: flow.id_club, fee_type: FEE_FALLBACK[feeType] } });
-    }
+    if (!fee && FEE_FALLBACK[feeType]) fee = await priceOf(FEE_FALLBACK[feeType]);
     return suggestedFee({ type: flow.request_type, fee });
+};
+
+/**
+ * المطالبة تلقائياً عند القبول المبدئي (موظف نادٍ، 2026-12-27): كان يقبل ستين طلب عضوية ثم
+ * يطالب بكلٍّ منها واحداً واحداً بالمبلغ نفسه. فطلبٌ يصل «مقبولاً مبدئياً» وللنادي سعرٌ
+ * مفعّل أكبر من صفر لنوعه يُطالَب به فوراً. وبلا سعر يبقى كما كان: النادي يطالب أو يُعفي.
+ * والمعفى سلفاً (استيراد Excel) والمطالَب من قبل لا يُطالَبان.
+ */
+export const autoBillAmount = async (flow, { fees = null } = {}) => {
+    if (!flow || flow.stage !== CLUB_PROCESSING || flow.fee_waived || flow.id_payment) return null;
+    if (!requestTypeInfo(flow.request_type)?.fee) return null;
+    const amount = await suggestedAmountFor(flow, { fees });
+    return amount > 0 ? amount : null;
+};
+
+/** الخطوة الثانية من القبول: المطالبة بسعر النادي، بحدثها في الخط وإشعارٍ واحد بالمبلغ. */
+const autoBill = async (flow, { amount, id_user = null }) => {
+    const billed = await advanceFlow({
+        flow, to: AWAITING_PAYMENT, by: "club", amount, id_user, eventActor: "system", acceptedNow: true,
+        note: `مطالبة تلقائية بسعر النادي: ${amount} ر.ع`,
+    });
+    if (!billed.ok) logger.error(`requestFlow.autoBill(${flow.id}): ${billed.code}`);
+    return billed;
 };
 
 /**
@@ -185,7 +218,7 @@ const raiseFee = async (flow, { amount, id_user = null } = {}) => {
 };
 
 // نصّ الإشعار لكل مرحلة، ولمن يُرسل.
-const announce = async (flow, { payment = null } = {}) => {
+const announce = async (flow, { payment = null, acceptedNow = false, withdrawn = null } = {}) => {
     const what = requestTypeLabel(flow.request_type);
     const reason = flow.reason ? ` — ${flow.reason}` : "";
 
@@ -200,12 +233,16 @@ const announce = async (flow, { payment = null } = {}) => {
         case CLUB_PROCESSING:
             return toTeam(`قُبل طلب ${what} مبدئياً — النادي يستكمل الإجراءات`);
         case AWAITING_PAYMENT:
+            // قبولٌ ومطالبةٌ في لحظةٍ واحدة: إشعارٌ واحد يقول الاثنين.
+            if (acceptedNow && payment) {
+                return toTeam(`قُبل طلب ${what} مبدئياً — مطلوب سداد ${Number(payment.amount)} ر.ع لاستكمال الاعتماد`);
+            }
             return toTeam(payment
                 ? `طلب ${what}: مطلوب سداد ${Number(payment.amount)} ر.ع لاستكمال الاعتماد`
                 : `طلب ${what}: بانتظار سداد الرسوم`);
         case PAID_REVIEW:
             return flow.fee_waived
-                ? toTeam(`أُعفي طلب ${what} من الرسوم${reason} — بانتظار الاعتماد النهائي`)
+                ? toTeam(`أُعفي طلب ${what} من الرسوم${reason}${withdrawn ? ` وسُحبت مطالبته (${Number(withdrawn.amount)} ر.ع)` : ""} — بانتظار الاعتماد النهائي`)
                 : toClub(`سُدّدت رسوم طلب ${what} — بانتظار اعتمادك النهائي`);
         case APPROVED:
             // والفريق المعتمد تسجيله يُقال له ما انفتح له، في الإشعار نفسه.
@@ -259,6 +296,9 @@ const certifyRegistration = async (flow, { payment = null, id_user = null } = {}
 export const advanceFlow = async ({
     flow, entity_type, entity_id, to, by, reason = null, id_user = null, note = null,
     viaReceipt = false, viaGateway = false, amount = null,
+    // eventActor: فاعل الحدث في الخط حين يختلف عن صاحب الحق (المطالبة التلقائية: «النظام»).
+    // acceptedNow: قبولٌ ومطالبةٌ معاً — إشعارٌ واحد. noAutoBill: قبولٌ لا يُطالَب بعده.
+    eventActor = null, acceptedNow = false, noAutoBill = false,
 }) => {
     try {
         const current = flow || await flowFor(entity_type, entity_id, { withEvents: false });
@@ -268,7 +308,9 @@ export const advanceFlow = async ({
 
         const from = current.stage;
         const billing = to === AWAITING_PAYMENT && from === CLUB_PROCESSING;
-        const waiving = to === PAID_REVIEW && from === CLUB_PROCESSING;
+        // والإعفاء بعد المطالبة (2026-12-27): من «بانتظار السداد» بقرار النادي، فتُسحب المطالبة.
+        const waivingBilled = to === PAID_REVIEW && from === AWAITING_PAYMENT && by === "club";
+        const waiving = (to === PAID_REVIEW && from === CLUB_PROCESSING) || waivingBilled;
         const billAmount = billing ? (amount ?? await suggestedAmountFor(current)) : null;
         const why = String(reason ?? "").trim() || null;
 
@@ -293,6 +335,14 @@ export const advanceFlow = async ({
             return paidOnlineRefusal(payment);
         }
 
+        // الإعفاء بعد المطالبة يسحبها — ما لم يكن الفريق قد دفع أو بدأ يدفع.
+        let withdrawn = null;
+        if (waivingBilled && payment) {
+            const refused = await waiverRefusal(payment);
+            if (refused) return refused;
+            withdrawn = payment;
+        }
+
         // والدفعة تتبع قرار الطريق، فلا تقول صفحة المدفوعات غير ما يقوله الخط:
         // الاعتماد النهائي يعتمد إيصاله، وردّ الإيصال يعيد المطالبة قائمةً بسببه.
         if (payment && payment.status === PAYMENT_SUBMITTED) {
@@ -312,7 +362,10 @@ export const advanceFlow = async ({
             // السبب يخصّ الرفض والإعفاء، ولا يُترك معلّقاً على مرحلة لاحقة.
             reason: why,
             ...(waiving ? { fee_waived: true } : {}),
+            ...(withdrawn ? { id_payment: null } : {}),
         });
+        // المطالبة المسحوبة حذفٌ ناعم يُسترجع، كسحبها من «المدفوعات».
+        if (withdrawn) await withdrawn.destroy();
 
         try {
             if (outcome) await performOutcome(current, outcome, { id_user, reason: why });
@@ -337,18 +390,51 @@ export const advanceFlow = async ({
 
         await addEvent(current, {
             stage: to,
-            note: waiving ? `أُعفي من الرسوم: ${why}` : (why || note || null),
-            actor: by || "system",
+            note: waiving
+                ? `أُعفي من الرسوم: ${why}${withdrawn ? ` — وسُحبت مطالبته (${Number(withdrawn.amount)} ر.ع)` : ""}`
+                : (why || note || null),
+            actor: eventActor || by || "system",
             id_user,
         });
         await mirrorLegacy(current);
-        void announce(current, { payment });
+
+        // قبولٌ مبدئي وللنادي سعرٌ لنوعه: يُطالَب فوراً، وإشعار المطالبة وحده يُرسل.
+        if (to === CLUB_PROCESSING && !noAutoBill) {
+            const autoAmount = await autoBillAmount(current);
+            if (autoAmount) {
+                const billed = await autoBill(current, { amount: autoAmount, id_user });
+                if (billed.ok) return { ...billed, autoBilled: autoAmount };
+            }
+        }
+
+        void announce(current, { payment: withdrawn ? null : payment, acceptedNow, withdrawn });
 
         return { ok: true, flow: current, payment, stage: to, label: stageLabelFor(to, current) };
     } catch (error) {
         logger.error(`requestFlow.advanceFlow: ${error?.message || error}`);
         return { ok: false, code: "FLOW_FAILED", message: "تعذّر تنفيذ الإجراء" };
     }
+};
+
+// دفعةٌ إلكترونية بدأت ولم يصل إشعارها: ساعة صفحة الدفع وربع ساعة لتأخّر الإشعار.
+const ONLINE_IN_FLIGHT_MS = (60 + 15) * 60 * 1000;
+
+/** لماذا لا تُسحب هذه المطالبة بالإعفاء — أو null. */
+const waiverRefusal = async (payment) => {
+    if (payment.status !== PAYMENT_WAITING || payment.receipt || isPaidOnline(payment)) {
+        return {
+            ok: false, code: "RECEIPT_SUBMITTED",
+            message: "رفع الفريق إيصال هذه المطالبة أو دفعها — راجعها من «المدفوعات» بدل الإعفاء",
+        };
+    }
+    const pending = await PaymentTransaction.findAll({ where: { id_payment: payment.id, status: "pending" } });
+    if (pending.some((tx) => Date.now() - new Date(tx.createdAt).getTime() < ONLINE_IN_FLIGHT_MS)) {
+        return {
+            ok: false, code: "PAYMENT_IN_PROGRESS",
+            message: "الفريق يدفع هذه المطالبة إلكترونياً الآن — انتظر نتيجتها قبل الإعفاء",
+        };
+    }
+    return null;
 };
 
 /**
@@ -373,11 +459,9 @@ export const decideOnRoad = async ({
             note: "قُبل من صفحة النادي",
         });
         if (!opened) return { ok: false, code: "FLOW_FAILED", message: "تعذّر فتح مسار الطلب" };
-        return {
-            ok: true,
-            stage: CLUB_PROCESSING,
-            message: "قُبل الطلب مبدئياً — طالِب بالرسوم أو اعفِه منها من مسار الطلبات",
-        };
+        return opened.stage === AWAITING_PAYMENT
+            ? { ok: true, stage: AWAITING_PAYMENT, message: "قُبل الطلب مبدئياً وطولب الفريق برسومه بسعر ناديك" }
+            : { ok: true, stage: CLUB_PROCESSING, message: "قُبل الطلب مبدئياً — طالِب بالرسوم أو اعفِه منها من مسار الطلبات" };
     }
 
     const move = legacyDecisionMove(flow.stage, decision);
@@ -392,9 +476,11 @@ export const decideOnRoad = async ({
     return {
         ok: true,
         stage: result.stage,
-        message: result.stage === CLUB_PROCESSING
-            ? "قُبل الطلب مبدئياً — طالِب بالرسوم أو اعفِه منها من مسار الطلبات"
-            : `الطلب الآن: ${result.label}`,
+        message: result.autoBilled
+            ? `قُبل الطلب مبدئياً وطولب الفريق بـ ${result.autoBilled} ر.ع`
+            : result.stage === CLUB_PROCESSING
+                ? "قُبل الطلب مبدئياً — طالِب بالرسوم أو اعفِه منها من مسار الطلبات"
+                : `الطلب الآن: ${result.label}`,
     };
 };
 

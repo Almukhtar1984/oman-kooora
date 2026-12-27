@@ -8,7 +8,7 @@ import React, { useEffect, useState } from "react";
 import { useAdvanceRequestFlow, useAllTeams, useUpdateTransfer } from "../../graphql";
 import { getImageUrl } from "../../lib/helpers/image";
 import { isGatewayPayment, isTestPayment } from "../../lib/helpers/onlinePayment";
-import { WAIVER_SUGGESTIONS } from "../../lib/helpers/requestFlow";
+import { feeTitle, WAIVER_SUGGESTIONS } from "../../lib/helpers/requestFlow";
 import useStore from "../../store/useStore";
 import { PaidOnline } from "../OnlinePayment/PaidOnline";
 
@@ -31,11 +31,15 @@ export function SidePanel({ flow, onActed, onError }: Props) {
     const has = (kind: string) => actions.find((action) => action.kind === kind);
 
     if (flow?.side === "chain") return <ChainDecision flow={flow} actions={actions} onActed={onActed} onError={onError} />;
-    if (has("bill") || has("waive")) {
+    // المطالبة أو الإعفاء بعد القبول المبدئي. وبعد المطالبة (القبول يطالب تلقائياً بسعر
+    // النادي، 2026-12-27) يبقى الإعفاء ممكناً من لوحة المطالبة نفسها.
+    if (flow?.stage === "club_processing" && (has("bill") || has("waive"))) {
         return <FeeDecision flow={flow} bill={has("bill")} waive={has("waive")} onActed={onActed} onError={onError} />;
     }
     if (flow?.fee_waived) return <Waived flow={flow} />;
-    if (flow?.payment) return <PaymentState flow={flow} returnAction={has("return_receipt")} onActed={onActed} onError={onError} />;
+    if (flow?.payment) {
+        return <PaymentState flow={flow} returnAction={has("return_receipt")} waiveAction={has("waive")} onActed={onActed} onError={onError} />;
+    }
     return null;
 }
 
@@ -166,13 +170,24 @@ const PAYMENT_LABEL: Record<string, string> = {
 const PAYMENT_COLOR: Record<string, string> = { waiting: "orange", submitted: "blue", accepted: "teal", rejected: "red" };
 
 /** المطالبة القائمة: كم، وأين وصلت — والإيصال بجانب قرار الاعتماد. */
-function PaymentState({ flow, returnAction, onActed, onError }: any) {
+function PaymentState({ flow, returnAction, waiveAction, onActed, onError }: any) {
     const payment = flow.payment;
     const [returning, setReturning] = useState(false);
+    const [waiving, setWaiving] = useState(false);
     const [reason, setReason] = useState("");
     const [advance, { loading }] = useAdvanceRequestFlow();
 
-    useEffect(() => { setReturning(false); setReason(""); }, [flow?.id, payment?.status]);
+    useEffect(() => { setReturning(false); setWaiving(false); setReason(""); }, [flow?.id, payment?.status]);
+
+    // الإعفاء بعد المطالبة يسحبها — ما لم يرفع الفريق إيصالها أو يدفعها (الخادم يتحقق أيضاً).
+    const waive = () => advance({
+        variables: { id: flow.id, to: "paid_review", reason: reason.trim(), amount: null },
+        onCompleted: ({ advanceRequestFlow: result }: any) => {
+            if (!result?.ok) { onError(result?.message || "تعذّر الإعفاء"); return; }
+            onActed("أُعفي الطلب من الرسوم وسُحبت مطالبته — بانتظار الاعتماد النهائي");
+        },
+        onError: (error: any) => onError(error?.message || "تعذّر الإعفاء"),
+    });
 
     const sendBack = () => advance({
         variables: { id: flow.id, to: "awaiting_payment", reason: reason.trim() || null },
@@ -188,7 +203,7 @@ function PaymentState({ flow, returnAction, onActed, onError }: any) {
             <Group position="apart" mb={6}>
                 <Group spacing={8}>
                     <Receipt size={18} />
-                    <Text weight={600} color="gray.8">رسوم {payment.label}: {money(payment.amount)}</Text>
+                    <Text weight={600} color="gray.8">{feeTitle(payment.label)}: {money(payment.amount)}</Text>
                 </Group>
                 <Badge color={PAYMENT_COLOR[payment.status] || "gray"} variant="light">
                     {payment.status === "submitted" && isGatewayPayment(payment)
@@ -212,6 +227,37 @@ function PaymentState({ flow, returnAction, onActed, onError }: any) {
             )}
             {payment.decision_note && payment.status === "waiting" && (
                 <Text size="sm" color="red.7" mt={4}>رُدّ الإيصال السابق: {payment.decision_note}</Text>
+            )}
+
+            {waiveAction && payment.status === "waiting" && !waiving && !returning && (
+                <Button mt="sm" size="xs" variant="subtle" color="gray" onClick={() => setWaiving(true)}>
+                    إعفاء من الرسوم
+                </Button>
+            )}
+            {waiving && (
+                <Stack spacing="xs" mt="sm">
+                    <Chip.Group value={reason} onChange={(value) => setReason(String(value))}>
+                        <Group spacing={6}>
+                            {WAIVER_SUGGESTIONS.map((suggestion) => (
+                                <Chip key={suggestion} value={suggestion} size="xs">{suggestion}</Chip>
+                            ))}
+                        </Group>
+                    </Chip.Group>
+                    <Textarea
+                        label="سبب الإعفاء"
+                        description={`يظهر في خطّ الطلب للطرفين، وتُسحب المطالبة (${money(payment.amount)})`}
+                        placeholder="مثل: عضو شرف"
+                        minRows={2}
+                        autosize
+                        value={reason}
+                        onChange={(event) => setReason(event.currentTarget.value)}
+                        withAsterisk
+                    />
+                    <Group spacing="xs">
+                        <Button color="teal" loading={loading} disabled={!reason.trim()} onClick={waive}>تأكيد الإعفاء</Button>
+                        <Button variant="subtle" color="gray" onClick={() => setWaiving(false)}>رجوع</Button>
+                    </Group>
+                </Stack>
             )}
 
             {returnAction && !returning && (

@@ -183,7 +183,10 @@ const TRANSITIONS = {
     // والسداد لا يُعلنه زرّ: الفريق ينتقل من الانتظار إلى المراجعة برفع
     // الإيصال ورقمه المرجعي، فيحرّكه رفعُ الإيصال نفسه (viaReceipt). ولو كان
     // زراً لأعلن الفريق سدادَ نفسه ومضى الطلب بلا ريال.
+    // والإعفاء ممكنٌ بعد المطالبة (2026-12-27): القبول المبدئي يطالب تلقائياً بسعر النادي،
+    // فيبقى للنادي أن يُعفي بسببٍ مكتوب — وتُسحب المطالبة ما لم يُرفع إيصالها أو يُدفع.
     [AWAITING_PAYMENT]: [{ to: PAID_REVIEW,      by: "team", label: "رفع إيصال السداد", viaReceipt: true },
+                         { to: PAID_REVIEW,      by: "club", label: "إعفاء من الرسوم", kind: "waive" },
                          { to: REJECTED_FINAL,   by: "club", label: "رفض نهائي (مع السبب)" }],
     // ردّ الإيصال يعيد الطلب إلى السداد لا إلى طريق مسدود: يصحّح الفريق
     // إيصاله ويرسله ثانية، كما يفعل بالتسجيل المرفوض تماماً.
@@ -197,7 +200,14 @@ const TRANSITIONS = {
 
 const CANCEL_MOVE = { to: CANCELLED, label: "إلغاء الطلب" };
 
-const moveOf = (flow, to) => (TRANSITIONS[flow?.stage] || []).find((move) => move.to === to) || null;
+/**
+ * الانتقال إلى هذه المرحلة — ولمرحلةٍ واحدة انتقالان أحياناً بيدين مختلفتين (من «بانتظار
+ * السداد» إلى المراجعة: إيصال الفريق، أو إعفاء النادي)، فيُختار ما يملكه الطالب.
+ */
+const moveOf = (flow, to, by = null) => {
+    const moves = (TRANSITIONS[flow?.stage] || []).filter((move) => move.to === to);
+    return moves.find((move) => move.by === by) || moves[0] || null;
+};
 
 /** المبلغ صالحٌ للمطالبة: رقمٌ موجبٌ بمنزلتين. */
 const billable = (amount) => {
@@ -236,7 +246,7 @@ export const canAdvance = (flow, { to, by, reason, type, viaReceipt = false, via
         return { ok: true };
     }
 
-    const allowed = moveOf(flow, to);
+    const allowed = moveOf(flow, to, by);
     if (!allowed) {
         return {
             ok: false,
