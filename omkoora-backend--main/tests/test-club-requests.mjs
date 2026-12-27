@@ -248,6 +248,7 @@ check("ولا بلا سبب", r.data?.advanceRequestFlow?.code, "REASON_REQUIRED
 r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "submitted", reason: "أُلغي خطأً" });
 check("بالسبب: يعود «مقدّماً»، وسجلّه بانتظار النادي", [r.data?.advanceRequestFlow?.message, flowRow("m-adult").stage, server.row("Assembly", "m-adult").status, flowRow("m-adult").id_payment],
     ["أُعيد فتح الطلب — بانتظار مراجعتك المبدئية، وأُبلغ الفريق", "submitted", "waiting_club", null]);
+check("والبطاقة لا تحمل سبباً بلون الرفض — السبب في الخط", flowRow("m-adult").reason, null);
 check("والفريق يُبلَّغ، والخط يقول السبب", [notesTo("a1").some((n) => n.body === "أعاد النادي فتح طلب تسجيل عضو جديد — أُعيد فتح الطلب — أُلغي خطأً — بانتظار مراجعته المبدئية".replace(" — أُعيد فتح الطلب", "")), server.rows("RequestFlowEvent").slice(-1)[0]?.note], [true, "أُعيد فتح الطلب: أُلغي خطأً"]);
 closedWorld("rejected_final");
 r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "submitted", reason: "مراجعة" });

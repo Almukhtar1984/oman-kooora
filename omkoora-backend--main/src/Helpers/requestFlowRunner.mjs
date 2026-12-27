@@ -218,9 +218,11 @@ const raiseFee = async (flow, { amount, id_user = null } = {}) => {
 };
 
 // نصّ الإشعار لكل مرحلة، ولمن يُرسل.
-const announce = async (flow, { payment = null, acceptedNow = false, withdrawn = null, returned = false, reopened = false } = {}) => {
+const announce = async (flow, { payment = null, acceptedNow = false, withdrawn = null, returned = false, reopened = false, note = null } = {}) => {
     const what = requestTypeLabel(flow.request_type);
-    const reason = flow.reason ? ` — ${flow.reason}` : "";
+    // سبب إعادة الفتح يُمرَّر هنا: لا يُحفظ على الطلب (انظر reopenFlow).
+    const why = note ?? flow.reason;
+    const reason = why ? ` — ${why}` : "";
 
     const toTeam = (body) => CreateDirectNotification({ id_team: flow.id_team, body });
     const toClub = (body) => CreateDirectNotification({ id_club: flow.id_club, body });
@@ -468,10 +470,11 @@ const reopenBlocker = async (flow) => {
 const reopenFlow = async (flow, { reason, id_user = null }) => {
     const blocked = await reopenBlocker(flow);
     if (blocked) return { ok: false, ...blocked };
-    await flow.update({ stage: SUBMITTED, reason, fee_waived: false, id_payment: null });
+    // السبب في الخط وفي إبلاغ الفريق؛ ولا يبقى على البطاقة «السبب» بلون الرفض — والطلب ليس مرفوضاً.
+    await flow.update({ stage: SUBMITTED, reason: null, fee_waived: false, id_payment: null });
     await addEvent(flow, { stage: SUBMITTED, note: `أُعيد فتح الطلب: ${reason}`, actor: "club", id_user });
     await mirrorLegacy(flow);
-    void announce(flow, { reopened: true });
+    void announce(flow, { reopened: true, note: reason });
     return { ok: true, flow, payment: null, stage: SUBMITTED, label: stageLabelFor(SUBMITTED, flow), reopened: true };
 };
 
