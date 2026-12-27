@@ -5,8 +5,9 @@
 --
 -- players.class — تُضاف القيم الخمس الجديدة، وتبقى القديمة (young, rookies,
 --                 secondDegree) لمن لا يُفهم تاريخ ميلاده.
--- players_class_before_age_2026_11_22 — نسخةٌ من فئة كل لاعب قبل أن يعيد
---                 النظام حسابها، للرجوع إليها إن لزم.
+-- players_class_before_age_2026_11_22 — نسخةٌ من فئة كل لاعب (والمحذوف حذفاً ناعماً) قبل
+--                 أن يعيد النظام حسابها، للرجوع إليها (docs/age-classes.md). أعمدتها
+--                 نسخةٌ من أعمدة players نفسها (النوع والترتيب)، ومفتاحها id.
 --
 -- الحساب نفسه لا يجري هنا: تتولاه المهمة الليلية (src/Schedule/ageClassRefresh.mjs)
 -- أو scripts/refresh-age-classes.mjs مرةً بعد النشر.
@@ -16,7 +17,7 @@
 SET @snapshot_exists := (SELECT COUNT(*) FROM information_schema.TABLES
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'players_class_before_age_2026_11_22');
 SET @sql := IF(@snapshot_exists = 0,
-    'CREATE TABLE players_class_before_age_2026_11_22 (id CHAR(36) NOT NULL PRIMARY KEY, class VARCHAR(20) NULL) SELECT id, class FROM players',
+    'CREATE TABLE players_class_before_age_2026_11_22 (PRIMARY KEY (id)) SELECT id, class FROM players',
     'SELECT 1');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
