@@ -1,56 +1,42 @@
-import {Box, Button, Group, Text, useMantineTheme} from "@mantine/core";
-import { Calendar, Check, X } from "tabler-icons-react";
-import React, {useState} from "react";
+import {Box, Button, Group, Text} from "@mantine/core";
+import { Check, X } from "tabler-icons-react";
+import React from "react";
 import Modal, { Props as ModalProps } from "./Modal";
-import {AllLeaguesTeam, useAccepteParticipatingTeams, useDeleteMember, useRejecteParticipatingTeams , useUpdateParticipatingTeams} from "../../graphql";
+import {AllLeaguesTeam, useAccepteParticipatingTeams, useRejecteParticipatingTeams} from "../../graphql";
 import {Notyf} from "notyf";
 type Props = {
     id?: any;
     SelectedParticipationTeam: any
 } & ModalProps;
 
+// ما يقوله الخادم حين يرفض — وإلا النص العام.
+const serverMessage = (error: any, fallback: string) =>
+    error?.graphQLErrors?.[0]?.message || fallback;
+
 export const TeamParticipationAccptedModal = ({ id,SelectedParticipationTeam, ...props }: Props) => {
     const notyf = typeof window !== 'undefined' ? new Notyf({ position: { x: "right", y: "bottom" } }) : null;
-    const [deleteMember] = useDeleteMember();
-    const [UpdateParticipatingTeams] = useUpdateParticipatingTeams();
 
-    const [RejecteParticipatingTeams] = useRejecteParticipatingTeams();
-    const [AccepteParticipatingTeams] = useAccepteParticipatingTeams();
-    const onRejecte= () => {
+    const [RejecteParticipatingTeams, { loading: rejecting }] = useRejecteParticipatingTeams();
+    const [AccepteParticipatingTeams, { loading: accepting }] = useAccepteParticipatingTeams();
+    const busy = accepting || rejecting;
 
-        RejecteParticipatingTeams({
-            variables: {
-                id: SelectedParticipationTeam.id
-            },
+    // SelectedParticipationTeam سطر مشاركة الفريق في الدورة (participatingTeams[]).
+    const answer = (send: any, field: string, done: string, failed: string) => {
+        if (busy || !SelectedParticipationTeam?.id) return;
+        send({
+            variables: { id: SelectedParticipationTeam.id },
             refetchQueries: [AllLeaguesTeam],
-            onCompleted: () => {
+            onCompleted: (result: any) => {
+                // {status:false}: لم يتغيّر شيء، فلا يُقال «تم».
+                if (!result?.[field]?.status) { notyf?.error(failed); return; }
                 closeModal();
-                notyf?.success("تم رفض الانضمام")
-
+                notyf?.success(done);
             },
-            onError: ({graphQLErrors}) => {
-                console.log(graphQLErrors)
-                notyf?.error("فشل رفض الانضمام")
-            }
-        })
+            onError: (error: any) => notyf?.error(serverMessage(error, failed)),
+        });
     };
-    const onSubmit= () => {
-        AccepteParticipatingTeams({
-            variables: {
-                id: SelectedParticipationTeam.id
-            },
-            refetchQueries: [AllLeaguesTeam],
-            onCompleted: () => {
-                closeModal();
-                notyf?.success("تم قبول الانضمام")
-
-            },
-            onError: ({graphQLErrors}) => {
-                console.log(graphQLErrors)
-                notyf?.error("فشل قبول الانضمام")
-            }
-        })
-    };
+    const onRejecte = () => answer(RejecteParticipatingTeams, "rejecteParticipatingTeams", "تم رفض الانضمام", "فشل رفض الانضمام");
+    const onSubmit = () => answer(AccepteParticipatingTeams, "accepteParticipatingTeams", "تم قبول الانضمام", "فشل قبول الانضمام");
 
     const closeModal = () => {
         props.onClose();
@@ -71,8 +57,8 @@ export const TeamParticipationAccptedModal = ({ id,SelectedParticipationTeam, ..
                 <Box py={16} px={20} bg="slate.0">
                     <Group position={"right"} spacing={"xs"}>
                         <Button variant="outline" rightIcon={<X size={15} />} bg="white" onClick={closeModal}>إلغاء</Button>
-                        <Button rightIcon={<Check size={15} />} bg={"red"} onClick={onRejecte}>الرفض</Button>
-                        <Button rightIcon={<Check size={15} />}  onClick={onSubmit}>الانضمام</Button>
+                        <Button rightIcon={<Check size={15} />} bg={"red"} onClick={onRejecte} loading={rejecting} disabled={busy}>الرفض</Button>
+                        <Button rightIcon={<Check size={15} />}  onClick={onSubmit} loading={accepting} disabled={busy}>الانضمام</Button>
                     </Group>
                 </Box>
             }

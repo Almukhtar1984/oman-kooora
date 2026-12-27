@@ -19,6 +19,7 @@ import {
     IconPrinter
 } from '@tabler/icons-react';
 import { openPrint } from "../../lib/helpers/openPrint";
+import { canAnswerInvitation } from "../../lib/helpers/leagueInvitation";
 import React, { useState } from "react";
 import dayjs from "dayjs";
 
@@ -173,15 +174,14 @@ export const LeagueCard = ({
                             )}
 
                             
-                            {team && team.status === 'waiting' && (
+                            {canAnswerInvitation(data, idTeam) && (
                                 <>
                                    <Divider />
                                    <Menu.Item
                                        onClick={() => {
-                                           console.log(data.status)
-                                           setOpenTeamParticipationAccptedModal(data.id);
-                                           setSelectedParticipationTeam(data)
-                                           
+                                           // سطر مشاركة الفريق لا الدورة: به يقبل الخادم الدعوة أو يرفضها.
+                                           setOpenTeamParticipationAccptedModal(team.id);
+                                           setSelectedParticipationTeam(team)
                                        }}
                                        
                                        //disabled={  daysLeft > 0?false:true}

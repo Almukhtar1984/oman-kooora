@@ -12,6 +12,7 @@ import { GiSoccerBall } from "react-icons/gi";
 import isInscriptionActive from "../../lib/helpers/isInscriptionActive"
 import { openPrint } from "../../lib/helpers/openPrint"
 import {CLUB_LEAGUE_LABEL, LeagueCard} from "../Card/LeagueCard"
+import { canAnswerInvitation } from "../../lib/helpers/leagueInvitation"
 import { useMediaQuery } from "@mantine/hooks";
 //TeamParticipationAccptedModal
 const customStyles: TableStyles = {
@@ -143,11 +144,10 @@ export const LeaguesTabel = ({data, setSelectedData, setOpenShowGroupsModal, set
                             </Menu.Target>
 
                             <Menu.Dropdown>
-                                {team && team.status === 'waiting' && (
+                                {canAnswerInvitation(row, idTeam) && (
                                    
                                     <Menu.Item
                                         onClick={() => {
-                                            console.log(team.status)
                                             setOpenTeamParticipationAccptedModal(team.id);
                                             setSelectedParticipationTeam(team)
                                         }}
