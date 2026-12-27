@@ -57,7 +57,7 @@ describe("استمارة الطلب في درجه", () => {
         renderDrawerPart();
         expect(h.load).toHaveBeenCalledWith({ variables: { id_flow: "fl-1" } });
         const card = screen.getByTestId("eform-card");
-        expect(within(card).getByText(/استمارة انتقال EF-2026-0001/)).toBeInTheDocument();
+        expect(card.textContent).toContain("استمارة انتقال EF-2026-0001");
         expect(within(card).getByText("رئيس الفريق المُرسِل (الأول): بانتظار التوقيع")).toBeInTheDocument();
         expect(within(card).getByText(/تُفتح عند الاعتماد النهائي/)).toBeInTheDocument();
     });

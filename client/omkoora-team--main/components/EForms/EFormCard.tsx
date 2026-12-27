@@ -48,7 +48,9 @@ export const EFormCard = ({ form, onView, onSign, showSubject = false }: Props) 
                 <Group position="apart" noWrap align="flex-start">
                     <Stack spacing={0} sx={{ minWidth: 0 }}>
                         <Text weight={700} size="sm" color={cancelled ? "dimmed" : undefined}>
-                            {form.form_label} {form.serial}{form.version && form.version > 1 ? ` — الإصدار ${form.version}` : ""}
+                            {/* الرقم لا ينكسر عند شَرطته على الهاتف («EF-2026-» ثم «0001»). */}
+                            {form.form_label} <span style={{ whiteSpace: "nowrap" }}>{form.serial}</span>
+                            {form.version && form.version > 1 ? ` — الإصدار ${form.version}` : ""}
                         </Text>
                         {showSubject && (form.subject || form.request_label) ? (
                             <Text size="xs" color="dimmed">{[form.subject, form.request_label, form.stage_label].filter(Boolean).join(" — ")}</Text>
