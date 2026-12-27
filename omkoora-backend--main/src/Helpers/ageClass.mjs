@@ -7,6 +7,8 @@
 // العمر يُحسب بتاريخ اليوم في عُمان. ومن لا يُفهم تاريخ ميلاده (فارغ، أو
 // «Invalid Date»، أو عمرٌ مستحيل) تبقى فئته كما هي.
 
+import { parseBirthDate } from "./birthDate.mjs";
+
 /** الفئات بالترتيب، وأكبر عمرٍ في كل فئة. */
 export const AGE_CLASSES = [
     { value: "buds", label: "البراعم", maxAge: 10 },
@@ -36,28 +38,9 @@ export const ageClassLabel = (value) => LABELS[value] || "";
 const MIN_AGE = 3;
 const MAX_AGE = 80;
 
-const validDate = (y, m, d) => {
-    if (!(y > 1900 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
-    const date = new Date(Date.UTC(y, m - 1, d));
-    return date.getUTCMonth() === m - 1 && date.getUTCDate() === d ? { y, m, d } : null;
-};
-
-/** تاريخ الميلاد كما خُزّن ← {y, m, d}، أو null إن لم يُفهم. */
-export const parseBirthDate = (raw) => {
-    const s = String(raw ?? "").trim();
-    if (!s) return null;
-    let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (m) return validDate(+m[1], +m[2], +m[3]);
-    m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
-    if (m) return validDate(+m[3], +m[2], +m[1]);
-    // رقم يوم Excel (ملفات اللاعبين المستوردة): الأيام منذ 1899-12-30.
-    m = s.match(/^(\d{4,5})(\.\d+)?$/);
-    if (m) {
-        const date = new Date(Date.UTC(1899, 11, 30) + Number(m[1]) * 86400000);
-        return validDate(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
-    }
-    return null;
-};
+// تاريخ الميلاد يُقرأ بالقارئ الواحد (Helpers/birthDate.mjs): ومنه المقلوب YYYY-DD-MM
+// من دفعات الاستيراد القديمة، ورقم يوم Excel.
+export { parseBirthDate };
 
 /** تاريخ اليوم في عُمان، مهما كانت ساعة الخادم. */
 export const todayInOman = (now = new Date()) => {

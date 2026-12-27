@@ -42,6 +42,9 @@ check("YYYY-MM-DD", parseBirthDate("2010-03-15"), { y: 2010, m: 3, d: 15 });
 check("ومعه وقت", parseBirthDate("2010-03-15T00:00:00.000Z"), { y: 2010, m: 3, d: 15 });
 check("D/M/YYYY (اليوم أولاً)", parseBirthDate("15/3/2010"), { y: 2010, m: 3, d: 15 });
 check("رقم يوم Excel", parseBirthDate("40252"), { y: 2010, m: 3, d: 15 });
+// القارئ الواحد (Helpers/birthDate.mjs): دفعات الاستيراد القديمة كتبت YYYY-DD-MM.
+check("المقلوب YYYY-DD-MM حين تكون الخانة الوسطى فوق 12", parseBirthDate("2010-15-03"), { y: 2010, m: 3, d: 15 });
+check("فيُعطى فئته كغيره", [ageClassFromBirth("2010-15-03", { y: 2026, m: 11, d: 22 }), ageClassFromBirth("40252", { y: 2026, m: 11, d: 22 })], ["juniors", "juniors"]);
 check("فارغ", parseBirthDate(""), null);
 check("Invalid Date", parseBirthDate("Invalid Date"), null);
 check("تاريخ لا وجود له", parseBirthDate("2010-02-30"), null);
