@@ -560,6 +560,8 @@ const reopenFlow = async (flow, { reason, id_user = null }) => {
     await flow.update({ stage: SUBMITTED, reason: null, fee_waived: false, id_payment: null });
     await addEvent(flow, { stage: SUBMITTED, note: `أُعيد فتح الطلب: ${reason}`, actor: "club", id_user });
     await mirrorLegacy(flow);
+    // والاستمارة الملغاة بإغلاقه تصدر نسخةً جديدة بلا توقيعاتٍ قديمة (eFormDocuments.mjs).
+    void syncFlowForms(flow, { moved: true });
     void announce(flow, { reopened: true, note: reason });
     return { ok: true, flow, payment: null, stage: SUBMITTED, label: stageLabelFor(SUBMITTED, flow), reopened: true };
 };

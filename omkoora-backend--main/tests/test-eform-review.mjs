@@ -8,14 +8,17 @@
 //   3) طلبٌ أُعيد للفريق بين فحص التوقيع ومعاملته لا يُوقَّع.
 //   4) من ليس طرفاً في الطلب لا يولّد له استمارةً ولا إشعاراً.
 //   5) مزامنتان معاً لا ترسلان الإشعار نفسه مرتين.
+//   6) (بعد 8c8fcf2) أزرار المسار نفسها — advanceFlow: الإرجاع للتعديل بعد التوقيع ثم إعادة
+//      الإرسال، وإعادة فتح المرفوض نهائياً، والقبول المبدئي الذي يطالب تلقائياً.
 //
 //   node tests/test-eform-review.mjs
 
 import { eFormWorld } from "./support/eFormWorld.mjs";
 
 const {
-    server, DB, syncFlowForms, seed, ask, check, title, done, forms, signaturesOf, PIN, tick,
+    server, DB, syncFlowForms, seed, ask, check, title, done, forms, signaturesOf, PIN, tick, B,
 } = await eFormWorld();
+const { advanceFlow, feeTypeOf } = await import("../src/Helpers/requestFlowRunner.mjs");
 
 const SIGN = "mutation ($id: ID!, $pin: String!) { signEForm(id: $id, pin: $pin) { id statusCode } }";
 const live = (idFlow) => forms(idFlow).filter((row) => row.status === "active");
@@ -133,6 +136,61 @@ title("5) الإشعار مرةً واحدة");
     await Promise.all([syncFlowForms("fl-in"), syncFlowForms("fl-in"), syncFlowForms("fl-in")]);
     await tick();
     check("ثلاث مزامناتٍ معاً تُشعر الفريق المستقبِل مرةً واحدة", bodiesTo("a2").length, 1);
+}
+
+// ══ 6 ══
+title("6) أزرار المسار نفسها");
+const settle = async () => { await tick(); await tick(); };
+const move = async (entity_type, entity_id, to, by, reason = null) => {
+    const answer = await advanceFlow({ entity_type, entity_id, to, by, reason });
+    await settle();
+    return answer;
+};
+{
+    // «إرجاع للفريق للتعديل» بعد التوقيع ثم «إعادة إرسال الطلب».
+    server.load({ ...seed(), EForm: [] });
+    const first = await syncFlowForms("fl-minor");
+    await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
+    const accepted = await move("assembly", "as-minor", "club_processing", "club");
+    const returned = await move("assembly", "as-minor", "rejected_initial", "club", "صورة الإقرار غير واضحة");
+    check("الإرجاع للتعديل بعد التوقيع يلغي النسخة الموقّعة",
+        [accepted.ok, returned.ok, server.row("EForm", first.id).status, /أُعيد الطلب للتعديل/.test(server.row("EForm", first.id).cancel_reason)],
+        [true, true, "cancelled", true]);
+    const resent = await move("assembly", "as-minor", "submitted", "team");
+    const [next] = live("fl-minor");
+    check("وإعادة إرساله تصدر النسخة التالية بالرقم نفسه وبلا توقيع",
+        [resent.ok, next?.version, next?.serial === first.serial, signaturesOf(next?.id).length], [true, 2, true, 0]);
+}
+{
+    // «رفض نهائي» ثم «إعادة فتح الطلب».
+    server.load({ ...seed(), EForm: [] });
+    const first = await syncFlowForms("fl-minor");
+    await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
+    const rejected = await move("assembly", "as-minor", "rejected_final", "club", "مستندات ناقصة");
+    check("الرفض النهائي يلغي النسخة الموقّعة", [rejected.ok, server.row("EForm", first.id).status], [true, "cancelled"]);
+    const reopened = await move("assembly", "as-minor", "submitted", "club", "وصلت المستندات");
+    const [next] = live("fl-minor");
+    check("وإعادة فتحه بالزر تصدر نسخةً جديدة بلا توقيعاتٍ قديمة",
+        [reopened.ok, reopened.reopened, next?.version, signaturesOf(next?.id).length], [true, true, 2, 0]);
+}
+{
+    // «قبول مبدئي» وللنادي سعرٌ لنوعه: يُطالَب فوراً — وخانات «القبول المبدئي» تُفتح.
+    const base = seed();
+    const feeType = await feeTypeOf(base.RequestFlow.find((row) => row.id === "fl-x"), {
+        transfer: base.Transfer.find((row) => row.id === "tr-x"),
+    });
+    server.load({ ...base, EForm: [], ClubFee: [{ id: "fee-x", id_club: B, fee_type: feeType, amount: 5, active: true }] });
+    const first = await syncFlowForms("fl-x");
+    await ask("coach-a1", SIGN, { id: first.id, pin: PIN });
+    const accepted = await move("transfer", "tr-x", "club_processing", "club");
+    const form = server.row("EForm", first.id);
+    check("القبول المبدئي يطالب تلقائياً والنسخة نفسها تبقى",
+        [accepted.ok, Boolean(accepted.autoBilled), server.row("RequestFlow", "fl-x").stage, form.status], [true, true, "awaiting_payment", "active"]);
+    const { data } = await ask("manager-b", "query ($id: ID!) { eForm(id: $id) { slots { key open } } }", { id: first.id });
+    const opened = Object.fromEntries((data?.eForm?.slots || []).map((slot) => [slot.key, slot.open]));
+    check("وتُفتح خانتا الفريق المستقبِل والنادي المُرسِل، وخانة النادي المعتمِد تنتظر الاعتماد",
+        [opened.team_to, opened.club_from, opened.club], [true, true, false]);
+    check("ويُبلَّغ الفريق المستقبِل مرةً واحدة", bodiesTo("b1").filter((body) => /استمارة/.test(body)).length, 1);
 }
 
 done();
