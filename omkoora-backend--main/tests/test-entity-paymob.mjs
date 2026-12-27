@@ -316,6 +316,11 @@ server.load({ ...seed(), PaymentGatewayAccount: [accountRow("club", A, "live", "
 calls = [];
 r = await server.ask(context("manager-a"), SAVE, { c: { mode: "live", secret_key: swapped.secret_key } });
 check("دفعةٌ بدأت قبل عشر دقائق ولم يصل إشعارها: لا يُحفظ", [r.error?.code, /دقيقة/.test(r.error?.message || "")], ["PAYMENTS_IN_FLIGHT", true]);
+check("والحساب مفعّل: يُقال أوقفه أولاً، وإلا لا يأتي الوقت", /أوقف الوضع أولاً حتى لا تبدأ دفعات جديدة/.test(r.error?.message || ""), true);
+server.row("PaymentGatewayAccount", LIVE_A).active = false;
+r = await server.ask(context("manager-a"), SAVE, { c: { mode: "live", secret_key: swapped.secret_key } });
+check("وموقوفاً: الرسالة تطلب الانتظار وحده", [r.error?.code, /أوقف الوضع/.test(r.error?.message || "")], ["PAYMENTS_IN_FLIGHT", false]);
+server.row("PaymentGatewayAccount", LIVE_A).active = true;
 check("وسُئل عنها Paymob بمفتاح الـAPI الحالي قبل الرفض", calls.find((c) => c.pathname === "/api/auth/tokens")?.body, { api_key: keysFor("live", "A").api_key });
 check("والمفاتيح كما كانت، والحساب مفعّل", [liveA().active, decryptSecret(liveA().secret_key)], [true, keysFor("live", "A").secret_key]);
 check("ولم يُكتب سجلّ تبديل", server.rows("ActionLog").length, 0);
