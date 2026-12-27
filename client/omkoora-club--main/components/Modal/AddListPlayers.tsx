@@ -120,7 +120,7 @@ export const AddListPlayers = ({ data, ...props }: Props) => {
                             {result.birthUnread ? <List.Item>تاريخ ميلاد لم يُقرأ (حُفظ فارغاً): <b>{result.birthUnread}</b></List.Item> : null}
                         </List>
                         <Text size="xs" color="gray.6" mt={6}>افتح صفحة الفريق ← تبويب «الأعضاء» ← «اللاعبين» لمشاهدة القائمة المستوردة.</Text>
-                        <Text size="xs" color="orange.8" mt={4}>لا حاجة لإعادة الاستيراد — تكراره لن يضيف اللاعبين مرّة أخرى.</Text>
+                        <Text size="xs" color="orange.8" mt={4}>إعادة رفع الملف نفسه لا تكرّر اللاعبين، وتُكمل تاريخ الميلاد الناقص.</Text>
                     </Box>
                 ) : null}
             </Box>

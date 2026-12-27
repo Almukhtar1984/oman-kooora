@@ -29,16 +29,20 @@ export const readPlayerSheet = (buffer) => {
     const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
     const start = sheet?.["!ref"] ? xlsx.utils.decode_range(sheet["!ref"]).s : { r: 0, c: 0 };
 
-    /** { text: ما كُتب في الخانة، birth: YYYY-MM-DD أو null }. */
+    /**
+     * { text: ما كُتب في الخانة، birth: YYYY-MM-DD أو null، fromValue: من خانة تاريخٍ حقيقية }.
+     * fromValue وحده يُوثق به لتصحيح تاريخٍ مخزَّن: النصّ قد يكون مكتوباً بالصيغة الأمريكية.
+     */
     const birthAt = (i, col) => {
-        if (col < 0) return { text: "", birth: null };
+        if (col < 0) return { text: "", birth: null, fromValue: false };
         const text = String(rows[i]?.[col] ?? "").trim();
         const cell = sheet?.[xlsx.utils.encode_cell({ r: start.r + i, c: start.c + col })];
         if (binary && cell?.t === "n" && cell.z && xlsx.SSF.is_date(cell.z)) {
             const parsed = xlsx.SSF.parse_date_code(cell.v, { date1904 });
-            return { text, birth: parsed ? toDateOnly(`${parsed.y}-${parsed.m}-${parsed.d}`) : null };
+            const birth = parsed ? toDateOnly(`${parsed.y}-${parsed.m}-${parsed.d}`) : null;
+            return { text, birth, fromValue: Boolean(birth) };
         }
-        return { text, birth: toDateOnly(text) };
+        return { text, birth: toDateOnly(text), fromValue: false };
     };
 
     return { rows, birthAt };
@@ -56,12 +60,16 @@ export const swappedBirth = (birth) => {
 const asText = (value) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? "").trim());
 
 /**
- * إعادة رفع الملف تصلح ما أفسده الخلل: تاريخ الملف يحلّ محلّ المخزَّن إن كان فارغاً، أو كان
- * هو تاريخ الملف نفسه مقلوب اليوم والشهر. وما سوى ذلك لا يُلمس (null).
+ * إعادة رفع الملف تصلح ما أفسده الخلل:
+ * - المخزَّن الفارغ يُملأ من تاريخ الملف، أيّاً كان مصدره.
+ * - والمخزَّن الذي هو تاريخ الملف مقلوب اليوم والشهر يُصحَّح — حين يأتي تاريخ الملف من خانة
+ *   تاريخٍ حقيقية وحدها (fromValue). النصّ («3/5/2008» في CSV أو في خانةٍ نصّية) يُقرأ
+ *   يوماً/شهراً، فإن كُتب بالصيغة الأمريكية قُرئ مقلوباً، وحلّ محلّ تاريخٍ صحيح.
+ * وما سوى ذلك لا يُلمس (null).
  */
-export const repairedBirth = (stored, fileBirth) => {
+export const repairedBirth = (stored, fileBirth, { fromValue = false } = {}) => {
     if (!fileBirth) return null;
     const current = asText(stored);
     if (!current) return fileBirth;
-    return current === swappedBirth(fileBirth) ? fileBirth : null;
+    return fromValue && current === swappedBirth(fileBirth) ? fileBirth : null;
 };

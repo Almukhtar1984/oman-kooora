@@ -18,6 +18,7 @@ const broken = () => ({
         { id: "p-other", first_name: "مختلف", card_number: "C-OTHER", date_birth: "2007-01-01" },
         { id: "p-b1", first_name: "فريق آخر", card_number: "C-B1", date_birth: "" },
         { id: "p-same", first_name: "يومه شهره", card_number: "C-SAME", date_birth: "2008-04-04" },
+        { id: "p-right", first_name: "صحيح", card_number: "C-RIGHT", date_birth: "2008-03-05" },
     ],
     Players: [
         { id: "pl-empty", id_team: "a1", id_person: "p-empty", status: "accepted" },
@@ -25,12 +26,14 @@ const broken = () => ({
         { id: "pl-other", id_team: "a1", id_person: "p-other", status: "accepted" },
         { id: "pl-b1", id_team: "b1", id_person: "p-b1", status: "accepted" },
         { id: "pl-same", id_team: "a1", id_person: "p-same", status: "accepted" },
+        { id: "pl-right", id_team: "a1", id_person: "p-right", status: "accepted" },
     ],
     Assembly: [
         { id: "as-swap-a", id_club: "club-a", card_number: "C-SWAP", date_birth: "2008-05-03" },
         { id: "as-empty-a", id_club: "club-a", card_number: "C-EMPTY", date_birth: null },
         { id: "as-swap-b", id_club: "club-b", card_number: "C-SWAP", date_birth: "2008-05-03" },
         { id: "as-other-a", id_club: "club-a", card_number: "C-OTHER", date_birth: null },
+        { id: "as-right-a", id_club: "club-a", card_number: "C-RIGHT", date_birth: "2008-03-05" },
     ],
 });
 const { as, check, title, done } = accessWorld(server, broken);
@@ -129,6 +132,30 @@ title("csv: يبقى كما كان (يوماً/شهراً)");
     const { error } = await run("players.csv", Buffer.from(`\uFEFF${csv}`, "utf8"));
     check("الملف يُقبل", error, null);
     check("25/03/2008 و05/03/2008 يوماً/شهراً", [birthOf("N-1"), birthOf("N-2")], ["2008-03-25", "2008-03-05"]);
+}
+
+// ——— النصّ لا يصحّح تاريخاً مخزَّناً ———
+// «3/5/2008» نصّاً يُقرأ يوماً/شهراً (3 مايو)، فإن كتبه صاحبه بالصيغة الأمريكية (5 مارس) قُرئ
+// مقلوباً. فالمقلوب يُصحَّح من خانة تاريخٍ حقيقية وحدها، والنصّ يملأ الفارغ فقط.
+title("النصّ لا يحلّ محلّ تاريخٍ صحيح");
+const csvOf = (...rows) => Buffer.from(`\uFEFF${[HEADER.join(","), ...rows].join("\n")}`, "utf8");
+for (const [label, written] of [["CSV فيه 3/5/08", "3/5/08"], ["CSV فيه 3/5/2008", "3/5/2008"]]) {
+    const { data, error } = await run("players.csv", csvOf(`صحيح,C-RIGHT,${written},`));
+    check(`${label}: التاريخ الصحيح 2008-03-05 يبقى`, [error, birthOf("C-RIGHT"), data?.uploadPlayersSheet?.birthUpdated], [null, "2008-03-05", 0]);
+    check(`${label}: وسجل عضويته يبقى`, member("as-right-a"), "2008-03-05");
+}
+{
+    const { error } = await run("players.xlsx", bytes(book([["صحيح", "C-RIGHT", "3/5/2008", ""]]), "xlsx"));
+    check("xlsx فيه النصّ «3/5/2008»: التاريخ الصحيح يبقى", [error, birthOf("C-RIGHT"), member("as-right-a")], [null, "2008-03-05", "2008-03-05"]);
+}
+{
+    const { error } = await run("players.xlsx", bytes(book([["صحيح", "C-RIGHT", dateCell(2008, 3, 5), ""]]), "xlsx"));
+    check("xlsx بخانة تاريخ حقيقية: يبقى صحيحاً", [error, birthOf("C-RIGHT")], [null, "2008-03-05"]);
+}
+{
+    const { data } = await run("players.csv", csvOf("مقلوب من قبل,C-SWAP,05/03/2008,", "فارغ من قبل,C-EMPTY,25/03/2008,"));
+    check("والنصّ لا يصحّح المقلوب أيضاً: يُترك لخانة تاريخٍ حقيقية", [birthOf("C-SWAP"), member("as-swap-a")], ["2008-05-03", "2008-05-03"]);
+    check("لكن ملء الفارغ من CSV باقٍ، ومعه سجل العضوية الفارغ", [birthOf("C-EMPTY"), member("as-empty-a"), data?.uploadPlayersSheet?.birthUpdated], ["2008-03-25", "2008-03-25", 1]);
 }
 
 done();

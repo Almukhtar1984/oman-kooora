@@ -369,7 +369,7 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
       const civil = cap(val(row, idxCivil), 50) || null;
       if (!first_name && !civil) continue; // empty row
       total++;
-      const { text: birthText, birth } = birthAt(i, idxBirth);
+      const { text: birthText, birth, fromValue } = birthAt(i, idxBirth);
       if (birthText && !birth) birthUnread++;
 
       if (civil) {
@@ -380,12 +380,13 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
           // عضويته في نادي الفريق بالشرط نفسه. لاعبٌ في فريقٍ آخر لا يُلمس.
           const inTeam = birth && await Players.findOne({ where: { id_person: exists.id, id_team: teamId } });
           if (inTeam) {
-            const fixed = repairedBirth(exists.date_birth, birth);
+            // المقلوب يُصحَّح من خانة تاريخٍ حقيقية وحدها؛ والنصّ يملأ الفارغ فقط.
+            const fixed = repairedBirth(exists.date_birth, birth, { fromValue });
             if (fixed) { await exists.update({ date_birth: fixed }); birthUpdated++; }
             if ((fixed || String(exists.date_birth ?? "").trim()) === birth && team?.id_club) {
               const members = await Assembly.findAll({ where: { card_number: civil, id_club: team.id_club } });
               for (const member of members) {
-                const memberFixed = repairedBirth(member.date_birth, birth);
+                const memberFixed = repairedBirth(member.date_birth, birth, { fromValue });
                 if (memberFixed) { await member.update({ date_birth: memberFixed }); membersBirthUpdated++; }
               }
             }
