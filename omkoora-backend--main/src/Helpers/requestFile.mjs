@@ -7,6 +7,8 @@
 //
 // هذه الدوال قرارات محضة: الـresolver يجلب السجلات، والملف يُبنى هنا.
 
+import { ageFromBirthDate } from "./birthDate.mjs";
+
 const CLASS_LABEL = {
     firstDegree: "الفريق الأول",
     secondDegree: "تحت 23 سنة",
@@ -33,24 +35,12 @@ export const fullName = (person) =>
 
 /**
  * العمر بالسنين في يومٍ معيّن، أو null حين لا يُقرأ التاريخ.
- * تاريخ الميلاد يرد بصيغتين: «2008-05-11» من الأعضاء و«11/05/2008» من بعض اللاعبين.
+ * الصيغ كلها في Helpers/birthDate.mjs: «2008-05-11»، و«11/05/2008»، والمقلوب «2008-13-05»
+ * من دفعات الاستيراد القديمة، ورقم يوم Excel.
  */
 export const ageOn = (birth, today = new Date()) => {
-    const text = String(birth ?? "").trim();
-    let year; let month; let day;
-    let match = text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
-    if (match) {
-        [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-    } else if ((match = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/))) {
-        [day, month, year] = [Number(match[1]), Number(match[2]), Number(match[3])];
-    } else {
-        return null;
-    }
-    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-    let age = today.getFullYear() - year;
-    const thisMonth = today.getMonth() + 1;
-    if (thisMonth < month || (thisMonth === month && today.getDate() < day)) age -= 1;
-    return age >= 0 && age < 120 ? age : null;
+    const age = ageFromBirthDate(birth, today);
+    return age !== null && age >= 0 && age < 120 ? age : null;
 };
 
 const dayOf = (value) => {

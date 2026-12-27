@@ -1,3 +1,5 @@
+import { ageFromBirthDate } from "./birthDate.mjs";
+
 // رسوم الطلبات ومدفوعاتها.
 //
 // Registering a player, moving one, lending one or registering a team costs
@@ -76,20 +78,7 @@ const toAsciiDigits = (text) => text
  * تاريخ الميلاد حقلٌ نصّي: تكتبه النماذج YYYY-MM-DD، وفي الصفوف القديمة والمستوردة
  * DD/MM/YYYY وأرقام عربية.
  */
-export const ageOn = (birth, now = new Date()) => {
-    if (birth === null || birth === undefined || birth === "") return null;
-    const text = toAsciiDigits(birth instanceof Date ? birth.toISOString() : String(birth)).trim();
-    let parts = text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:$|[T\s])/);
-    let [year, month, day] = parts ? [+parts[1], +parts[2], +parts[3]] : [];
-    if (!parts) {
-        parts = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
-        if (!parts) return null;
-        [day, month, year] = +parts[2] > 12 ? [+parts[2], +parts[1], +parts[3]] : [+parts[1], +parts[2], +parts[3]];
-    }
-    if (year < 1900 || month < 1 || month > 12 || day < 1 || day > 31) return null;
-    const before = now.getMonth() + 1 < month || (now.getMonth() + 1 === month && now.getDate() < day);
-    return now.getFullYear() - year - (before ? 1 : 0);
-};
+export const ageOn = (birth, now = new Date()) => ageFromBirthDate(birth, now);
 
 /** انتقالٌ أو إعارة تخرج من النادي إلى نادٍ آخر؟ */
 export const isExternalMove = (transfer) => Boolean(transfer) && (
