@@ -8,7 +8,7 @@ import {
     Players, ParticipatingTechnicalStaff, TechnicalApparatus, ScorerMatch, Club, Arbitres,Person,Penalty,
     User
 } from '../../Models/index.mjs';
-import { hashPassword, alreadyExistUser } from '../../Helpers/index.mjs';
+import { hashPassword } from '../../Helpers/index.mjs';
 import { computeYellowCardAlerts } from '../../Helpers/YellowCards.mjs';
 import { buildLineup, fullName } from '../../Helpers/MatchLineup.mjs';
 import { raiseCompetitionFee, withdrawCompetitionFee } from '../../Helpers/competitionFee.mjs';
@@ -258,6 +258,21 @@ const assertScorersLeagueNotEnded = async (scorerIds) => {
     await assertMatchesLeagueNotEnded(rows.map((r) => r.id_match));
 };
 
+/**
+ * حساب مسؤول دورةٍ جديد: البريد ليس لحسابٍ آخر، وكلمة المرور مكتوبة. القاعدة الواحدة لـ
+ * upsertLeagueAdmin حين ينشئ الحساب، ولـ createLeague قبل أن ينشئ الدورة — فبريدٌ مستعمل
+ * لا يترك دورةً بلا مسؤول ولا دعوات، تُرفض إعادتها «مكررة» (2026-12-27).
+ * والرمز EMAIL_TAKEN في الحالين، وهو ما يعرفه تطبيق الدوري (كان مسار الحساب الجديد يرمي
+ * EMAIL_ALREADY_EXIST فتسكت النافذة).
+ */
+const assertNewLeagueAdmin = async (normalizedEmail, password) => {
+    const taken = await User.findOne({ where: { email: normalizedEmail }, attributes: ["id"] });
+    if (taken) throw new ApolloError("البريد الإلكتروني مستعمل من قبل حساب آخر", "EMAIL_TAKEN");
+    if (!password || password === "") {
+        throw new ApolloError("كلمة المرور مطلوبة لإنشاء حساب مسؤول الدورة", "PASSWORD_REQUIRED");
+    }
+};
+
 const upsertLeagueAdmin = async (idLeague, email, password) => {
     const normalizedEmail = String(email || "").trim().toLowerCase();
     if (!normalizedEmail) throw new ApolloError("Email is required", "EMAIL_REQUIRED");
@@ -286,13 +301,7 @@ const upsertLeagueAdmin = async (idLeague, email, password) => {
         user.email_verify = true;
         await user.save();
     } else {
-        const exists = await alreadyExistUser(normalizedEmail);
-        if (exists !== false) {
-            throw new ApolloError(exists.message || "Email already used", exists.code || "EMAIL_TAKEN");
-        }
-        if (!password || password === "") {
-            throw new ApolloError("Password is required for a new account", "PASSWORD_REQUIRED");
-        }
+        await assertNewLeagueAdmin(normalizedEmail, password);
         const hashed = await hashPassword(password);
         user = await User.create({
             email: normalizedEmail,
@@ -1764,6 +1773,14 @@ export const resolvers = {
             const id_club = await clubForNewRecord(context, content?.id_club)
             const { adminEmail, adminPassword, inviteClubTeams, ...rest } = content || {}
 
+            // حساب المسؤول قبل الدورة: بريدٌ مستعمل أو كلمة مرور ناقصة لا يُنشئان شيئاً.
+            const wantsAdmin = Boolean(adminEmail && adminEmail !== "")
+            if (wantsAdmin) {
+                const normalizedEmail = String(adminEmail).trim().toLowerCase()
+                if (!normalizedEmail) throw new ApolloError("Email is required", "EMAIL_REQUIRED")
+                await assertNewLeagueAdmin(normalizedEmail, adminPassword)
+            }
+
             // «دعوة كل فرق النادي»: يُعرف قبل الإنشاء إن كانت فرق النادي أكثر من عدد فرق الدورة.
             const invite = inviteClubTeams ? await clubTeamsToInvite(id_club, rest.numberTeams) : []
             // ضغطتان على «تأكيد» لا تُنشئان دورتين.
@@ -1772,8 +1789,14 @@ export const resolvers = {
             try {
                 const league = await League.create({ ...rest, id_club })
 
-                if (adminEmail && adminEmail !== "") {
-                    await upsertLeagueAdmin(league.id, adminEmail, adminPassword)
+                if (wantsAdmin) {
+                    try {
+                        await upsertLeagueAdmin(league.id, adminEmail, adminPassword)
+                    } catch (error) {
+                        // أُخذ البريد بين الفحص والإنشاء: لا تبقى الدورة بلا مسؤول (حذفٌ ناعم).
+                        await League.destroy({ where: { id: league.id } })
+                        throw error
+                    }
                 }
                 if (invite.length) {
                     await enrollTeams(invite.map((id_team, index) => ({

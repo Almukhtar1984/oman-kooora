@@ -96,4 +96,56 @@ check("والحجز يُفكّ بعد الإنشاء", again.error, null);
 
 check("ونصّ الدعوة لا يتجاوز عموده", leagueNotice({ name: "د".repeat(600) }, { invited: true }).length <= 255, true);
 
+title("حساب مسؤول الدورة يُفحص قبل الدورة");
+// القاعدة تملأ createdAt بنفسها؛ الذاكرة لا تفعل، فيُملأ هنا كما تملؤه القاعدة.
+const stamp = () => server.rows("League").forEach((row) => { row.createdAt ??= new Date(); });
+const withAdmin = (email, password = "pw-strong-1") => league({ id_club: "club-a", inviteClubTeams: true, adminEmail: email, adminPassword: password });
+
+extra = () => ({});
+server.load(seed());
+const leaguesBefore = server.rows("League").length;
+let first = await server.ask(context("manager-a"), CREATE, { content: withAdmin("owner@x.test") });
+await tick();
+stamp();
+check("بريدٌ مستعمل: EMAIL_TAKEN، ولا دورة ولا دعوة ولا حساب", [first.error?.code, first.writes], ["EMAIL_TAKEN", []]);
+check("ولا إشعار لأي فريق", server.rows("Notification").length, 0);
+check("ولم يبقَ في الجدول ما يُعدّ دورةً سابقة", server.rows("League").filter((row) => !row.deletedAt).length, leaguesBefore);
+let retry = await server.ask(context("manager-a"), CREATE, { content: withAdmin("league-new@x.test") });
+await tick();
+check("وإعادة المحاولة فوراً ببريدٍ صحيح تنجح ولا تُرفض «مكررة»", retry.error, null);
+check("وتُدعى فرق النادي", created(retry.writes, "ParticipatingTeams").map((row) => row.id_team), ["a1", "a2"]);
+check("ويُنشأ حساب المسؤول مربوطاً بها", created(retry.writes, "User").map((row) => [row.email, row.role]), [["league-new@x.test", "4"]]);
+check("والإشعار بعد نجاح كل شيء", server.rows("Notification").map((row) => row.id_team), ["a1", "a2"]);
+
+server.load(seed());
+first = await server.ask(context("manager-a"), CREATE, { content: withAdmin("league-new@x.test", "") });
+check("بريدٌ جديد بلا كلمة مرور: PASSWORD_REQUIRED ولا يُكتب شيء", [first.error?.code, first.writes], ["PASSWORD_REQUIRED", []]);
+first = await server.ask(context("manager-a"), CREATE, { content: withAdmin("OWNER@X.TEST") });
+check("وبحروفٍ كبيرة بريدٌ مستعمل أيضاً", [first.error?.code, first.writes], ["EMAIL_TAKEN", []]);
+
+// سباق: أُخذ البريد بين الفحص وإنشاء الحساب — تُسحب الدورة، فلا تبقى بلا مسؤول.
+server.load(seed());
+const realFindOne = server.models.User.findOne;
+let lookups = 0;
+server.models.User.findOne = async (options) => (++lookups === 1 ? null : realFindOne(options));
+first = await server.ask(context("manager-a"), CREATE, { content: withAdmin("owner@x.test") });
+server.models.User.findOne = realFindOne;
+stamp();
+check("سباق البريد: EMAIL_TAKEN، والدورة سُحبت ولا دعوات", [first.error?.code, server.rows("League").filter((row) => !row.deletedAt && row.name === "بطولة الشباب").length, server.rows("ParticipatingTeams").length], ["EMAIL_TAKEN", 0, 0]);
+retry = await server.ask(context("manager-a"), CREATE, { content: withAdmin("league-new@x.test") });
+check("وإعادتها بعد السباق لا تُرفض «مكررة»", retry.error, null);
+
+title("updateLeague بعد توحيد القاعدة");
+let updated = await as("manager-a", "mutation ($content: contentLeague!) { updateLeague(id: \"la\", content: $content) { status } }",
+    { content: { name: "اسم", adminEmail: "league-a@x.test", adminPassword: "" } });
+check("مسؤول الدورة نفسه بلا كلمة مرور جديدة يمرّ", [updated.error, updated.data?.updateLeague], [null, { status: true }]);
+extra = () => ({ League: [{ id: "la", id_club: "club-a", id_user: null, name: "دوري أ", expiryDate: "2999-01-01" }] });
+updated = await as("manager-a", "mutation ($content: contentLeague!) { updateLeague(id: \"la\", content: $content) { status } }",
+    { content: { name: "اسم", adminEmail: "owner@x.test", adminPassword: "pw" } });
+check("ودورةٌ بلا مسؤول ببريدٍ مستعمل: EMAIL_TAKEN كما يعرفه تطبيق الدوري", updated.error?.code, "EMAIL_TAKEN");
+updated = await as("manager-a", "mutation ($content: contentLeague!) { updateLeague(id: \"la\", content: $content) { status } }",
+    { content: { name: "اسم", adminEmail: "league-new@x.test", adminPassword: "" } });
+check("وبلا كلمة مرور لحسابٍ جديد: PASSWORD_REQUIRED", updated.error?.code, "PASSWORD_REQUIRED");
+extra = () => ({});
+
 done();
