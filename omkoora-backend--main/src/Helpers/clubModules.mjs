@@ -109,6 +109,8 @@ export const MODULE_MUTATIONS = {
         "deleteTechnicalApparatus", "addAttachmentTechnical", "deleteAttachmentTechnical",
         "createMember", "createAdminMember", "updateAdminMember", "updateMember", "changeStatusMember",
         "changeStatusMembersBulk", "deleteMember", "changeMemberClassification",
+        // «حدّد المنصب» (الفئات العمرية، 2026-11-22): يكتب صفة العضو كالتصنيف.
+        "setMemberRole",
         "createTransfer", "updateTransfer", "deleteTransfer", "BackToOldTeamTransfer", "updateLoan",
         "createRequest", "updateRequest", "deleteRequest", "createRequestExternal",
         "createPlayerRelease", "decidePlayerRelease",

@@ -49,10 +49,11 @@ export const SetRoleModal = ({ opened, onClose, data, type }: Props) => {
                 {name ? <Text weight={600}>{name}</Text> : null}
                 <Select
                     label={label}
-                    placeholder={isBoard ? "رئيس، نائب رئيس، أمين الصندوق…" : "مدرب، مساعد مدرب…"}
+                    placeholder={isBoard ? "نائب رئيس، أمين السر، أمين الصندوق…" : "مدرب، مساعد مدرب…"}
                     withAsterisk
                     withinPortal
-                    data={isBoard ? BOARD_POSITIONS : TECHNICAL_CLASSIFICATIONS}
+                    // «رئيس» يجعل صاحبه رأس الفريق — يعيّنه النادي (الخادم يرفضه من الفريق).
+                    data={isBoard ? BOARD_POSITIONS.filter((post) => post !== "رئيس") : TECHNICAL_CLASSIFICATIONS}
                     value={value}
                     onChange={setValue}
                 />

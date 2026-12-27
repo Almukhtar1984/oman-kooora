@@ -19,7 +19,7 @@ import {alreadyExistUser, hashPassword} from "../../Helpers/index.mjs";
 import {CreateNotificationTeam} from "../../Helpers/index.mjs"
 import {
     CLUB, SUPER_ADMIN, TEAM, assertMayRegisterInto, assertRecordScope, assertRecordsScope, assertRole, assertStatusByCaller, assertTeamScope,
-    callerRole, clubOfAccount, forbid, keepTeam, mayManageTeam, sameId,
+    callerRole, clubOfAccount, forbid, TEAM_HEADS, keepTeam, mayManageTeam, sameId,
 } from "../../Helpers/accessScope.mjs";
 import { credentialsPatch } from "../../Helpers/accountAccess.mjs";
 
@@ -561,6 +561,12 @@ export const resolvers = {
             await assertRecordScope(context, record, { lock: false });
             if (callerRole(context) === TEAM && !roleNeedsSetting(record.classification)) {
                 forbid("المنصب محدد — تعديله بعد الاعتماد من صلاحية النادي", "ROLE_ALREADY_SET");
+            }
+            // «رئيس» يجعل صاحبه رأس الفريق (isTeamHead): التوقيع، والاجتماعات، وبريد حسابات
+            // الفريق وكلمات مرورها. فلا يمنحه الفريق — ولا حسابٌ فرعي لنفسه — بل النادي.
+            const wanted = String(classification ?? "").trim();
+            if (callerRole(context) === TEAM && (TEAM_HEADS.includes(wanted) || wanted.toLowerCase() === "manager")) {
+                forbid("تعيين رئيس الفريق من صلاحية النادي", "HEAD_IS_CLUBS");
             }
 
             const problem = classificationDetailsProblem(type, { classification });

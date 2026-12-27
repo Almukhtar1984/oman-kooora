@@ -7,6 +7,7 @@
 // قرارات محضة: لا قاعدة بيانات. الـresolver يجلب الاجتماع ومشاركيه والمستدعي،
 // وهنا يُقرَّر من يرى ومن يعدّل وما يُقبل.
 
+import { ageClassLabel } from "./ageClass.mjs";
 import { MUSCAT_OFFSET_MS, muscatDate, muscatStamp, muscatTime } from "./omanTime.mjs";
 import { toWesternDigits } from "./PortalIdentity.mjs";
 
@@ -709,7 +710,8 @@ const ROLE_TITLES = {
 };
 export const roleTitle = (value) => {
     const raw = text(value);
-    return ROLE_TITLES[raw.toLowerCase()] || raw;
+    // والفئات العمرية الست (2026-11-22) باسمها: «الناشئون» لا juniors.
+    return ROLE_TITLES[raw.toLowerCase()] || ageClassLabel(raw) || raw;
 };
 
 export const personName = (person) =>
