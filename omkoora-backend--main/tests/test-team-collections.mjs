@@ -156,7 +156,9 @@ r = await server.ask(visitor(), PUBLIC, { t: guest.token });
 check("بلا دخول: الفريق والسبب والمبلغ واسم صاحب الرابط", [r.error, r.data.publicCollection.kind, r.data.publicCollection.team_name, r.data.publicCollection.reason, r.data.publicCollection.amount, r.data.publicCollection.payer_name, r.data.publicCollection.payable],
     [null, "personal", "الأول", "اشتراكات", 5, "سالم الحارثي", true]);
 check("ولا هاتف ولا اسم دافعٍ آخر", ["91234567", "player-a1", "card-"].some((text) => JSON.stringify(r.data).includes(text)), false);
-for (const bad of ["", "nope", `${guest.token.slice(0, -1)}A`]) {
+// الرابط المزوَّر بحرفٍ أخير غير حرفه: «A» ثابتةً كانت تطابقه مرةً في كل نحو 64 تشغيلاً.
+const forged = guest.token.slice(0, -1) + (guest.token.endsWith("A") ? "B" : "A");
+for (const bad of ["", "nope", forged]) {
     const res = await server.ask(visitor(), PUBLIC, { t: bad });
     check(`رابطٌ لا وجود له (${bad.length} حرفاً): لا شيء`, [res.error, res.data.publicCollection], [null, null]);
 }

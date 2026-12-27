@@ -32,7 +32,19 @@ const collection = (over: any = {}) => ({
     ...over,
 });
 
-const renderPage = () => render(<MantineProvider theme={{ dir: "rtl" }}><Collections /></MantineProvider>);
+// المودال والطيّ ينتقلان بمؤقّتات (Mantine use-transition)، ومؤقّت الـ10 ms لا يُمسح عند
+// الإزالة: تحت الضغط ينطلق بعد إغلاق بيئة الاختبار فيرمي «window is not defined». فالحركة
+// مخفّضة هنا — مدة الانتقال صفر، فلا مؤقّت أصلاً.
+const reducedMotion = (query: string) => ({
+    matches: query.includes("prefers-reduced-motion"), media: query, onchange: null,
+    addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {},
+    dispatchEvent: () => false,
+});
+window.matchMedia = reducedMotion as any;
+
+const renderPage = () => render(
+    <MantineProvider theme={{ dir: "rtl", respectReducedMotion: true }}><Collections /></MantineProvider>,
+);
 
 beforeEach(() => {
     vi.clearAllMocks();

@@ -253,7 +253,8 @@ const link = signedFilePath("f1", { now: t0, secret });
 const [, , id, exp, sig] = link.path.split("/");
 check("الرابط الموقّع يُقبل", verifyFileSignature(id, exp, sig, { now: t0 + 1000, secret }), true);
 check("وبعد انتهاء صلاحيته يُرفض", verifyFileSignature(id, exp, sig, { now: t0 + (LINK_TTL_SECONDS + 5) * 1000, secret }), false);
-check("وتوقيعٌ معدَّل يُرفض", verifyFileSignature(id, exp, `${sig.slice(0, -1)}A`, { now: t0, secret }), false);
+// بحرفٍ أخير غير حرفه: «A» ثابتةً كانت تطابقه أحياناً فلا يتغيّر التوقيع.
+check("وتوقيعٌ معدَّل يُرفض", verifyFileSignature(id, exp, sig.slice(0, -1) + (sig.endsWith("A") ? "B" : "A"), { now: t0, secret }), false);
 check("ولملفٍ آخر يُرفض", verifyFileSignature("f2", exp, sig, { now: t0, secret }), false);
 check("وانتهاءٌ مُطال يُرفض", verifyFileSignature(id, String(Number(exp) + 3600), sig, { now: t0, secret }), false);
 check("وبسرٍّ آخر يُرفض", verifyFileSignature(id, exp, sig, { now: t0, secret: "other" }), false);
