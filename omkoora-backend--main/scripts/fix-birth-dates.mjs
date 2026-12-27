@@ -223,7 +223,7 @@ const fixAmbiguous = async () => {
     const batches = analyseBatches(rows, opts).filter((batch) => batch.swapped > 0);
 
     say(`تواريخ الميلاد — (ج) «سليم الشكل» في الدفعات القديمة المقلوبة${APPLY ? "" : " — تجربة"}`);
-    say(`الشرط: ${n(opts.minSize)} تاريخاً فأكثر، ولا «سليم» خانته الأخيرة فوق 12، والمقلوب الصريح ${pct(opts.low)} فأكثر${opts.high < 1 ? ` وحتى ${pct(opts.high)}` : ""}، ولم يُعدَّل السجل بعد إنشائه.`);
+    say(`الشرط: ${n(opts.minSize)} تاريخاً فأكثر، ولا «سليم» خانته الأخيرة فوق 12 (إلا في سجلٍّ عُدّل بعد إنشائه)، والمقلوب الصريح ${pct(opts.low)} فأكثر${opts.high < 1 ? ` وحتى ${pct(opts.high)}` : ""}، ولم يُعدَّل السجل بعد إنشائه.`);
     const count = (test) => batches.filter(test).length;
     say(`الدفعات التي فيها مقلوبٌ صريح: ${n(batches.length)} — مؤهلة ${n(count((b) => b.qualifies))}`);
     say(`  لا تستوفي العدد: ${n(count((b) => b.fails.small))}، فيها تناقض: ${n(count((b) => b.fails.contradictions))}، نسبتها خارج الحدّ: ${n(count((b) => b.fails.ratio))}`);
@@ -232,7 +232,7 @@ const fixAmbiguous = async () => {
     const why = (b) => [b.fails.small && "عددٌ قليل", b.fails.contradictions && "فيها تناقض", b.fails.ratio && "النسبة"].filter(Boolean).join("، ");
     batches.forEach((batch) => say([
         batch.day, `${batch.teamName || "—"} (${batch.team || "—"})`, n(batch.size), n(batch.swapped), pct(batch.ratio),
-        n(batch.ambiguous), n(batch.contradict),
+        n(batch.ambiguous), `${n(batch.contradict)}${batch.editedContradict ? ` (+${n(batch.editedContradict)} معدّل لا يُحسب)` : ""}`,
         batch.qualifies ? (picked(batch) ? "مؤهلة" : "مؤهلة — لم تُختر") : `لا: ${why(batch)}`,
         batch.qualifies && picked(batch) ? n(batch.candidates.length) : "0", n(batch.edited),
     ].join(" | ")));
@@ -252,15 +252,15 @@ const fixImportBug = async () => {
     const batches = analyseImportBug(rows, opts).filter((batch) => batch.empty + batch.dated > 0);
 
     say(`تواريخ الميلاد — (هـ) دفعات خلل الاستيراد منذ ${opts.since}${APPLY ? "" : " — تجربة"}`);
-    say(`الشرط: لا مقلوب صريح، ولا يومٌ فوق 12، و${n(opts.minDated)} تواريخ فأكثر، والفارغ ${pct(opts.minEmptyShare)} فأكثر من المحفوظ والفارغ، ولم يُعدَّل السجل بعد إنشائه. والصفّ المنفرد (لا صفّ غيره في دفعته خلال ${n(opts.isolationMs / 60000)} دقائق) إضافةٌ يدوية فلا يُحسب ولا يُقلب.`);
+    say(`الشرط: لا مقلوب صريح، ولا يومٌ فوق 12 (إلا في سجلٍّ عُدّل بعد إنشائه)، و${n(opts.minDated)} تواريخ فأكثر، والفارغ ${pct(opts.minEmptyShare)} فأكثر من المحفوظ والفارغ، ولم يُعدَّل السجل بعد إنشائه. والصفّ المنفرد (لا صفّ غيره في دفعته خلال ${n(opts.isolationMs / 60000)} دقائق) إضافةٌ يدوية فلا يُحسب ولا يُقلب.`);
     const count = (test) => batches.filter(test).length;
     say(`الدفعات: ${n(batches.length)} — مؤهلة ${n(count((b) => b.qualifies))}`);
     say(`  فيها مقلوبٌ صريح: ${n(count((b) => b.fails.swapped))}، فيها يومٌ فوق 12: ${n(count((b) => b.fails.contradictions))}، تواريخ أقل من الحدّ: ${n(count((b) => b.fails.small))}، فارغ دون الحدّ: ${n(count((b) => b.fails.empty))}`);
-    say("\n(اليوم | الفريق | النادي | التواريخ | الفارغ | نسبة الفارغ | يومه شهره | منفرد | الحكم | يُقلب | عُدّل بعد الإنشاء)");
+    say("\n(اليوم | الفريق | النادي | التواريخ | الفارغ | نسبة الفارغ | يومه شهره | يومٌ فوق 12 | منفرد | الحكم | يُقلب | عُدّل بعد الإنشاء)");
     const why = (b) => [b.fails.swapped && "مقلوبٌ صريح", b.fails.contradictions && "يومٌ فوق 12", b.fails.small && "تواريخ قليلة", b.fails.empty && "فارغ قليل"].filter(Boolean).join("، ");
     batches.forEach((batch) => say([
         batch.day, `${batch.teamName || "—"} (${batch.team || "—"})`, batch.clubName || "—", n(batch.dated), n(batch.empty), pct(batch.emptyShare),
-        n(batch.same), n(batch.isolated),
+        n(batch.same), `${n(batch.contradict)}${batch.editedContradict ? ` (+${n(batch.editedContradict)} معدّل لا يُحسب)` : ""}`, n(batch.isolated),
         batch.qualifies ? (picked(batch) ? "مؤهلة" : "مؤهلة — لم تُختر") : `لا: ${why(batch)}`,
         batch.qualifies && picked(batch) ? n(batch.candidates.length) : "0", n(batch.edited),
     ].join(" | ")));

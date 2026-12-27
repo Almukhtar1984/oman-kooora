@@ -71,6 +71,15 @@ const mixed = [...batch("x", 100, { swapped: true }), { id: "x-ok", date_birth: 
 const [contra] = analyseBatches(mixed);
 check("وما يناقض القلب يُسقطها", [contra.qualifies, contra.fails.contradictions, contra.contradict], [false, true, 1]);
 
+// يومٌ فوق 12 في سجلٍّ صحّحه صاحبه بيده بعد الاستيراد ليس شاهداً على الملف: لا يُسقط الدفعة.
+const handFixed = (rows, id, date) => rows.map((r) => (r.id === id ? { ...r, date_birth: date, updatedAt: "2026-12-01 10:00:00" } : r));
+const firstSafe = flippedBatch.find((r) => !/^\d{4}-(1[3-9]|2\d|3[01])-/.test(r.date_birth));
+const [editedC] = analyseBatches(handFixed(flippedBatch, firstSafe.id, "2009-04-25"));
+check("(ج) صحّح أحدهم تاريخه بيده (يومه فوق 12): لا يُحسب تناقضاً، والدفعة مؤهلة",
+    [editedC.contradict, editedC.editedContradict, editedC.qualifies], [0, 1, true]);
+const [notEditedC] = analyseBatches(flippedBatch.map((r) => (r.id === firstSafe.id ? { ...r, date_birth: "2009-04-25" } : r)));
+check("(ج) والتاريخ نفسه بلا تعديلٍ بعد الإنشاء تناقضٌ يُسقطها", [notEditedC.contradict, notEditedC.qualifies], [1, false]);
+
 // غياب التناقض هو الدليل الأقوى: النسبة تُطلب فوق حدٍّ أدنى (30%) فقط، بلا حدٍّ أعلى.
 const fixedBatch = (prefix, explicit, quiet) => [
     ...Array.from({ length: explicit }, (_, i) => ({ id: `${prefix}e${i}`, date_birth: `2009-${20 + (i % 9)}-0${1 + (i % 9)}`, day: "2026-02-02", team: prefix, createdAt: T0, updatedAt: T0 })),
@@ -124,6 +133,13 @@ const bugTruth = new Map(bugRows.map((r) => [r.id, r.truth]));
 check("ويُقلب المحفوظ فيها فيعود إلى حقيقته", bug.candidates.every((c) => c.new === bugTruth.get(c.id) && c.reason === REASONS.importBug), true);
 check("والإضافة اليدوية المنفردة لا تُقلب ولا تُسقط الدفعة", [bug.isolated, bug.candidates.some((c) => c.id === "ib-manual")], [1, false]);
 check("والفارغ لا يُخمَّن", bug.candidates.some((c) => bugTruth.get(c.id) && !c.old), false);
+
+// «فريق وبل» 2026-09-13: لاعبٌ صحّح تاريخه بيده بعد الاستيراد فأسقط 103 تواريخ.
+const bugDated = bugRows.find((r) => r.date_birth && r.id !== "ib-manual");
+const [editedE] = analyseImportBug(handFixed(bugRows, bugDated.id, "2009-04-25"));
+check("(هـ) يومٌ فوق 12 في سجلٍّ عُدّل بعد إنشائه لا يُسقط الدفعة", [editedE.contradict, editedE.editedContradict, editedE.qualifies], [0, 1, true]);
+const [notEditedE] = analyseImportBug(bugRows.map((r) => (r.id === bugDated.id ? { ...r, date_birth: "2009-04-25" } : r)));
+check("(هـ) وبلا تعديلٍ بعد الإنشاء — خانةٌ نصّية قُرئت صحيحة — يُسقطها، ولا يُليَّن الشرط", [notEditedE.contradict, notEditedE.qualifies], [1, false]);
 
 const [early] = analyseImportBug(bugBatch("ie", 60, { day: "2026-01-27", start: "2026-01-27 10:00:00" }));
 check("ودفعةٌ قبل يوم الخلل ليست منه", early, undefined);
