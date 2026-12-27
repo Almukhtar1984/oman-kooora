@@ -198,6 +198,14 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
                         {turn && <Text size="xs" color="gray.7" mt={6}>{turn}</Text>}
                     </Paper>
 
+                    {/* ما نقص من الملف يُكمله الفريق من «تعديل» — ومنه طلب العضوية الذي فتحه انتقالٌ
+                        دائم بالبيانات الأساسية وحدها (2026-12-27). */}
+                    {canEditRequest(flow) && missing.length > 0 && (
+                        <Alert icon={<AlertCircle size={16} />} color="orange" variant="light" title="أكمل المستندات">
+                            <Text size="sm">{missing.join("، ")} — أرفقها من «تعديل البيانات والمرفقات»، ثم يراجع النادي الطلب.</Text>
+                        </Alert>
+                    )}
+
                     {/* مقدّم الطلب يعدّله من هنا ما دام مفتوحاً — بجانب السبب والملف. */}
                     <RequestEdit flow={flow} onSaved={load} />
 

@@ -24,6 +24,7 @@ import { nameFromSignedLink, savePrivateUpload } from "../../Helpers/privateFile
 import { allocateMembershipNumbers, nextMembershipNumber } from "../../Helpers/membershipNumber.mjs";
 import { toDateOnly } from "../../Helpers/memberSheet.mjs";
 import { muscatDate } from "../../Helpers/omanTime.mjs";
+import { cardNumberLookupValues } from "../../Helpers/PortalIdentity.mjs";
 
 const IMAGE_TYPES = ["JPEG", "JPG", "PNG"];
 
@@ -123,9 +124,29 @@ const liveTeamsOf = async (cardNumber) => {
  * لماذا لا يُسجَّل صاحب هذا الرقم المدني من جديد — بحال طلبه لا بحاله القديمة (2026-12-27).
  * كانت الرسالة تقول «عدّله وأعد إرساله» لطلبٍ ملغى لا يُعاد إرساله.
  */
-export const duplicateMemberMessage = async (existing, idTeam) => {
-    const where = existing.team?.name || existing.club?.name || "نادٍ آخر";
-    if (existing.id_team !== idTeam) return `صاحب هذا الرقم المدني عضوٌ مسجَّل في ${where}`;
+/**
+ * من سجلّات هذا الرقم المدني يمنع تسجيله في هذا النادي — أو null (2026-12-27).
+ * عضويةٌ حالية في أي نادٍ تمنع، وسجلٌّ سابق في النادي نفسه يمنع (لا سجلّ ثانٍ في النادي نفسه،
+ * ويعود برقمه إن عاد بانتقالٍ دائم)، وسجلٌّ سابق في نادٍ آخر لا يمنع: لم يعد عضواً هناك.
+ */
+export const registrationHolder = async (records, idClub) => {
+    const clubOf = async (row) => row.id_club || (row.id_team ? await clubOfTeam(row.id_team) : null);
+    const rows = await Promise.all(records.map(async (row) => ({ row, club: await clubOf(row) })));
+    const here = ({ club }) => Boolean(idClub) && String(club) === String(idClub);
+    const found = rows.find((one) => !one.row.left_at && here(one))
+        || rows.find((one) => !one.row.left_at)
+        || rows.find((one) => one.row.left_at && here(one));
+    return found ? { ...found, sameClub: here(found) } : null;
+};
+
+/** المسجّل في نادٍ آخر: لا يُسمّى ناديه — من يكتب رقماً مدنياً لا يعرف منه نادي صاحبه. */
+export const OTHER_CLUB_MESSAGE = "هذا الرقم المدني مسجّل في نادٍ آخر. إن انتقل إليكم انتقالاً دائماً تُفتح عضويته عند اعتماد الانتقال";
+export const FORMER_MEMBER_MESSAGE = "صاحب هذا الرقم المدني عضوٌ سابق في ناديكم انتقل إلى نادٍ آخر — تعود عضويته برقمه إن عاد إليكم بانتقالٍ دائم";
+
+export const duplicateMemberMessage = async (existing, idTeam, { sameClub = true } = {}) => {
+    if (!sameClub) return OTHER_CLUB_MESSAGE;
+    if (existing.left_at) return FORMER_MEMBER_MESSAGE;
+    if (existing.id_team !== idTeam) return "صاحب هذا الرقم المدني عضوٌ في فريقٍ آخر من ناديكم";
     const flow = await flowFor("assembly", existing.id, { withEvents: false });
     switch (flow?.stage) {
         case "rejected_initial":
@@ -189,7 +210,8 @@ export const resolvers = {
                     ]};
                 }
                 return await Assembly.findAll({
-                    where: { [Op.and]: [match, scope] },
+                    // العضو السابق (انتقل انتقالاً دائماً) ليس في عضوية النادي ليُضاف أو يُضمّ.
+                    where: { [Op.and]: [match, scope, { left_at: null }] },
                     limit: 25,
                     order: [["first_name", "ASC"]],
                 });
@@ -213,14 +235,16 @@ export const resolvers = {
         },
 
         // عضوية النادي كاملةً: لمدير النظام وللنادي نفسه (assemblyListProblem).
-        allAssemblyClub: async (obj, {idClub}, context, info) =>  {
+        allAssemblyClub: async (obj, {idClub, former}, context, info) =>  {
             try {
                 if (!idClub) return []
                 const problem = assemblyListProblem(await callerOf(context), { idClub })
                 if (problem) return new ApolloError(problem.message, problem.code)
+                // الحاليون، أو السابقون وحدهم حين يُطلبون (انتقلوا انتقالاً دائماً، 2026-12-27).
                 return await Assembly.findAll({
                     where: {
-                        id_club: idClub
+                        id_club: idClub,
+                        left_at: former ? { [Op.ne]: null } : null,
                     }
                 })
             } catch (error) {
@@ -239,7 +263,7 @@ export const resolvers = {
                 const order = [["first_name", "ASC"], ["second_name", "ASC"], ["third_name", "ASC"], ["tribe", "ASC"]]
 
                 if (!withClubMembers) {
-                    return await Assembly.findAll({ where: { id_team: idTeam }, order })
+                    return await Assembly.findAll({ where: { id_team: idTeam, left_at: null }, order })
                 }
 
                 // Membership records added from the club app, the sheet import or
@@ -271,7 +295,7 @@ export const resolvers = {
                     matches.push({ id_club: team.id_club, card_number: { [Op.in]: cards } })
                 }
 
-                const rows = await Assembly.findAll({ where: { [Op.or]: matches }, order })
+                const rows = await Assembly.findAll({ where: { [Op.and]: [{ [Op.or]: matches }, { left_at: null }] }, order })
 
                 // The same person can be on file twice (team record + club record).
                 const seen = new Set()
@@ -290,6 +314,12 @@ export const resolvers = {
     },
 
     Assembly: {
+        // «سابق — انتقل إلى نادي X»: اسم النادي وحده.
+        leftToClubName: async ({ left_to_club }) => {
+            if (!left_to_club) return null;
+            const club = await Club.findByPk(left_to_club, { paranoid: false, attributes: ["id", "name"] });
+            return club?.name || null;
+        },
         club: async ({id_club}, {}, context, info) =>  {
             try {
                 return await Club.findByPk(id_club)
@@ -349,7 +379,7 @@ export const resolvers = {
             const row = idAssembly ? await Assembly.findByPk(idAssembly) : null;
             const team = idTeam ? await Team.findByPk(idTeam, { attributes: ["id", "id_club", "name"] }) : null;
             const member = row ? {
-                id_club: row.id_club, id_team: row.id_team, status: row.status,
+                id_club: row.id_club, id_team: row.id_team, status: row.status, left: Boolean(row.left_at),
                 teamClub: row.id_club ? null : await clubOfTeam(row.id_team),
             } : null;
             const problem = attachToTeamProblem(
@@ -396,12 +426,11 @@ export const resolvers = {
                 if (missingDocuments) return new ApolloError(missingDocuments, "MISSING_DOCUMENTS");
                 const card = normalizeCardNumber(content.card_number);
 
-                const existing = await Assembly.findOne({
-                    where: { card_number: card },
-                    include: [{ model: Team, attributes: ["name"] }, { model: Club, attributes: ["name"] }],
-                });
-                if (existing) {
-                    return new ApolloError(await duplicateMemberMessage(existing, idTeam), "CARD_NUMBER_ALREADY_EXISTS");
+                const holder = await registrationHolder(
+                    await Assembly.findAll({ where: { card_number: cardNumberLookupValues(card) } }), team.id_club);
+                if (holder) {
+                    return new ApolloError(
+                        await duplicateMemberMessage(holder.row, idTeam, { sameClub: holder.sameClub }), "CARD_NUMBER_ALREADY_EXISTS");
                 }
 
                 // صور البطاقة المدنية لا تُطلب ولا تُحفظ من هذا الباب (العميل، 2026-12-06:
@@ -470,9 +499,15 @@ export const resolvers = {
                 const oldNationalIDBack = nameFromSignedLink(content.oldNationalIDBack)
              
 
-                const oneAssembly = await Assembly.findOne({where: {card_number: content.card_number}})
-                if (oneAssembly) {
-                    return new ApolloError("card number already exists", "CARD_NUMBER_ALREADY_EXISTS")
+                const targetClub = content.id_club || (content.id_team ? await clubOfTeam(content.id_team) : null)
+                const holder = content.card_number
+                    ? await registrationHolder(
+                        await Assembly.findAll({ where: { card_number: cardNumberLookupValues(content.card_number) } }), targetClub)
+                    : null
+                if (holder) {
+                    const message = !holder.sameClub ? OTHER_CLUB_MESSAGE
+                        : holder.row.left_at ? FORMER_MEMBER_MESSAGE : "card number already exists"
+                    return new ApolloError(message, "CARD_NUMBER_ALREADY_EXISTS")
                 }
 
                 let data = {...content}

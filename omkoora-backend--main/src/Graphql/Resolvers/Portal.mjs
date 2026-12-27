@@ -93,7 +93,8 @@ export const resolvers = {
                 const card = normalizeCardNumber(person.card_number);
                 const assemblies = card
                     ? await Assembly.findAll({
-                        where: { card_number: { [Op.in]: cardNumberLookupValues(person.card_number) } },
+                        // عضوياته الحالية: سجلّه في نادٍ انتقل منه انتقالاً دائماً ليس عضويةً له اليوم.
+                        where: { card_number: { [Op.in]: cardNumberLookupValues(person.card_number) }, left_at: null },
                     })
                     : [];
 

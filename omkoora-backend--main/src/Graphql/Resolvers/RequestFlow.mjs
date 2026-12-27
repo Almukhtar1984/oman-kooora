@@ -9,7 +9,8 @@ import sequelize from 'sequelize';
 
 import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { actingClubId } from "../../Helpers/accessScope.mjs";
-import { advanceFlow, flowFor, suggestedAmountFor } from "../../Helpers/requestFlowRunner.mjs";
+import { advanceFlow, flowFor, openTransferMembership, suggestedAmountFor } from "../../Helpers/requestFlowRunner.mjs";
+import { movedPerson, permanentMove } from "../../Helpers/transferMembership.mjs";
 import {
     STAGES, stageInfo, flowLabelFor, eventLabelFor, isDone, requestTypeLabel, availableActions, requestTypeInfo, suggestedFee,
     SUBMITTED, CLUB_PROCESSING, CANCELLED,
@@ -329,6 +330,18 @@ const FLOW_INCLUDE = [
     { model: Club, required: false },
 ];
 
+// ما يُقال للنادي المستقبِل عن عضوية من انتقل إليه انتقالاً دائماً (2026-12-27).
+const membershipNote = (membership) => {
+    if (!membership) return "";
+    if (membership.ok) {
+        return membership.reactivated
+            ? " — وعاد إلى عضويته برقمه: فُتح طلب عضويته، يُكمل الفريق مستنداته"
+            : " — وفُتح له طلب عضوية في ناديك، يُكمل الفريق مستنداته";
+    }
+    if (membership.code === "ALREADY_MEMBER" || membership.code === "NOT_PERMANENT_MOVE") return "";
+    return ` — ولم يُفتح طلب عضويته: ${membership.message}`;
+};
+
 export const resolvers = {
     RequestFlow: {
         // لا يصل هنا إلا مسارٌ أجاز requestFlow أو myRequestFlows أن يراه المستدعي.
@@ -449,6 +462,37 @@ export const resolvers = {
     },
 
     Mutation: {
+        // «فتح طلب عضوية» لمن انتقل إلى النادي انتقالاً دائماً (2026-12-27): يعيد المحاولة إن
+        // فشل فتحها عند الاعتماد، ويفتحها للانتقالات المعتمدة قبل اليوم حالةً بحالة. للنادي
+        // المستقبِل وحده، وما دام اللاعب في فرقه.
+        openTransferMembership: async (obj, { id_transfer }, context) => {
+            try {
+                const idClub = await actingClubId(context);
+                if (!idClub) return new ApolloError("طلب العضوية يُفتح من حساب النادي المستقبِل", "FORBIDDEN_ROLE");
+                const transfer = id_transfer ? await Transfer.findByPk(id_transfer) : null;
+                const move = transfer?.status === "accepted" ? await permanentMove(transfer) : null;
+                if (!move) return new ApolloError("ليس انتقالاً دائماً معتمداً من نادٍ آخر", "NOT_PERMANENT_MOVE");
+                if (String(move.to) !== String(idClub)) return new ApolloError("هذا الانتقال ليس إلى ناديك", "FORBIDDEN");
+                const { subject } = await movedPerson(transfer);
+                const team = subject?.id_team ? await Team.findByPk(subject.id_team, { attributes: ["id", "id_club"] }) : null;
+                if (!team || String(team.id_club) !== String(idClub)) {
+                    return new ApolloError("لم يعد في فرق ناديك — لا تُفتح له عضوية فيه", "NOT_IN_CLUB");
+                }
+
+                const result = await openTransferMembership(transfer, { id_user: context?.user?.id || null, actor: "club" });
+                if (!result.ok) return new ApolloError(result.message, result.code);
+                return {
+                    status: true,
+                    message: result.reactivated
+                        ? "عاد إلى عضويته برقمه — فُتح طلب عضويته، يُكمل الفريق مستنداته"
+                        : "فُتح طلب العضوية — يُكمل الفريق استمارة العضوية والمستندات، ثم تراجعه",
+                };
+            } catch (error) {
+                logger.error(`RequestFlow.openTransferMembership: ${error?.message || error}`);
+                throw new ApolloError("تعذّر فتح طلب العضوية");
+            }
+        },
+
         advanceRequestFlow: async (obj, { id, to, reason, amount }, context) => {
             try {
                 const flow = await RequestFlow.findByPk(id);
@@ -494,7 +538,7 @@ export const resolvers = {
                         ? `قُبل الطلب مبدئياً وطولب الفريق بـ ${result.autoBilled} ر.ع`
                         : result.reopened
                             ? "أُعيد فتح الطلب — بانتظار مراجعتك المبدئية، وأُبلغ الفريق"
-                            : `الطلب الآن: ${result.label}`,
+                            : `الطلب الآن: ${result.label}${membershipNote(result.membership)}`,
                     flow: enriched,
                 };
             } catch (error) {

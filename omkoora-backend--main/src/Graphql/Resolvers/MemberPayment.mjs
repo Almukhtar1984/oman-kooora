@@ -29,7 +29,7 @@ export const resolvers = {
                 const [assembly, ledger, fees] = await Promise.all([
                     Assembly.findAll({ where: { id_club: idClub }, attributes: [
                         "id", "first_name", "second_name", "third_name", "tribe", "card_number",
-                        "membership_number", "subscription_date", "status", "id_team"] }),
+                        "membership_number", "subscription_date", "status", "id_team", "left_at"] }),
                     teamIds.length ? MemberPayment.findAll({
                         where: { id_team: teamIds },
                         include: [
@@ -42,7 +42,9 @@ export const resolvers = {
                     }),
                 ]);
 
-                const admitted = assembly.filter((a) => !a.status || a.status === "accepted");
+                // الأعضاء الحاليون المعتمدون. والسابق (انتقل انتقالاً دائماً) لا يُعدّ، وما سدّده من قبل
+                // يبقى في المدفوعات: المال قُبض (2026-12-27).
+                const admitted = assembly.filter((a) => (!a.status || a.status === "accepted") && !a.left_at);
                 const byAssembly = new Map(assembly.map((a) => [a.id, a]));
 
                 const members = admitted.map((a) => ({

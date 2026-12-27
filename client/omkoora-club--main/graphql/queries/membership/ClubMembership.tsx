@@ -30,7 +30,36 @@ export const ClubMembership = gql`
                 registered
                 team_id
                 team_name
+                transfer_gap
+                transfer_in
             }
+        }
+    }
+`;
+
+// «فتح طلب عضوية» لمن انتقل إلى النادي انتقالاً دائماً ولم تُفتح عضويته (2026-12-27).
+export const OpenTransferMembership = gql`
+    mutation OpenTransferMembership($id_transfer: ID!) {
+        openTransferMembership(id_transfer: $id_transfer) {
+            status
+            message
+        }
+    }
+`;
+
+// «السابقون»: من انتقل من النادي انتقالاً دائماً — سجلّاتهم باقية بأرقامها، ولا يُعدّون.
+export const ClubFormerMembers = gql`
+    query ClubFormerMembers($idClub: ID) {
+        allAssemblyClub(idClub: $idClub, former: true) {
+            id
+            first_name
+            second_name
+            third_name
+            tribe
+            card_number
+            membership_number
+            left_at
+            leftToClubName
         }
     }
 `;

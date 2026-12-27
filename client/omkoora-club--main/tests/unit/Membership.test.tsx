@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
     load: vi.fn(), exportRows: vi.fn(), addPeople: vi.fn(), upload: vi.fn(), write: vi.fn(),
+    openMembership: vi.fn(), loadFormer: vi.fn(), former: [] as any[], notifySuccess: vi.fn(), notifyError: vi.fn(),
     membership: {} as any,
     user: { person: { clubManagement: { role: "1", club: { id: "c1" } } } } as any,
 }));
@@ -17,9 +18,11 @@ vi.mock("../../graphql", () => ({
     useClubMembershipExport: () => [h.exportRows],
     useAddClubPeopleToAssembly: () => [h.addPeople, { loading: false }],
     useUploadAssemblySheet: () => [h.upload, { loading: false }],
+    useOpenTransferMembership: () => [h.openMembership, { loading: false }],
+    useClubFormerMembers: () => [h.loadFormer, { data: { allAssemblyClub: h.former }, loading: false }],
 }));
 vi.mock("../../store/useStore", () => ({ default: (pick: any) => pick({ userData: h.user }) }));
-vi.mock("notyf", () => ({ Notyf: class { success = vi.fn(); error = vi.fn(); } }));
+vi.mock("notyf", () => ({ Notyf: class { success = h.notifySuccess; error = h.notifyError; } }));
 vi.mock("../../lib/helpers/export", async (original) => ({ ...(await original<any>()), writeExcel: h.write }));
 vi.mock("@mantine/dropzone", () => ({
     MS_EXCEL_MIME_TYPE: [],
@@ -100,5 +103,53 @@ describe("العضوية الموحّدة", () => {
         show();
         expect(screen.queryByRole("button", { name: "استيراد من إكسل" })).toBeNull();
         expect(screen.getByRole("button", { name: "تصدير إكسل" })).toBeInTheDocument();
+    });
+});
+
+// العضوية بعد الانتقال الدائم (طلبات النادي، 2026-12-27).
+describe("من انتقل إلى النادي انتقالاً دائماً، والسابقون", () => {
+    it("شارة «عضويته غير مكتملة» وزرّ «فتح طلب عضوية» لمن لم يُفتح طلبه", async () => {
+        h.membership = { ...h.membership, rows: [row({ id: "p1", full_name: "منتقل التجريبي", registered: false, membership_number: null, transfer_gap: "missing", transfer_in: "tr-1" })] };
+        h.openMembership.mockResolvedValue({ data: { openTransferMembership: { status: true, message: "فُتح طلب العضوية — يُكمل الفريق استمارة العضوية والمستندات، ثم تراجعه" } } });
+        show();
+        expect(screen.getByText("عضويته غير مكتملة")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "فتح طلب عضوية" }));
+        await waitFor(() => expect(h.openMembership).toHaveBeenCalledWith({ variables: { id_transfer: "tr-1" } }));
+        await waitFor(() => expect(h.notifySuccess).toHaveBeenCalledWith("فُتح طلب العضوية — يُكمل الفريق استمارة العضوية والمستندات، ثم تراجعه"));
+    });
+
+    it("وبلا رقم مدني: يُكتب الرقم أولاً، ولا زرّ", () => {
+        h.membership = { ...h.membership, rows: [row({ id: "p2", transfer_gap: "no_card", transfer_in: "tr-2" })] };
+        show();
+        expect(screen.getByText("أضف رقمه المدني في بطاقته، ثم افتح طلب عضويته")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "فتح طلب عضوية" })).toBeNull();
+    });
+
+    it("وطلبه المفتوح يُقال «قيد المراجعة»، ومن لا يملك الإضافة لا يرى الزرّ", () => {
+        h.user = { person: { clubManagement: { role: "2", club: { id: "c1" } } }, permission: { assembly: "1" } };
+        h.membership = { ...h.membership, rows: [
+            row({ id: "p3", transfer_gap: "pending", transfer_in: "tr-3" }),
+            row({ id: "p4", full_name: "آخر", transfer_gap: "missing", transfer_in: "tr-4" }),
+        ] };
+        show();
+        expect(screen.getByText("طلب عضويته قيد المراجعة — يُكمل فريقه المستندات")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "فتح طلب عضوية" })).toBeNull();
+    });
+
+    it("و«السابقون» قائمةٌ مستقلة: سابق — انتقل إلى نادي X، وتُبحث بالاسم", async () => {
+        h.former = [
+            { id: "f1", first_name: "راحل", second_name: "بن", third_name: "علي", tribe: "التجريبي", card_number: "70009999", membership_number: "5", left_at: "2026-12-10", leftToClubName: "نادي الأمل" },
+            { id: "f2", first_name: "مغادر", second_name: "بن", third_name: "سعيد", tribe: "التجريبي", card_number: "70007777", membership_number: "8", left_at: "2026-11-02", leftToClubName: "نادي النور" },
+        ];
+        show();
+        fireEvent.click(screen.getByRole("button", { name: "السابقون" }));
+        await waitFor(() => expect(h.loadFormer).toHaveBeenCalledWith({ variables: { idClub: "c1" } }));
+        expect(screen.getByText("سابق — انتقل إلى نادي الأمل")).toBeInTheDocument();
+        expect(screen.queryByText("سالم التجريبي")).toBeNull();
+        fireEvent.change(screen.getByLabelText("بحث"), { target: { value: "مغادر" } });
+        expect(await screen.findByText("سابق — انتقل إلى نادي النور")).toBeInTheDocument();
+        expect(screen.queryByText("سابق — انتقل إلى نادي الأمل")).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "الحاليون" }));
+        expect((await screen.findAllByText("سالم التجريبي")).length).toBeGreaterThan(0);
     });
 });

@@ -7,6 +7,7 @@ import { callerClubId } from "../../Helpers/clubScope.mjs";
 import {
     kindLabel, membershipCounts, membershipOrder, normalizeMembershipFilters, searchPatterns,
 } from "../../Helpers/membership.mjs";
+import { transferGaps } from "../../Helpers/transferMembership.mjs";
 
 const { QueryTypes } = sequelize;
 
@@ -42,7 +43,7 @@ const UNION_SQL = `
            t.id, t.name, a.createdAt
     FROM assemblies a
     LEFT JOIN teams t ON t.id = a.id_team AND t.deletedAt IS NULL
-    WHERE a.deletedAt IS NULL AND a.id_club = :club
+    WHERE a.deletedAt IS NULL AND a.id_club = :club AND a.left_at IS NULL
 `;
 
 // ما في سجلّ العضوية يسبق ما في بطاقة اللاعب: هو ما يعدّله النادي ويستورده، ولولا
@@ -169,6 +170,13 @@ export const resolvers = {
                             GROUP BY membership.kind`),
                 ]);
 
+                // «عضويته غير مكتملة» لمن انتقل إلى النادي انتقالاً دائماً (2026-12-27). شارةٌ لا تمنع
+                // شيئاً، وتعذّرها لا يُسقط الصفحة.
+                const gaps = await transferGaps(idClub, rows).catch((error) => {
+                    logger.error(`Membership.transferGaps: ${error?.message || error}`);
+                    return new Map();
+                });
+
                 return {
                     total: Number(totals?.[0]?.total) || 0,
                     unregistered: Number(totals?.[0]?.unregistered) || 0,
@@ -176,7 +184,11 @@ export const resolvers = {
                     page: filters.page,
                     limit: filters.limit,
                     counts: membershipCounts(counts),
-                    rows: rows.map(toRow),
+                    rows: rows.map((row) => ({
+                        ...toRow(row),
+                        transfer_gap: gaps.get(row.identity)?.gap || null,
+                        transfer_in: gaps.get(row.identity)?.transfer || null,
+                    })),
                 };
             } catch (error) {
                 logger.error(`Membership.clubMembership: ${error?.message || error}`);

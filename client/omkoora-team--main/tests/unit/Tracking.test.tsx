@@ -311,6 +311,38 @@ describe("صفحة تتبّع الطلبات (الفريق)", () => {
             expect(screen.getByText(/ثم اضغط «إعادة إرسال الطلب»/)).toBeInTheDocument();
         });
 
+        // ما عند النادي في تبويبه.
+        const openAtClub = async () => {
+            renderPage();
+            fireEvent.click(await screen.findByText("عند النادي"));
+            fireEvent.click((await screen.findAllByRole("button", { name: "تتبّع الطلب" }))[0]);
+        };
+
+        // طلب العضوية الذي فتحه انتقالٌ دائم بالبيانات الأساسية وحدها (2026-12-27).
+        it("وما نقص من الملف يُقال «أكمل المستندات» ومن أين", async () => {
+            const opened = memberFlow({
+                stage: "submitted", label: "مقدم من الفريق", reason: null, actor: "club",
+                actions: [{ to: "cancelled", label: "إلغاء الطلب", needsReason: false }],
+                file: { photo: "p.png", fields: [], documents: [], missing: ["استمارة طلب العضوية"] },
+            });
+            h.flowsResult = { data: { myRequestFlows: [opened] }, loading: false };
+            h.flowResult = { data: { requestFlow: opened }, loading: false };
+            await openAtClub();
+
+            expect(await screen.findByText("أكمل المستندات")).toBeInTheDocument();
+            expect(screen.getByText("استمارة طلب العضوية — أرفقها من «تعديل البيانات والمرفقات»، ثم يراجع النادي الطلب.")).toBeInTheDocument();
+            expect(screen.getByRole("button", { name: "تعديل البيانات والمرفقات" })).toBeInTheDocument();
+        });
+
+        it("والملف المكتمل لا يُنبَّه عليه", async () => {
+            const complete = memberFlow({ stage: "submitted", reason: null, actor: "club", file: { photo: "p.png", fields: [], documents: [], missing: [] } });
+            h.flowsResult = { data: { myRequestFlows: [complete] }, loading: false };
+            h.flowResult = { data: { requestFlow: complete }, loading: false };
+            await openAtClub();
+            expect(await screen.findByRole("button", { name: "تعديل البيانات والمرفقات" })).toBeInTheDocument();
+            expect(screen.queryByText("أكمل المستندات")).toBeNull();
+        });
+
         it("والزرّ يفتح نافذة العضو بسجلّه", async () => {
             h.flowsResult = { data: { myRequestFlows: [memberFlow()] }, loading: false };
             h.flowResult = { data: { requestFlow: memberFlow() }, loading: false };

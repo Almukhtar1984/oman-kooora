@@ -7,7 +7,8 @@ export const typeDefs = gql`
         # (كانت عامّة — 2026-12-08)، والمحلِّل يحصرها في نادي المستدعي أو فريقه.
         # تطبيق الطباعة يصلها بتوكن الطباعة (openPrint).
         assembly(id: ID): Assembly @auth(requires: user)
-        allAssemblyClub(idClub: ID): [Assembly!] @auth(requires: user)
+        # الأعضاء الحاليون؛ وformer: true للسابقين وحدهم — من انتقل منه انتقالاً دائماً (2026-12-27).
+        allAssemblyClub(idClub: ID, former: Boolean): [Assembly!] @auth(requires: user)
         # withClubMembers: also include the club's membership records for the
         # team's players / staff / members (matched by civil ID).
         allAssemblyTeam(idTeam: ID, withClubMembers: Boolean): [Assembly!] @auth(requires: user)
@@ -91,6 +92,9 @@ export const typeDefs = gql`
         membership_date:    Date @date(format: "yyyy-MM-dd")
         gender:             Gander
         subscription_date:  Date @date(format: "yyyy-MM-dd")
+        # العضو السابق: يوم اعتماد انتقاله الدائم، والنادي الذي انتقل إليه (2026-12-27).
+        left_at:            Date @date(format: "yyyy-MM-dd")
+        leftToClubName:     String
 
         createdAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")
         updatedAt:  Date  @date(format: "yyyy-MM-dd HH:mm:ss")

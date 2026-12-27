@@ -66,7 +66,7 @@ check("حساب الدوري لا يقرأ، برسالة الاطلاع", membe
 // ── المخطّط والمحلِّل ─────────────────────────────────────────────────────
 const backend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const schema = readFileSync(path.join(backend, "src/Graphql/Schemas/Assembly.mjs"), "utf8");
-for (const name of ["assembly(id: ID): Assembly", "allAssemblyClub(idClub: ID): [Assembly!]",
+for (const name of ["assembly(id: ID): Assembly", "allAssemblyClub(idClub: ID, former: Boolean): [Assembly!]",
     "allAssemblyTeam(idTeam: ID, withClubMembers: Boolean): [Assembly!]"]) {
     const line = schema.split("\n").find((l) => l.includes(name)) || "";
     check(`${name.split("(")[0]} بحساب (@auth غير معلَّق)`, /\)\s*:?.*\s@auth\(requires: user\)/.test(line) && !line.includes("#@auth"), true);

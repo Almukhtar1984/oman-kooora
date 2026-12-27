@@ -284,7 +284,7 @@ export const planMemberSheet = ({ rows = [], members = [] } = {}) => {
         if (card && !byCard.has(card)) byCard.set(card, member);
         if (number && !byNumber.has(number)) byNumber.set(number, member);
         const name = nameKey(fullName(member));
-        if (!member.deleted && name) byName.set(name, [...(byName.get(name) || []), member]);
+        if (!member.deleted && !member.left && name) byName.set(name, [...(byName.get(name) || []), member]);
     });
 
     const plan = { create: [], update: [], unchanged: 0, issues: [] };
@@ -325,6 +325,8 @@ export const planMemberSheet = ({ rows = [], members = [] } = {}) => {
 
         if (member) {
             if (member.deleted) return skip("عضوٌ محذوف من العضوية — أضفه من «إضافة عضو» إن أردت إعادته");
+            // سجلّه باقٍ ورقمه له، ولا سجلّ ثانٍ له في النادي (2026-12-27).
+            if (member.left) return skip("عضوٌ سابق انتقل إلى نادٍ آخر — تعود عضويته برقمه إن عاد بانتقالٍ دائم");
             if (!earnsNumber(member.status)) return skip("له طلب تسجيل لم يُعتمد بعد — يُقرَّر من «الطلبات»");
             if (memberLine.has(member.id)) return skip(`مكرّر في الملف مع الصف ${memberLine.get(member.id)}`);
             memberLine.set(member.id, row.line);

@@ -155,6 +155,8 @@ export const attachToTeamProblem = (caller = {}, member = null, team = null, liv
     } else {
         return { code: "FORBIDDEN_ROLE", message: "ضمّ العضو إلى فريق من صلاحية النادي" };
     }
+    // عضوٌ سابق انتقل انتقالاً دائماً (2026-12-27): ليس عضواً في هذا النادي ليُضمّ إلى فرقه.
+    if (member.left) return { code: "MEMBER_LEFT_CLUB", message: "عضوٌ سابق انتقل إلى نادٍ آخر — تعود عضويته إن عاد بانتقالٍ دائم" };
     if (same(member.id_team, team.id)) return { code: "ALREADY_IN_TEAM", message: "العضو في هذا الفريق أصلاً" };
     if (member.id_team) return { code: "IN_ANOTHER_TEAM", message: "العضو في فريقٍ آخر — النقل بين الفرق بطلب انتقال" };
     const other = (liveTeams || []).find((t) => t && !same(t.id, team.id));

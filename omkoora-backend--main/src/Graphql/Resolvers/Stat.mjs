@@ -106,7 +106,8 @@ export const resolvers = {
           Players.findAll({ attributes: ["id", "id_team", "id_person", "class", "status"] }),
           Members.findAll({ attributes: ["id", "id_team", "id_person"] }),
           TechnicalApparatus.findAll({ attributes: ["id", "id_team", "id_person"] }),
-          Assembly.findAll({ attributes: ["id", "id_club", "id_team", "card_number"] }),
+          // الأعضاء الحاليون: السابق (انتقل انتقالاً دائماً) يُعدّ في ناديه الجديد لا القديم.
+          Assembly.findAll({ where: { left_at: null }, attributes: ["id", "id_club", "id_team", "card_number"] }),
           ClubManagement.findAll({ attributes: ["id", "id_club", "id_person"] }),
           User.findAll({ attributes: ["role"] }),
           Stadium.findAll({ attributes: ["id_team"] }),
@@ -310,7 +311,10 @@ export const resolvers = {
             hasTeams ? Members.findAll({ where: inTeams, attributes: ["id", "id_person"] }) : [],
             hasTeams ? TechnicalApparatus.findAll({ where: inTeams, attributes: ["id", "id_person"] }) : [],
             Assembly.findAll({
-              where: hasTeams ? { [Op.or]: [{ id_club: club.id }, { id_team: { [Op.in]: teamIds } }] } : { id_club: club.id },
+              where: {
+                ...(hasTeams ? { [Op.or]: [{ id_club: club.id }, { id_team: { [Op.in]: teamIds } }] } : { id_club: club.id }),
+                left_at: null,
+              },
               attributes: ["id", "card_number"],
             }),
             ClubManagement.findAll({ where: { id_club: club.id }, attributes: ["id", "id_person"] }),

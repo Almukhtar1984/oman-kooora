@@ -21,6 +21,8 @@ export const typeDefs = gql`
         # نقل الطلب إلى مرحلته التالية. الرفض والإعفاء لا يمرّان بلا سبب،
         # والمطالبة بالرسوم تسمّي مبلغها (يُقترح من قائمة أسعار النادي).
         advanceRequestFlow(id: ID!, to: String!, reason: String, amount: Float): RequestFlowResult @auth(requires: user)
+        # «فتح طلب عضوية» لمن انتقل إلى ناديك انتقالاً دائماً ولم تُفتح عضويته (2026-12-27).
+        openTransferMembership(id_transfer: ID!): statusUpdate @auth(requires: user)
     }
 
     type RequestFlowStage {

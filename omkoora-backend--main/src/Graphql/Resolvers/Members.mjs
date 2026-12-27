@@ -34,6 +34,7 @@ const {Op, col} = sequelize;
 const classifyAssemblyMember = async ({ id, toType, content, context }) => {
     const assembly = await Assembly.findByPk(id);
     if (!assembly) throw new ApolloError("العضو غير موجود", "RECORD_NOT_FOUND");
+    if (assembly.left_at) throw new ApolloError("عضوٌ سابق انتقل إلى نادٍ آخر — لا يُصنَّف في فريق", "MEMBER_LEFT_CLUB");
 
     // الفريق يصنّف أعضاءه هو، والنادي أعضاء فرقه.
     const myTeam = await callerTeamId(context);

@@ -12,6 +12,7 @@ import { unsettledCounterFees } from "./requestFlow.mjs";
 import { CreateNotificationTeam } from "./Notification.mjs";
 import { nextMembershipNumber } from "./membershipNumber.mjs";
 import { muscatDate } from "./omanTime.mjs";
+import { markMemberLeft, movedPerson, permanentMove } from "./transferMembership.mjs";
 
 /** اللاعب أو عضو الجهاز الفني الذي يخصّه الانتقال. */
 const subjectOf = (transfer) => {
@@ -55,12 +56,22 @@ const finalizeTransfer = async (flow) => {
     if (!transfer) return;
     const subject = subjectOf(transfer);
 
-    // تاريخ الانتقال هو تاريخ اعتماده — لا يكتبه أحد.
-    await transfer.update({ status: "accepted", date_start: transfer.date_start || muscatDate() });
-    await subject.Model.update(
-        { status: "accepted", id_team: transfer.id_team_to },
-        { where: { id: subject.id } },
-    );
+    // الانتقال الدائم بين ناديين: سجلّ عضويته في النادي المُرسِل يصير «سابقاً» في المعاملة
+    // نفسها التي ينتقل فيها (2026-12-27). وطلب عضويته في النادي المستقبِل يُفتح بعدها
+    // (openTransferMembership)، وفشله لا يُسقط الاعتماد.
+    const move = await permanentMove(transfer);
+    const card = move ? (await movedPerson(transfer)).card : null;
+    const today = muscatDate();
+
+    await db.transaction(async (transaction) => {
+        // تاريخ الانتقال هو تاريخ اعتماده — لا يكتبه أحد.
+        await transfer.update({ status: "accepted", date_start: transfer.date_start || today }, { transaction });
+        await subject.Model.update(
+            { status: "accepted", id_team: transfer.id_team_to },
+            { where: { id: subject.id }, transaction },
+        );
+        if (move && card) await markMemberLeft({ card, from: move.from, to: move.to, today, transaction });
+    });
     if (transfer.transition_type === "loan" && transfer.id_team_from) {
         void CreateNotificationTeam("loan", "accepted", transfer.id_team_from, subject.id, subject.type);
     }

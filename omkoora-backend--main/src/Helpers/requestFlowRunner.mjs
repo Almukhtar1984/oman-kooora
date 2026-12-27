@@ -31,6 +31,7 @@ import {
 
 const { Op } = sequelize;
 import { outcomeBlocker, performOutcome } from "./requestOutcomes.mjs";
+import { permanentMove, prepareTransferMember } from "./transferMembership.mjs";
 
 // السجلّ الذي يحمل الحالة القديمة لكل نوع طلب.
 const ENTITY_MODELS = {
@@ -385,6 +386,12 @@ export const advanceFlow = async ({
             return { ok: false, code: "OUTCOME_FAILED", message: "تعذّر تنفيذ الطلب — لم يتغيّر شيء" };
         }
 
+        // انتقالٌ دائم بين ناديين اعتُمد: عضويته في النادي المستقبِل على الطريق. لا ترمي، وفشلها
+        // لا يُسقط الاعتماد — تبقى الشارة، وللنادي «فتح طلب عضوية».
+        const membership = outcome === "finalize"
+            ? await membershipAfterMove(current.entity_id, { id_user })
+            : null;
+
         if (to === APPROVED && current.request_type === "team_registration") {
             await certifyRegistration(current, { payment, id_user });
         }
@@ -421,10 +428,82 @@ export const advanceFlow = async ({
 
         void announce(current, { payment: withdrawn ? null : payment, acceptedNow, withdrawn, returned: returning });
 
-        return { ok: true, flow: current, payment, stage: to, label: stageLabelFor(to, current) };
+        return { ok: true, flow: current, payment, stage: to, label: stageLabelFor(to, current), membership };
     } catch (error) {
         logger.error(`requestFlow.advanceFlow: ${error?.message || error}`);
         return { ok: false, code: "FLOW_FAILED", message: "تعذّر تنفيذ الإجراء" };
+    }
+};
+
+const fullNameOf = (row) => [row?.first_name, row?.second_name, row?.third_name, row?.tribe]
+    .filter((part) => String(part ?? "").trim()).join(" ");
+
+/**
+ * العضوية بعد الانتقال الدائم (2026-12-27): سجلّه في النادي المستقبِل (transferMembership)،
+ * وطلب «تسجيل عضو جديد» على الطريق العادي — أو طلبه القديم من جديد إن عاد إلى ناديه.
+ * يُستدعى بعد الاعتماد النهائي، ومن زرّ النادي «فتح طلب عضوية» للانتقالات القديمة.
+ * لا يرمي أبداً.
+ * @returns {Promise<{ok:boolean, code?:string, message?:string, reactivated?:boolean, flow?:object}>}
+ */
+export const openTransferMembership = async (transfer, { id_user = null, actor = "system" } = {}) => {
+    let created = null;
+    try {
+        const move = transfer?.status === "accepted" ? await permanentMove(transfer) : null;
+        if (!move) {
+            return { ok: false, code: "NOT_PERMANENT_MOVE", message: "ليس انتقالاً دائماً معتمداً إلى ناديك — لا يفتح عضوية" };
+        }
+        const prepared = await prepareTransferMember(transfer, move);
+        if (!prepared.ok) return prepared;
+        const { member, reactivated } = prepared;
+        if (prepared.created) created = member;
+
+        const note = reactivated
+            ? "عاد بانتقالٍ دائم — تعود عضويته برقمه نفسه بعد اعتماد طلبه"
+            : "عضويةٌ بعد انتقالٍ دائم من نادٍ آخر — يُكمل الفريق استمارة العضوية والمستندات";
+        let flow = await RequestFlow.findOne({ where: { entity_type: "assembly", entity_id: member.id } });
+        if (flow) {
+            // طلبه القديم نفسه من أوله: طلبٌ واحد لكل سجلّ، وخطّه يحفظ ما مضى.
+            await flow.update({
+                request_type: "member_registration", stage: SUBMITTED, id_club: move.to, id_team: transfer.id_team_to,
+                reason: null, fee_waived: false, id_payment: null,
+            });
+            await addEvent(flow, { stage: SUBMITTED, note, actor, id_user });
+            await mirrorLegacy(flow);
+        } else {
+            flow = await openFlow({
+                request_type: "member_registration", entity_type: "assembly", entity_id: member.id,
+                id_club: move.to, id_team: transfer.id_team_to, actor, id_user, note,
+            });
+            if (!flow) throw new Error("FLOW_NOT_OPENED");
+        }
+
+        const name = fullNameOf(member);
+        void CreateDirectNotification({
+            id_team: transfer.id_team_to,
+            body: `انتقل ${name} إلى فريقك انتقالاً دائماً — فُتح له طلب عضوية في النادي: أكمل استمارة العضوية والمستندات من «الطلبات»`,
+        });
+        void CreateDirectNotification({
+            id_club: move.to,
+            body: `طلب عضوية بعد انتقالٍ دائم: ${name}${reactivated ? " (عائدٌ برقم عضويته)" : ""} — يُكمل فريقه المستندات، ثم مراجعتك`,
+        });
+        return { ok: true, flow, reactivated: Boolean(reactivated) };
+    } catch (error) {
+        logger.error(`requestFlow.openTransferMembership: ${error?.message || error}`);
+        // سجلٌّ بلا طلب لا يراه أحد: لا يُترك.
+        if (created) await created.destroy({ force: true }).catch(() => {});
+        return { ok: false, code: "MEMBERSHIP_FAILED", message: "تعذّر فتح طلب العضوية — أعد المحاولة بـ«فتح طلب عضوية»" };
+    }
+};
+
+/** بعد الاعتماد النهائي لطلب انتقال: عضويته إن كان انتقالاً دائماً بين ناديين، وإلا null. */
+const membershipAfterMove = async (idTransfer, { id_user }) => {
+    try {
+        const transfer = await Transfer.findByPk(idTransfer);
+        if (!transfer || !(await permanentMove(transfer))) return null;
+        return await openTransferMembership(transfer, { id_user });
+    } catch (error) {
+        logger.error(`requestFlow.membershipAfterMove: ${error?.message || error}`);
+        return { ok: false, code: "MEMBERSHIP_FAILED", message: "تعذّر فتح طلب العضوية" };
     }
 };
 
@@ -439,8 +518,9 @@ const reopenBlocker = async (flow) => {
         if (!row) return { code: "RECORD_DELETED", message: "سجلّ العضو محذوف — لا يُعاد فتح طلبه" };
         const card = String(row.card_number || "").trim();
         if (card) {
-            const twins = await Assembly.findAll({ where: { card_number: card }, attributes: ["id", "status", "id_club"] });
-            if (twins.some((other) => other.id !== row.id && ACTIVE.includes(other.status))) {
+            const twins = await Assembly.findAll({ where: { card_number: card }, attributes: ["id", "status", "id_club", "left_at"] });
+            // والسجلّ «السابق» في نادٍ انتقل منه ليس عضويةً فعّالة.
+            if (twins.some((other) => other.id !== row.id && !other.left_at && ACTIVE.includes(other.status))) {
                 return { code: "CARD_ACTIVE_ELSEWHERE", message: "لصاحب هذا الرقم المدني عضويةٌ أخرى فعّالة — لا يُعاد فتح طلبه" };
             }
         }

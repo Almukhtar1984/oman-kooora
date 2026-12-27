@@ -67,6 +67,11 @@ export const typeDefs = gql`
         date_birth:         String
         team_id:            ID
         team_name:          String
+        # «عضويته غير مكتملة» لمن انتقل إلى النادي انتقالاً دائماً (2026-12-27):
+        # no_card | missing | pending | rejected — وفارغ لمن عضويته مكتملة أو لم ينتقل.
+        transfer_gap:       String
+        # الانتقال الذي جاء به — لزرّ «فتح طلب عضوية» (openTransferMembership).
+        transfer_in:        ID
         createdAt:          String
     }
 `;

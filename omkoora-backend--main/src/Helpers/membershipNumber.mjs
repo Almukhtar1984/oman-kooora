@@ -108,7 +108,7 @@ export const numberUnnumberedMembers = async (db) => db.transaction({
     const rows = await db.query(
         `SELECT id, id_club FROM assemblies
          WHERE deletedAt IS NULL AND id_club IS NOT NULL AND membership_number IS NULL
-           AND (status IS NULL OR status = 'accepted')
+           AND (status IS NULL OR status = 'accepted') AND left_at IS NULL
          ORDER BY COALESCE(membership_date, DATE(createdAt)), createdAt, id`,
         { type: QueryTypes.SELECT, transaction },
     );

@@ -273,16 +273,21 @@ const dup = (stage, status = "rejected") => {
     server.load({ ...seed(), Assembly: [member("m-adult", ADULT, { status })], RequestFlow: stage ? [memberFlow("m-adult", stage)] : [] });
     return duplicateMemberMessage({ ...server.row("Assembly", "m-adult"), team: { name: "الأول" } }, "a1");
 };
-check("أُرجع للتعديل / مغلق / بانتظار النادي / معتمد / فريقٌ آخر", [
+check("أُرجع للتعديل / مغلق / بانتظار النادي / معتمد / فريقٌ آخر من النادي / نادٍ آخر / سابق", [
     await dup("rejected_initial"), await dup("cancelled"), await dup("rejected_final"), await dup("submitted", "waiting_club"), await dup("approved", "accepted"),
-    await duplicateMemberMessage({ id: "z", id_team: "b1", team: { name: "فريق ب" } }, "a1"),
+    await duplicateMemberMessage({ id: "z", id_team: "a2", team: { name: "الثاني" } }, "a1"),
+    // لا يُسمّى النادي الآخر ولا فريقه (2026-12-27): من يكتب رقماً مدنياً لا يعرف منه نادي صاحبه.
+    await duplicateMemberMessage({ id: "z", id_team: "b1", team: { name: "فريق ب" } }, "a1", { sameClub: false }),
+    await duplicateMemberMessage({ id: "z", id_team: "a1", left_at: "2026-12-01" }, "a1"),
 ], [
     "أعاد النادي طلب هذا العضو إليك للتعديل — عدّله وأعد إرساله من «الطلبات»",
     "طلب هذا العضو ملغى — لا يُسجَّل من جديد، واطلب من النادي «إعادة فتح الطلب»",
     "طلب هذا العضو مرفوض نهائياً — لا يُسجَّل من جديد، واطلب من النادي «إعادة فتح الطلب»",
     "صاحب هذا الرقم المدني سجّلته من قبل وطلبه بانتظار النادي — تابعه من «الطلبات»",
     "صاحب هذا الرقم المدني عضوٌ معتمد في فريقك",
-    "صاحب هذا الرقم المدني عضوٌ مسجَّل في فريق ب",
+    "صاحب هذا الرقم المدني عضوٌ في فريقٍ آخر من ناديكم",
+    "هذا الرقم المدني مسجّل في نادٍ آخر. إن انتقل إليكم انتقالاً دائماً تُفتح عضويته عند اعتماد الانتقال",
+    "صاحب هذا الرقم المدني عضوٌ سابق في ناديكم انتقل إلى نادٍ آخر — تعود عضويته برقمه إن عاد إليكم بانتقالٍ دائم",
 ]);
 
 // ══ 5) البحث بالرقم المدني ══

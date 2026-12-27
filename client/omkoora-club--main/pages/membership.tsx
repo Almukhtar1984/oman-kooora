@@ -8,11 +8,13 @@ import { Notyf } from "notyf";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import dayjs from "dayjs";
 
-import { useAddClubPeopleToAssembly, useClubMembership, useClubMembershipExport } from "../graphql";
+import { useAddClubPeopleToAssembly, useClubMembership, useClubMembershipExport, useOpenTransferMembership } from "../graphql";
 import useStore from "../store/useStore";
 import DataState from "../components/Loading/DataState";
 import Modal from "../components/Modal/Modal";
 import { UploadAssemblyBySheetModal } from "../components/Modal/UploadAssemblyBySheetModal";
+import { TransferGap } from "../components/Membership/TransferGap";
+import { FormerMembers } from "../components/Membership/FormerMembers";
 import { unifiedRow, writeExcel } from "../lib/helpers/export";
 import {
     defaultDirection, DIRECTION_LABELS, MEMBER_SORTS, MemberSort, SortDirection, SUBSCRIPTION_LABELS, SubscriptionState,
@@ -83,6 +85,10 @@ export default function Membership() {
     const [openImport, setOpenImport] = useState(false);
     const [openAddPeople, setOpenAddPeople] = useState(false);
     const [exporting, setExporting] = useState(false);
+    // «السابقون»: من انتقل من النادي انتقالاً دائماً (2026-12-27) — قائمةٌ مستقلة لا تُعدّ.
+    const [former, setFormer] = useState(false);
+    const [openingId, setOpeningId] = useState<string | null>(null);
+    const [openMembership] = useOpenTransferMembership();
 
     const [getMembership, { data, previousData, loading, error }] = useClubMembership();
     const [getExport] = useClubMembershipExport();
@@ -142,6 +148,21 @@ export default function Membership() {
             notify("error", "تعذّر تصدير القائمة — حاول مرة أخرى");
         } finally {
             setExporting(false);
+        }
+    };
+
+    // «فتح طلب عضوية» لمن انتقل إلى النادي انتقالاً دائماً ولم تُفتح عضويته.
+    const onOpenMembership = async (idTransfer?: string | null) => {
+        if (!idTransfer) return;
+        setOpeningId(idTransfer);
+        try {
+            const { data: result } = await openMembership({ variables: { id_transfer: idTransfer } });
+            notify("success", result?.openTransferMembership?.message || "فُتح طلب العضوية");
+            load();
+        } catch (failure: any) {
+            notify("error", failure?.message || "تعذّر فتح طلب العضوية — حاول مرة أخرى");
+        } finally {
+            setOpeningId(null);
         }
     };
 
@@ -247,7 +268,16 @@ export default function Membership() {
                     </Tooltip>
                 </Group>
 
-                <Group position="right" mb="md" spacing="xs">
+                <Group position="apart" mb="md" spacing="xs">
+                <Button.Group>
+                    <Button size="xs" variant={former ? "default" : "filled"} onClick={() => setFormer(false)} aria-pressed={!former}>
+                        الحاليون
+                    </Button>
+                    <Button size="xs" variant={former ? "filled" : "default"} onClick={() => setFormer(true)} aria-pressed={former}>
+                        السابقون
+                    </Button>
+                </Button.Group>
+                {!former && (
                 <Chip.Group
                     value={kind || "all"}
                     onChange={(value: any) => setKind(value === "all" ? null : value)}
@@ -259,7 +289,10 @@ export default function Membership() {
                         </Chip>
                     ))}
                 </Chip.Group>
+                )}
                 </Group>
+
+                {former ? <FormerMembers idClub={idClub} search={search} /> : (<>
 
                 {error && !loading && (
                     <Alert mb="md" color="red" variant="light" icon={<X />}>
@@ -302,7 +335,15 @@ export default function Membership() {
                                                     {!row.registered ? "ليس في السجلّ" : row.status === "waiting" ? "عند الاعتماد" : "—"}
                                                 </Text>}
                                         </td>
-                                        <td><Text size="sm" weight={600} color="gray.8">{row.full_name || "—"}</Text></td>
+                                        <td>
+                                            <Text size="sm" weight={600} color="gray.8">{row.full_name || "—"}</Text>
+                                            <TransferGap
+                                                gap={row.transfer_gap}
+                                                canOpen={canAdd}
+                                                opening={openingId === row.transfer_in}
+                                                onOpen={() => onOpenMembership(row.transfer_in)}
+                                            />
+                                        </td>
                                         <td><Text size="sm" color="gray.7">{row.label || "—"}</Text></td>
                                         <td><Text size="sm" color="gray.6">{row.card_number || "—"}</Text></td>
                                         <td><Text size="sm" color="gray.6">{row.team_name || "—"}</Text></td>
@@ -332,6 +373,7 @@ export default function Membership() {
                         <Pagination total={pages} value={page} onChange={setPage} />
                     </Group>
                 )}
+                </>)}
 
                 <Stack spacing={2} mt="sm">
                     <Text size="xs" color="gray.5">

@@ -310,6 +310,8 @@ Attachment.belongsTo(Request, { foreignKey: { name: 'id_request' }, onDelete: 'C
 // Club 1 * Assembly
 Club.hasOne(Assembly, { foreignKey: { name: 'id_club' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })
 Assembly.belongsTo(Club, { foreignKey: { name: 'id_club' }, onDelete: 'CASCADE', onUpdate: 'CASCADE'  });
+// النادي الذي انتقل إليه العضو السابق — للعرض وحده، بلا قيدٍ في القاعدة.
+Assembly.belongsTo(Club, { as: 'leftToClub', foreignKey: { name: 'left_to_club' }, constraints: false });
 
 // Team 1 * Assembly
 Team.hasOne(Assembly, { foreignKey: { name: 'id_team' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' })

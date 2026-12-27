@@ -446,11 +446,11 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
                         where: { id_club: targetClubId },
                         attributes: [
                             "id", "first_name", "second_name", "third_name", "tribe", "card_number", "membership_number", "phone",
-                            "date_birth", "type", "membership_date", "subscription_date", "gender", "status", "deletedAt",
+                            "date_birth", "type", "membership_date", "subscription_date", "gender", "status", "deletedAt", "left_at",
                         ],
                         paranoid: false, raw: true, transaction,
                     });
-                    return planMemberSheet({ rows, members: members.map((m) => ({ ...m, deleted: Boolean(m.deletedAt) })) });
+                    return planMemberSheet({ rows, members: members.map((m) => ({ ...m, deleted: Boolean(m.deletedAt), left: Boolean(m.left_at) })) });
                 };
 
                 const plan = dryRun

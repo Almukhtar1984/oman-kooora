@@ -87,6 +87,17 @@ export default (db, types) => {
             type: types.DATEONLY,
             allowNull: true
         },
+        // الانتقال الدائم (2026-12-27): يوم اعتماد الانتقال الذي خرج به من هذا النادي، والنادي
+        // الذي انتقل إليه. NULL: عضوٌ حالي. السابق لا يُعدّ في الأعضاء ولا في الرسوم، ويظهر في
+        // ناديه القديم «سابق — انتقل إلى نادي X». ويُعاد سجلّه نفسه برقمه إن عاد بانتقالٍ دائم.
+        left_at: {
+            type: types.DATEONLY,
+            allowNull: true
+        },
+        left_to_club: {
+            type: types.UUID,
+            allowNull: true
+        },
     },{
         timestamps: true,
         createdAt: true,

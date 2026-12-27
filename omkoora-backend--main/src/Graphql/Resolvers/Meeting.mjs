@@ -378,7 +378,8 @@ export const candidates = async (scope, wanted = null) => {
             ? { id_club: scope.id, id_team: null, ...notRejected(["waiting_club"]) }
             : { id_team: scope.id, ...notRejected(["waiting_club"]) };
         const rows = await Assembly.findAll({
-            where: { ...where, ...idFilter("assembly") },
+            // العضو السابق (انتقل انتقالاً دائماً) لا يُدعى إلى اجتماعات ناديه القديم.
+            where: { ...where, ...idFilter("assembly"), left_at: null },
             attributes: ["id", "first_name", "second_name", "third_name", "tribe", "type"],
             limit: ASSEMBLY_LIMIT, raw: true,
         });
