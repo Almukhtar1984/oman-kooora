@@ -26,6 +26,9 @@ export const typeDefs = gql`
         # النادي يسحب مطالبةً لم تُدفع بعد (مكررة أو خاطئة) — حذفٌ ناعم، ويُبلَّغ الفريق.
         # ومطالبة طلبٍ على المسار تُسحب بإلغاء طلبها لا من هنا.
         withdrawRequestPayment(id: ID!, reason: String): statusUpdate @auth(requires: user)
+        # النادي صاحب المطالبة يعدّل مبلغاً خاطئاً بسببٍ يُكتب: في الانتظار رفعاً أو خفضاً، وبعد
+        # رفع الإيصال خفضاً فقط. لا المعتمدة ولا المدفوعة إلكترونياً.
+        updateRequestPaymentAmount(id: ID!, amount: Float!, reason: String!): statusUpdate @auth(requires: user)
         # الفريق يرفع الإيصال ورقمه المرجعي بعد الدفع.
         submitPaymentReceipt(id: ID!, reference_number: String!, receipt: Upload, amount: Float): statusUpdate @auth(requires: user)
         # الفريق يسدّد عدّة مطالبات بتحويلٍ واحد — موسم المسابقات: ثلاث إعارات

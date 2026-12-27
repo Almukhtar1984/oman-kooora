@@ -3,9 +3,13 @@ import { ApolloError } from 'apollo-server-express';
 import DB from "../../Config/DBContact.mjs";
 import logger from "../../Config/logger.mjs";
 import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
-import { ActionLog, Club, ClubFee, Person, PlayerRelease, Players, RequestPayment, Team, Transfer } from '../../Models/index.mjs';
+import {
+    ActionLog, Club, ClubFee, PaymentTransaction, Person, PlayerRelease, Players, RequestFlowEvent, RequestPayment, Team,
+    Transfer,
+} from '../../Models/index.mjs';
 import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
-import { onReceiptSubmitted, onReceiptRejected } from "../../Helpers/requestFlowRunner.mjs";
+import { flowFor, onReceiptSubmitted, onReceiptRejected } from "../../Helpers/requestFlowRunner.mjs";
+import { drivesFlow } from "../../Helpers/requestFlow.mjs";
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import {
     FINE, PRICED_TYPES, claimName, claimNote, feeLabel, fineProblem, priceLabel, isFeeType, normalizeAmount,
@@ -13,6 +17,7 @@ import {
     OPEN_CLAIM_STATUSES, splitDuplicateClaims, billingSummary, withdrawVerdict, sameClaimPhrase,
     TEAM_REGISTRATION, claimYearOf, normalizeClaimYear, isPaidOnline, paidOnlineRefusal,
     PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
+    amountChangeVerdict,
 } from "../../Helpers/clubFees.mjs";
 import {
     announceIssued, createPendingCertificate, issueCertificates, logCertificateAction,
@@ -74,6 +79,9 @@ const withLabel = (payment) => ({ ...payment.get({ plain: true }), label: feeLab
 
 // نصّ الإشعار عمودٌ من 255 حرفاً: نصٌّ أطول يُسقط الإشعار كله بصمت.
 const NOTICE_MAX = 255;
+
+// دفعةٌ إلكترونية بدأت ولم يصل إشعارها: ساعة صفحة الدفع وربع ساعة لتأخّر الإشعار.
+const ONLINE_IN_FLIGHT_MS = (60 + 15) * 60 * 1000;
 
 /**
  * مطالبة فريقٍ أو عدّة فرق بالرسوم نفسها — الطريق الواحد للمطالبة اليدوية.
@@ -373,6 +381,57 @@ export const resolvers = {
             } catch (error) {
                 if (error instanceof ApolloError) throw error;
                 logger.error(`ClubFees.withdrawRequestPayment: ${error?.message || error}`);
+                throw new ApolloError(error);
+            }
+        },
+
+        // تعديل مبلغ مطالبةٍ خاطئة (موظف نادٍ، 2026-12-27): للنادي صاحبها، بسببٍ يُكتب.
+        updateRequestPaymentAmount: async (obj, { id, amount, reason }, context) => {
+            try {
+                const payment = await RequestPayment.findByPk(id);
+                const idClub = await callerClubId(context);
+                const verdict = amountChangeVerdict(payment, { role: context?.user?.role, idClub, amount, reason });
+                if (!verdict.ok) throw new ApolloError(verdict.message, verdict.code);
+
+                // دفعٌ إلكتروني بدأ بالمبلغ القديم ولم يصل إشعاره: لا يُعدَّل تحته.
+                const pending = await PaymentTransaction.findAll({ where: { id_payment: payment.id, status: "pending" } });
+                if (pending.some((tx) => Date.now() - new Date(tx.createdAt).getTime() < ONLINE_IN_FLIGHT_MS)) {
+                    throw new ApolloError("الفريق يدفع هذه المطالبة إلكترونياً الآن — انتظر نتيجتها", "PAYMENT_IN_PROGRESS");
+                }
+
+                // الشرط في التحديث نفسه: إيصالٌ رُفع أو اعتمادٌ وقع بين القراءة والكتابة لا يُدهس.
+                const before = Number(payment.amount);
+                const [changed] = await RequestPayment.update(
+                    { amount: verdict.amount },
+                    { where: { id: payment.id, status: payment.status, amount: payment.amount, payment_method: null } },
+                );
+                if (!changed) throw new ApolloError("تغيّرت حال هذه المطالبة للتوّ — حدّث الصفحة", "PAYMENT_CHANGED");
+
+                const why = String(reason).trim();
+                const line = `عُدّل مبلغ ${claimName(payment.fee_type)} من ${before} إلى ${verdict.amount} ر.ع — ${why}`;
+                const flow = payment.entity_id ? await flowFor(payment.entity_type, payment.entity_id, { withEvents: false }) : null;
+                if (flow && drivesFlow(payment, flow)) {
+                    await RequestFlowEvent.create({ id_flow: flow.id, stage: flow.stage, actor: "club", id_user: context?.user?.id || null, note: line.slice(0, 255) });
+                }
+                void CreateDirectNotification({ id_team: payment.id_team, body: line.slice(0, NOTICE_MAX) });
+                await logClubAction(context, {
+                    action_name: "updateRequestPaymentAmount",
+                    action_type: "Update",
+                    entity_type: "RequestPayment",
+                    entity_id: payment.id,
+                    id_team: payment.id_team,
+                    id_club: payment.id_club,
+                    action_variables: `${before} → ${verdict.amount} — ${why}`.slice(0, 255),
+                });
+                return {
+                    status: true,
+                    message: payment.status === "submitted"
+                        ? `خُفض المبلغ إلى ${verdict.amount} ر.ع — والإيصال المرفوع باقٍ، وأُبلغ الفريق`
+                        : `صار المبلغ ${verdict.amount} ر.ع — وأُبلغ الفريق`,
+                };
+            } catch (error) {
+                if (error instanceof ApolloError) throw error;
+                logger.error(`ClubFees.updateRequestPaymentAmount: ${error?.message || error}`);
                 throw new ApolloError(error);
             }
         },

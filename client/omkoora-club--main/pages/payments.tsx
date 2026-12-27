@@ -20,6 +20,8 @@ import { matchesPayment } from "../lib/helpers/paymentSearch";
 import { isRegistrationOver, isTeamActive } from "../lib/helpers/teamRegistration";
 import DataState from "../components/Loading/DataState";
 import { PaidOnline } from "../components/OnlinePayment/PaidOnline";
+import { EditAmount } from "../components/Fees/EditAmount";
+import { amountFieldProps } from "../lib/helpers/amountInput";
 import Modal from "../components/Modal/Modal";
 import useStore from "../store/useStore";
 
@@ -363,6 +365,12 @@ export default function Payments() {
                                                 <Group spacing={4}><FileText size={14} /> الإيصال</Group>
                                             </Anchor>
                                         )}
+                                        {/* مبلغٌ خاطئ يُصحَّح بسببٍ يراه الفريق (2026-12-27). */}
+                                        <EditAmount
+                                            payment={row}
+                                            onDone={(message) => { notyf().success(message || "عُدّل المبلغ"); refresh(); }}
+                                            onError={(message) => notyf().error(message)}
+                                        />
                                     </Box>
 
                                     {/* مطالبةٌ لم تُدفع تُسحب من هنا، إلا مطالبة طلبٍ على المسار:
@@ -515,6 +523,7 @@ export default function Payments() {
                             value={amount}
                             onChange={(value) => setAmount(fines ? value : Number(value) || 0)}
                             rightSection={<Text size="xs" color="gray.5" pr={8}>ر.ع</Text>}
+                            {...amountFieldProps}
                         />
                         <Textarea
                             label={fines ? "سبب الغرامة" : "بيان الطلب"}

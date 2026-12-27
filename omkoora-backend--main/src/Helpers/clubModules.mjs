@@ -113,7 +113,7 @@ export const MODULE_MUTATIONS = {
         "createRequest", "updateRequest", "deleteRequest", "createRequestExternal",
         "createPlayerRelease", "decidePlayerRelease",
         "saveClubFee", "createRequestPayment", "submitPaymentReceipt", "submitPaymentsReceipt", "decidePayment",
-        "createRequestPayments", "withdrawRequestPayment",
+        "createRequestPayments", "withdrawRequestPayment", "updateRequestPaymentAmount",
         // الدفع الإلكتروني (2026-12-21): يسدّد المطالبة نفسها التي يسدّدها الإيصال.
         "startOnlinePayment", "refreshOnlinePayment",
         "advanceRequestFlow",

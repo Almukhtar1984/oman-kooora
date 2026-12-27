@@ -163,4 +163,41 @@ billedWorld({}, { PaymentTransaction: [{ id: "tx-old", id_payment: "claim-adult"
 r = await server.ask(context("manager-a"), ADVANCE, { id: flowRow("m-adult").id, to: "paid_review", reason: "x" });
 check("ودفعٌ معلّقٌ قديم انتهت صفحته: يُعفى", r.data?.advanceRequestFlow?.flow?.stage, "paid_review");
 
+// ══ 3) تعديل مبلغ مطالبةٍ خاطئة ══
+
+const AMOUNT = `mutation ($id: ID!, $amount: Float!, $reason: String!) { updateRequestPaymentAmount(id: $id, amount: $amount, reason: $reason) { status message } }`;
+await world.door("updateRequestPaymentAmount: النادي صاحب المطالبة", AMOUNT, { id: "pay-a1", amount: 8, reason: "خطأ في المبلغ" }, ["manager-a", "helper-a"]);
+
+title("3) تعديل المبلغ: متى، وما أثره");
+const claimRow = (over = {}) => ({ id: "claim-x", fee_type: "member_registration", amount: 5, entity_type: "assembly", entity_id: "m-adult", id_club: A, id_team: "a1", status: "waiting", payment_method: null, ...over });
+const amountWorld = (over = {}, extraRows = {}) => server.load({
+    ...seed(), RequestFlow: [memberFlow("m-adult", "awaiting_payment", { id_payment: "claim-x" })], RequestPayment: [claimRow(over)], ...extraRows,
+});
+const ask = (amount, reason = "خطأ في المبلغ", who = "manager-a") => server.ask(context(who), AMOUNT, { id: "claim-x", amount, reason });
+amountWorld();
+r = await ask(2);
+check("في الانتظار: يُخفض", [r.error, Number(server.row("RequestPayment", "claim-x").amount), r.data?.updateRequestPaymentAmount?.message], [null, 2, "صار المبلغ 2 ر.ع — وأُبلغ الفريق"]);
+check("والفريق يُبلَّغ بالمبلغين", notesTo("a1").some((n) => n.body === "عُدّل مبلغ رسوم العضوية من 5 إلى 2 ر.ع — خطأ في المبلغ"), true);
+check("وسطرٌ في خط الطلب", server.rows("RequestFlowEvent").slice(-1)[0]?.note, "عُدّل مبلغ رسوم العضوية من 5 إلى 2 ر.ع — خطأ في المبلغ");
+check("وسجل العمليات", server.rows("ActionLog").filter((l) => l.action_name === "updateRequestPaymentAmount").map((l) => [l.entity_id, l.action_variables]), [["claim-x", "5 → 2 — خطأ في المبلغ"]]);
+amountWorld();
+check("ويُرفع أيضاً في الانتظار", [(await ask(7)).error, Number(server.row("RequestPayment", "claim-x").amount)], [null, 7]);
+amountWorld({ status: "submitted", receipt: "r.png", reference_number: "TR-1" });
+r = await ask(9);
+check("بعد رفع الإيصال: لا رفع", r.error?.code, "INCREASE_AFTER_RECEIPT");
+r = await ask(3);
+check("والخفض نعم، والإيصال باقٍ", [r.error, Number(server.row("RequestPayment", "claim-x").amount), server.row("RequestPayment", "claim-x").receipt, server.row("RequestPayment", "claim-x").status], [null, 3, "r.png", "submitted"]);
+amountWorld({ status: "accepted" });
+check("والمعتمدة لا تُمسّ", (await ask(3)).error?.code, "PAYMENT_ACCEPTED");
+amountWorld({ status: "submitted", payment_method: "online", gateway_txn_id: "1" });
+check("ولا المدفوعة إلكترونياً", (await ask(3)).error?.code, "PAID_ONLINE");
+amountWorld({ status: "submitted", payment_method: "online_test", gateway_txn_id: "1" });
+check("ولا التجريبية", (await ask(3)).error?.code, "PAID_ONLINE");
+amountWorld({}, { PaymentTransaction: [{ id: "tx-live", id_payment: "claim-x", status: "pending", createdAt: new Date() }] });
+check("ولا تحت دفعٍ إلكتروني بدأ الآن", (await ask(3)).error?.code, "PAYMENT_IN_PROGRESS");
+amountWorld();
+check("ولا بلا سبب، ولا بالمبلغ نفسه، ولا صفراً", [(await ask(3, "  ")).error?.code, (await ask(5)).error?.code, (await ask(0)).error?.code], ["REASON_REQUIRED", "AMOUNT_UNCHANGED", "AMOUNT_INVALID"]);
+check("ولا ناديٍ آخر ولا الفريق", [(await ask(3, "x", "manager-b")).error?.code, (await ask(3, "x", "coach-a1")).error?.code, (await ask(3, "x", "owner")).error?.code],
+    ["FORBIDDEN_PAYMENT_AMOUNT", "FORBIDDEN_PAYMENT_AMOUNT", "FORBIDDEN_PAYMENT_AMOUNT"]);
+
 done();

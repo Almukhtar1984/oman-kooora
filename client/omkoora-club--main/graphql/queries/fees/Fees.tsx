@@ -98,3 +98,13 @@ export const WithdrawRequestPayment = gql`
         }
     }
 `;
+
+// النادي صاحب المطالبة يعدّل مبلغاً خاطئاً بسببٍ يراه الفريق (2026-12-27).
+export const UpdateRequestPaymentAmount = gql`
+    mutation UpdateRequestPaymentAmount($id: ID!, $amount: Float!, $reason: String!) {
+        updateRequestPaymentAmount(id: $id, amount: $amount, reason: $reason) {
+            status
+            message
+        }
+    }
+`;

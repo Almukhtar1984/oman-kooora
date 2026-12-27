@@ -434,6 +434,43 @@ const SUPER_ADMIN = "1";
  * يُمحى. ومطالبة طلبٍ على المسار تُسحب بإلغاء طلبها، وإلا بقي الطلب عالقاً عند
  * «بانتظار السداد» بلا مطالبة.
  */
+/**
+ * تعديل مبلغ مطالبةٍ خاطئة (موظف نادٍ، 2026-12-27) — للنادي صاحبها وحده، بسببٍ يُكتب.
+ *
+ * في «بانتظار الدفع» يُرفع المبلغ أو يُخفض. وبعد رفع الإيصال الخفض وحده، والإيصال يبقى:
+ * رفعُه بعد أن دفع الفريق يجعل إيصاله ناقصاً بلا ذنب. والمعتمدة لا تُمسّ، ولا ما دُفع
+ * إلكترونياً — حقيقياً كان أو تجريبياً — فمبلغه مبلغ البوابة.
+ */
+export const amountChangeVerdict = (payment, { role, idClub, amount, reason } = {}) => {
+    if (!payment) return { ok: false, code: "PAYMENT_NOT_FOUND", message: "المطالبة غير موجودة" };
+    if (String(role) !== CLUB_ADMIN || !idClub || String(idClub) !== String(payment.id_club)) {
+        return { ok: false, code: "FORBIDDEN_PAYMENT_AMOUNT", message: "تعديل المبلغ من صلاحية النادي صاحب المطالبة" };
+    }
+    if (payment.status === PAYMENT_ACCEPTED) {
+        return { ok: false, code: "PAYMENT_ACCEPTED", message: "اعتُمدت هذه المطالبة — لا يُعدَّل مبلغها" };
+    }
+    if (payment.status !== PAYMENT_WAITING && payment.status !== PAYMENT_SUBMITTED) {
+        return { ok: false, code: "PAYMENT_NOT_EDITABLE", message: "لا يُعدَّل مبلغ هذه المطالبة في حالتها" };
+    }
+    if (payment.payment_method === METHOD_ONLINE || payment.payment_method === METHOD_ONLINE_TEST) {
+        return { ok: false, code: "PAID_ONLINE", message: "دُفعت هذه المطالبة إلكترونياً — مبلغها مبلغ البوابة ولا يُعدَّل" };
+    }
+    if (!String(reason ?? "").trim()) {
+        return { ok: false, code: "REASON_REQUIRED", message: "اكتب سبب تعديل المبلغ — يراه الفريق" };
+    }
+    const next = normalizeAmount(amount);
+    if (!(next > 0)) return { ok: false, code: "AMOUNT_INVALID", message: "اكتب مبلغاً صحيحاً أكبر من صفر" };
+    const current = Number(payment.amount);
+    if (next === current) return { ok: false, code: "AMOUNT_UNCHANGED", message: "المبلغ هو نفسه — لا تعديل" };
+    if (payment.status === PAYMENT_SUBMITTED && next > current) {
+        return {
+            ok: false, code: "INCREASE_AFTER_RECEIPT",
+            message: "رفع الفريق إيصاله — يُخفض المبلغ فقط، أو ارفض الإيصال ثم عدّل",
+        };
+    }
+    return { ok: true, amount: next };
+};
+
 export const withdrawVerdict = (payment, { role, idClub } = {}) => {
     if (!payment) {
         return { ok: false, code: "PAYMENT_NOT_FOUND", message: "المطالبة غير موجودة" };

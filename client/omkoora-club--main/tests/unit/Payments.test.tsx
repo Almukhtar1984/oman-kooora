@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // «هذه الخمسون عن أيّ طلب؟».
 
 const h = vi.hoisted(() => ({
+    updateAmount: vi.fn(),
     getPayments: vi.fn(),
     paymentsResult: { data: undefined as any, loading: false },
     getFees: vi.fn(),
@@ -27,6 +28,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../../graphql", () => ({
+    useUpdateRequestPaymentAmount: () => [h.updateAmount, { loading: false }],
     useCertificateSigning: () => [h.getSigning, h.signingResult],
     useRequestPayments: () => [h.getPayments, h.paymentsResult],
     useClubFees: () => [h.getFees, h.feesResult],
@@ -610,5 +612,58 @@ describe("الدفعة التجريبية", () => {
         fireEvent.click(await screen.findByRole("button", { name: "اعتمادها رغم ذلك" }));
         await waitFor(() => expect(h.decide).toHaveBeenCalledTimes(1));
         expect(h.decide.mock.calls[0][0].variables).toEqual({ id: "pay-1", status: "accepted" });
+    });
+});
+
+// تعديل مبلغ مطالبةٍ خاطئة (موظف نادٍ، 2026-12-27).
+describe("تعديل المبلغ", () => {
+    it("في الانتظار: مبلغٌ جديد وسببٌ مطلوب", async () => {
+        h.paymentsResult = { data: { requestPayments: [payment({ status: "waiting", receipt: null, reference_number: null, amount: 5 })] }, loading: false };
+        h.updateAmount.mockImplementation((opts: any) => opts.onCompleted({ updateRequestPaymentAmount: { status: true, message: "صار المبلغ 2 ر.ع — وأُبلغ الفريق" } }));
+        renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: "تعديل المبلغ" }));
+        const input = screen.getByLabelText("المبلغ الصحيح");
+        fireEvent.change(input, { target: { value: "2" } });
+        const save = screen.getByRole("button", { name: "تعديل إلى 2 ر.ع" });
+        expect(save).toBeDisabled();
+        fireEvent.change(screen.getByLabelText(/سبب التعديل/), { target: { value: "العضو تحت 18 سنة" } });
+        expect(save).not.toBeDisabled();
+        fireEvent.click(save);
+        await waitFor(() => expect(h.updateAmount).toHaveBeenCalledTimes(1));
+        expect(h.updateAmount.mock.calls[0][0].variables).toEqual({ id: "pay-1", amount: 2, reason: "العضو تحت 18 سنة" });
+        expect(h.notyfSuccess).toHaveBeenCalledWith("صار المبلغ 2 ر.ع — وأُبلغ الفريق");
+    });
+
+    it("بعد رفع الإيصال: الخفض وحده", async () => {
+        h.paymentsResult = { data: { requestPayments: [payment({ status: "submitted", amount: 50 })] }, loading: false };
+        renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: "تعديل المبلغ" }));
+        expect(screen.getByText(/يُخفض المبلغ فقط/)).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText("المبلغ الصحيح"), { target: { value: "60" } });
+        fireEvent.change(screen.getByLabelText(/سبب التعديل/), { target: { value: "x" } });
+        expect(screen.getByRole("button", { name: /تعديل إلى|تعديل المبلغ/ })).toBeDisabled();
+    });
+
+    it("ولا تعديل للمعتمدة ولا للمدفوعة إلكترونياً", async () => {
+        h.paymentsResult = { data: { requestPayments: [
+            payment({ id: "a", status: "accepted" }),
+            payment({ id: "o", status: "submitted", payment_method: "online", gateway_txn_id: "1" }),
+        ] }, loading: false };
+        renderPage();
+        await screen.findAllByText(/انتقال لاعب/);
+        expect(screen.queryByRole("button", { name: "تعديل المبلغ" })).not.toBeInTheDocument();
+    });
+
+    it("وحقل المبلغ لا تغيّره العجلة، والضغط يحدّد ما فيه", async () => {
+        h.paymentsResult = { data: { requestPayments: [payment({ status: "waiting", receipt: null, amount: 5 })] }, loading: false };
+        renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: "تعديل المبلغ" }));
+        const input = screen.getByLabelText("المبلغ الصحيح") as HTMLInputElement;
+        input.focus();
+        expect(input.selectionStart).toBe(0);
+        expect(input.selectionEnd).toBe(input.value.length);
+        fireEvent.wheel(input);
+        expect(document.activeElement).not.toBe(input);
+        expect(input.value).toBe("5.00");
     });
 });

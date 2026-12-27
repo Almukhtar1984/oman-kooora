@@ -11,6 +11,8 @@ import { isGatewayPayment, isTestPayment } from "../../lib/helpers/onlinePayment
 import { feeTitle, WAIVER_SUGGESTIONS } from "../../lib/helpers/requestFlow";
 import useStore from "../../store/useStore";
 import { PaidOnline } from "../OnlinePayment/PaidOnline";
+import { EditAmount } from "../Fees/EditAmount";
+import { amountFieldProps } from "../../lib/helpers/amountInput";
 
 // لوحة النادي في درج التتبّع: الرسوم وقرار سلسلة الناديين، حيث يُرى الطلب.
 //
@@ -91,6 +93,7 @@ function FeeDecision({ flow, bill, waive, onActed, onError }: any) {
                         step={1}
                         rightSection={<Text size="xs" color="gray.6" pr={8}>ر.ع</Text>}
                         rightSectionWidth={40}
+                        {...amountFieldProps}
                     />
                     <Group spacing="xs">
                         <Button
@@ -229,6 +232,7 @@ function PaymentState({ flow, returnAction, waiveAction, onActed, onError }: any
                 <Text size="sm" color="red.7" mt={4}>رُدّ الإيصال السابق: {payment.decision_note}</Text>
             )}
 
+            {!waiving && !returning && <EditAmount payment={payment} onDone={onActed} onError={onError} />}
             {waiveAction && payment.status === "waiting" && !waiving && !returning && (
                 <Button mt="sm" size="xs" variant="subtle" color="gray" onClick={() => setWaiving(true)}>
                     إعفاء من الرسوم

@@ -7,3 +7,4 @@ export * from "./useWithdrawRequestPayment";
 export * from "./useDecidePayment";
 
 export * from "./useClubMemberAccounts";
+export * from "./useUpdateRequestPaymentAmount";

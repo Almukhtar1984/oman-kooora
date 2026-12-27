@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // والرفض لا يمرّ بلا سبب — فهو ما كان الفريق يُحرم منه أصلاً.
 
 const h = vi.hoisted(() => ({
+    updateAmount: vi.fn(),
     getFlows: vi.fn(),
     flowsResult: { data: undefined as any, loading: false },
     getFlow: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock("next/router", () => ({
 }));
 
 vi.mock("../../graphql", () => ({
+    useUpdateRequestPaymentAmount: () => [h.updateAmount, { loading: false }],
     useMyRequestFlows: () => [h.getFlows, h.flowsResult],
     useRequestFlow: () => [h.getFlow, h.flowResult],
     useRequestFlowStages: () => ({ data: { requestFlowStages: STAGES }, loading: false }),

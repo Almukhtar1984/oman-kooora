@@ -10,6 +10,7 @@ import { Notyf } from "notyf";
 
 import { useClubFees, useSaveClubFee } from "../graphql";
 import DataState from "../components/Loading/DataState";
+import { amountFieldProps } from "../lib/helpers/amountInput";
 
 // أسعار الرسوم: النادي يسعّر خدماته بنفسه.
 //
@@ -121,6 +122,7 @@ export default function Fees() {
                                                 onChange={(value) => edit(fee, { amount: Number(value) || 0 })}
                                                 rightSection={<Text size="xs" color="gray.5" pr={8}>ر.ع</Text>}
                                                 disabled={!draft.active}
+                                                {...amountFieldProps}
                                             />
                                             <Switch
                                                 checked={draft.active}

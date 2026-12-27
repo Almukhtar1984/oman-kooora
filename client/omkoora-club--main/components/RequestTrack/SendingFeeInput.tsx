@@ -1,4 +1,5 @@
 import { NumberInput, Text } from "@mantine/core";
+import { amountFieldProps } from "../../lib/helpers/amountInput";
 import React, { useEffect } from "react";
 
 import { useClubFees } from "../../graphql";
@@ -41,6 +42,7 @@ export function SendingFeeInput({ feeType, active, value, onChange, mb }: Props)
             rightSectionWidth={40}
             value={value}
             onChange={(next) => onChange(next === undefined ? "" : next)}
+            {...amountFieldProps}
         />
     );
 }
