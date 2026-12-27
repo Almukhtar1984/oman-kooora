@@ -1,32 +1,14 @@
-import {
-    Box,
-    Button,
-    Col,
-    FileInput,
-    Grid,
-    Group,
-    Loader,
-    Overlay,
-    TextInput,
-    Textarea,
-    Paper,
-    Divider,
-    Stack,
-    Text,
-    Select,
-} from "@mantine/core";
-import {Calendar, Check, ChevronDown, X, Robot} from "tabler-icons-react";
-import React, {useEffect, useRef, useState} from "react";
+import { Alert, Button, Group, Loader, Overlay, Paper, Select, Stack, Text, Textarea, TextInput } from "@mantine/core";
+import { InfoCircle, Robot } from "tabler-icons-react";
+import React, { useEffect, useState } from "react";
 import { useForm } from "@mantine/form";
+import { useMediaQuery } from "@mantine/hooks";
 import Modal, { Props as ModalProps } from "./Modal";
-import {AllBlog, AllMessagesSender, useAddBlog, useAddMessage, useAllTeams, useDraftNews} from "../../graphql";
+import { AllBlog, useAddBlog, useDraftNews } from "../../graphql";
 import useStore from "../../store/useStore";
-import {DateInput} from "@mantine/dates";
-import {Dropzone, IMAGE_MIME_TYPE} from "@mantine/dropzone";
-import {Notyf} from "notyf";
-
-import {RichTextEditor, Link} from "@mantine/tiptap";
-
+import { IMAGE_MIME_TYPE } from "@mantine/dropzone";
+import { Notyf } from "notyf";
+import { Link } from "@mantine/tiptap";
 import { useEditor } from '@tiptap/react';
 import Highlight from '@tiptap/extension-highlight';
 import StarterKit from '@tiptap/starter-kit';
@@ -34,7 +16,7 @@ import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
 import Superscript from '@tiptap/extension-superscript';
 import SubScript from '@tiptap/extension-subscript';
-import {IconChevronDown} from "@tabler/icons-react";
+import { FilesDrop, ModalActions, ModalTitle, NewsEditor, Section } from "../News/NewsParts";
 
 type NewsDraft = { subject?: string | null; short_description?: string | null; description?: string | null };
 
@@ -50,10 +32,14 @@ type Props = {
 const draftHtml = (text?: string | null) =>
     text ? `<p>${String(text).replace(/\n/g, "</p><p>")}</p>` : "";
 
+const required = (message: string) => (value: string) => (String(value || "").trim() ? null : message);
+
 export const AddBlog = (props: Props) => {
     const userData = useStore((state: any) => state.userData);
-    const {getInputProps, reset, onSubmit, setValues} = useForm({
-        initialValues: {subject: "", short_description: ""}
+    const mobile = useMediaQuery("(max-width: 48em)");
+    const { getInputProps, reset, onSubmit, setValues } = useForm({
+        initialValues: { subject: "", short_description: "" },
+        validate: { subject: required("اكتب عنوان الخبر"), short_description: required("اكتب وصفاً قصيراً يظهر تحت العنوان") },
     });
     const [attachments, setAttachments] = useState<File[]>([]);
     const [loading, setLoading] = useState(false);
@@ -65,7 +51,6 @@ export const AddBlog = (props: Props) => {
     const [aiLoading, setAiLoading] = useState(false);
     const [draftNews] = useDraftNews();
 
-    const openRef = useRef<() => void>(null);
     const [createBlog] = useAddBlog();
 
     const editor = useEditor({
@@ -79,11 +64,11 @@ export const AddBlog = (props: Props) => {
             TextAlign.configure({ types: ['heading', 'paragraph'] }),
         ],
         content,
-        onUpdate: ({editor}) => setContent(editor.getHTML())
+        onUpdate: ({ editor }) => setContent(editor.getHTML())
     });
 
-    const onFormSubmit = ({subject, short_description}: any) => {
-        const notyf = typeof window !== 'undefined' ? new Notyf({ position: { x: "right", y: "bottom" } }) : null;
+    const onFormSubmit = ({ subject, short_description }: any) => {
+        const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
         const idTeam = userData?.person?.member?.team?.id;
 
         setLoading(true)
@@ -100,10 +85,11 @@ export const AddBlog = (props: Props) => {
             refetchQueries: [AllBlog],
             onCompleted: () => {
                 closeModal();
-                notyf?.success("تم ارسال الرسالة")
+                notyf.success("أُرسل الخبر إلى النادي، ويُنشر بعد قبوله")
             },
-            onError: ({graphQLErrors}) => {
+            onError: () => {
                 setLoading(false)
+                notyf.error("حدث خطأ أثناء إضافة الخبر");
             }
         })
     };
@@ -114,9 +100,9 @@ export const AddBlog = (props: Props) => {
         setAiLoading(true);
         draftNews({
             variables: { content: { text: aiBrief.trim(), mode: aiMode, category: "news" } },
-            onCompleted: (data: any) => {
+            onCompleted: (dataRes: any) => {
                 setAiLoading(false);
-                const d = data?.draftNews;
+                const d = dataRes?.draftNews;
                 if (!d) { notyf?.error("تعذّر التوليد"); return; }
                 setValues({ subject: d.subject || "", short_description: d.short_description || "" });
                 const html = draftHtml(d.description);
@@ -143,6 +129,7 @@ export const AddBlog = (props: Props) => {
         setLoading(false)
         setAttachments([])
         setContent("")
+        editor?.commands.clearContent();
         setAiBrief("")
         props.onClose();
         reset();
@@ -150,156 +137,84 @@ export const AddBlog = (props: Props) => {
 
     return (
         <Modal
-            {...props} onClose={closeModal}
-            footer={
-                <Box py={16} px={20} bg="slate.0">
-                    <Group position={"right"} spacing={"xs"}>
-                        <Button variant="outline" rightIcon={<X size={15} />} bg="white" onClick={closeModal}>إلغاء</Button>
-                        <Button rightIcon={<Check size={15} />} type="submit" form="submit_form">تأكيد</Button>
-                    </Group>
-                </Box>
-            }
+            {...props}
+            onClose={closeModal}
+            fullScreen={Boolean(mobile)}
+            closeOnClickOutside={false}
+            title={<ModalTitle>{props.title}</ModalTitle>}
+            footer={<ModalActions onCancel={closeModal} submitLabel="إرسال الخبر" loading={loading} form="news_add_form" />}
         >
             {loading ?
                 <Overlay opacity={0.9} color="#fff" zIndex={5} >
                     <Stack align={"center"} justify={"center"} h={"100%"} w={"100%"}>
                         <Loader size="xl" variant="dots" />
-                        <Text size={"lg"} fw={500}>يتم تحميل الملف يرجى الانتظار</Text>
+                        <Text size={"lg"} fw={500}>يتم رفع الخبر وصوره، يرجى الانتظار</Text>
                     </Stack>
                 </Overlay>
                 : null
             }
 
-            <Box sx={({ colors }) => ({padding: 20})}>
-                <form onSubmit={onSubmit(onFormSubmit)} id="submit_form">
-                    <Grid gutter={20}>
-                        <Col span={12}>
-                            <Paper p="md" radius="md" withBorder bg="grape.0">
-                                <Group spacing={8} mb={8}>
-                                    <Robot size={18} />
-                                    <Text weight={600} size="sm">مساعد الذكاء الاصطناعي</Text>
-                                </Group>
-                                <Textarea
-                                    placeholder="اكتب فكرة الخبر أو النقاط، أو ألصق نصاً لإعادة صياغته…"
-                                    minRows={2}
-                                    autosize
-                                    value={aiBrief}
-                                    onChange={(e) => setAiBrief(e.currentTarget.value)}
-                                />
-                                <Group mt={10} position="apart">
-                                    <Select
-                                        size="xs"
-                                        w={160}
-                                        value={aiMode}
-                                        onChange={(v) => setAiMode(v || "draft")}
-                                        data={[
-                                            { value: "draft", label: "صياغة من فكرة" },
-                                            { value: "reformulate", label: "إعادة صياغة" },
-                                            { value: "improve", label: "تحسين" },
-                                        ]}
-                                    />
-                                    <Button
-                                        size="xs"
-                                        color="grape"
-                                        loading={aiLoading}
-                                        leftIcon={<Robot size={15} />}
-                                        onClick={onGenerateAi}
-                                    >
-                                        توليد بالذكاء الاصطناعي
-                                    </Button>
-                                </Group>
-                                <Text size="xs" color="dimmed" mt={6}>سيملأ الحقول تلقائياً — راجعها وعدّلها قبل الإرسال.</Text>
-                            </Paper>
-                            <Divider my="md" label="أو أدخلها يدوياً" labelPosition="center" />
-                        </Col>
-                        <Col span={12} >
-                            <TextInput
-                                placeholder="الموضوع"
-                                label="الموضوع"
-                                withAsterisk
-                                {...getInputProps("subject")}
+            <form onSubmit={onSubmit(onFormSubmit)} id="news_add_form">
+                <Stack spacing="lg">
+                    <Alert color="blue" icon={<InfoCircle size={18} />} p="sm">
+                        يُرسل الخبر إلى النادي، ويظهر «قيد الانتظار» حتى يقبله.
+                    </Alert>
+                    <Paper p="md" radius="md" withBorder bg="grape.0">
+                        <Group spacing={8} mb={8}>
+                            <Robot size={18} />
+                            <Text weight={600} size="sm">مساعد الذكاء الاصطناعي</Text>
+                        </Group>
+                        <Textarea
+                            placeholder="اكتب فكرة الخبر أو النقاط، أو ألصق نصاً لإعادة صياغته…"
+                            minRows={2}
+                            autosize
+                            value={aiBrief}
+                            onChange={(e) => setAiBrief(e.currentTarget.value)}
+                        />
+                        <Group mt={10} position="apart" spacing="xs">
+                            <Select
+                                size="xs"
+                                w={160}
+                                aria-label="طريقة التوليد"
+                                value={aiMode}
+                                onChange={(v) => setAiMode(v || "draft")}
+                                data={[
+                                    { value: "draft", label: "صياغة من فكرة" },
+                                    { value: "reformulate", label: "إعادة صياغة" },
+                                    { value: "improve", label: "تحسين" },
+                                ]}
+                                withinPortal
                             />
-                        </Col>
-                        <Col span={12} >
-                            <TextInput
-                                label="وصف بسيط"
-                                placeholder="وصف بسيط يظهر تحت العنوان"
-                                withAsterisk
-                                {...getInputProps("short_description")}
-                            />
-                        </Col>
+                            <Button size="xs" color="grape" loading={aiLoading} leftIcon={<Robot size={15} />} onClick={onGenerateAi}>
+                                توليد بالذكاء الاصطناعي
+                            </Button>
+                        </Group>
+                        <Text size="xs" color="dimmed" mt={6}>سيملأ الحقول تلقائياً — راجعها وعدّلها قبل الإرسال.</Text>
+                    </Paper>
 
-                        <Col span={12}>
-                            <Text component={"label"} >المحتوى</Text>
-                            <RichTextEditor editor={editor} mih={200} >
-                                <RichTextEditor.Toolbar sticky stickyOffset={60}>
-                                    <RichTextEditor.ControlsGroup>
-                                        <RichTextEditor.Bold />
-                                        <RichTextEditor.Italic />
-                                        <RichTextEditor.Underline />
-                                        <RichTextEditor.Strikethrough />
-                                        <RichTextEditor.ClearFormatting />
-                                        <RichTextEditor.Highlight />
-                                        <RichTextEditor.Code />
-                                    </RichTextEditor.ControlsGroup>
+                    <Section title="بيانات الخبر">
+                        <Stack spacing="sm">
+                            <TextInput label="العنوان" placeholder="عنوان الخبر" withAsterisk {...getInputProps("subject")} />
+                            <TextInput label="وصف قصير" placeholder="سطرٌ يظهر تحت العنوان في البطاقة" withAsterisk {...getInputProps("short_description")} />
+                        </Stack>
+                    </Section>
 
-                                    <RichTextEditor.ControlsGroup>
-                                        <RichTextEditor.H1 />
-                                        <RichTextEditor.H2 />
-                                        <RichTextEditor.H3 />
-                                        <RichTextEditor.H4 />
-                                    </RichTextEditor.ControlsGroup>
+                    <Section title="نص الخبر">
+                        <NewsEditor editor={editor} />
+                    </Section>
 
-                                    <RichTextEditor.ControlsGroup>
-                                        <RichTextEditor.Blockquote />
-                                        <RichTextEditor.Hr />
-                                        <RichTextEditor.BulletList />
-                                        <RichTextEditor.OrderedList />
-                                        <RichTextEditor.Subscript />
-                                        <RichTextEditor.Superscript />
-                                    </RichTextEditor.ControlsGroup>
-
-                                    <RichTextEditor.ControlsGroup>
-                                        <RichTextEditor.Link />
-                                        <RichTextEditor.Unlink />
-                                    </RichTextEditor.ControlsGroup>
-
-                                    <RichTextEditor.ControlsGroup>
-                                        <RichTextEditor.AlignLeft />
-                                        <RichTextEditor.AlignCenter />
-                                        <RichTextEditor.AlignJustify />
-                                        <RichTextEditor.AlignRight />
-                                    </RichTextEditor.ControlsGroup>
-                                </RichTextEditor.Toolbar>
-                                <RichTextEditor.Content />
-                            </RichTextEditor>
-                        </Col>
-
-                        <Col span={12} >
-                            <Text size={"sm"} mb={10} >
-                                المرفقات
-                                {attachments && attachments?.length > 0 ? <Text color={"green"} span={true}> تم الرفع </Text> : null}
-                            </Text>
-                            <Dropzone
-                                openRef={openRef}
-                                activateOnClick={false}
-                                multiple={true}
-                                onDrop={(file) => setAttachments(file)}
-                                styles={{ inner: { pointerEvents: 'all' } }}
-                                maxSize={3 * 1024 ** 2}
-                                accept={IMAGE_MIME_TYPE}
-                            >
-                                <Group position="center">
-                                    <Button onClick={() => {
-                                        // @ts-ignore
-                                        return openRef ? openRef?.current() : undefined
-                                    }}>اختار ملف / اسحب ملف الى هنا</Button>
-                                </Group>
-                            </Dropzone>
-                        </Col>
-                    </Grid>
-                </form>
-            </Box>
+                    <Section title="الصور" hint="الصورة الأولى غلاف الخبر في بطاقته.">
+                        <FilesDrop
+                            files={attachments}
+                            onDrop={setAttachments}
+                            accept={IMAGE_MIME_TYPE}
+                            multiple
+                            label="اسحب الصور إلى هنا أو اضغط للاختيار"
+                            hint="صور فقط، حتى 3 ميغابايت للصورة"
+                        />
+                    </Section>
+                </Stack>
+            </form>
         </Modal>
     );
 };

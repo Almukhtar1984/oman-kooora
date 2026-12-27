@@ -1,21 +1,28 @@
-import {Box, Button, Col, Grid, Group, Stack, Text, Textarea,} from "@mantine/core";
-import {Check, X} from "tabler-icons-react";
-import React from "react";
-import TextInput from "../Input/TextInput";
+import { Text } from "@mantine/core";
+import { Check, X } from "tabler-icons-react";
+import React, { useState } from "react";
 import Modal, { Props as ModalProps } from "./Modal";
-import {AllBlog, AllPlayers, useChangeStatusPlayer, useUpdateBlog} from "../../graphql";
-import { useForm } from "react-hook-form";
+import { AllBlog, useUpdateBlog } from "../../graphql";
+import { Notyf } from "notyf";
+import { ConfirmBody, ModalActions, ModalTitle } from "../News/NewsParts";
 
 type Props = {
     id: string;
     status: string;
+    /** عنوان الخبر، يُذكر في السؤال. */
+    subject?: string;
 } & ModalProps;
 
-export const ChangeStatusBlogModal = ({id, status, opened, ...props}: Props) => {
-    const {register, handleSubmit, control, watch, reset, formState: { errors },} = useForm();
+// قبول خبر الفريق أو رفضه: المقبول يُنشر، والمرفوض يبقى عند الفريق.
+
+export const ChangeStatusBlogModal = ({ id, status, subject, opened, ...props }: Props) => {
     const [updateBlog] = useUpdateBlog();
+    const [busy, setBusy] = useState(false);
+    const accept = status === "accepted";
 
     const onSubmit = () => {
+        const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
+        setBusy(true);
         updateBlog({
             variables: {
                 id,
@@ -27,39 +34,44 @@ export const ChangeStatusBlogModal = ({id, status, opened, ...props}: Props) => 
         })
         .then(() => {
             closeModal();
+            notyf.success(accept ? "قُبل الخبر ونُشر" : "رُفض الخبر");
         })
         .catch(reason => {
             console.log(reason)
+            notyf.error("تعذّر تعديل حالة الخبر");
         })
+        .finally(() => setBusy(false));
     };
 
     const closeModal = () => {
         props.onClose();
-        reset();
     };
 
     return (
         <Modal
             {...props}
+            size="sm"
             opened={opened}
             onClose={closeModal}
+            title={<ModalTitle>{accept ? "قبول خبر" : "رفض خبر"}</ModalTitle>}
             footer={
-                <Box py={16} px={20} bg="slate.0">
-                    <Group position={"right"} spacing={"xs"}>
-                        <Button variant="outline" rightIcon={<X size={15} />} bg="white" onClick={closeModal}>إلغاء</Button>
-                        <Button rightIcon={<Check size={15} />} onClick={onSubmit}>تأكيد</Button>
-                    </Group>
-                </Box>
+                <ModalActions
+                    onCancel={closeModal}
+                    submitLabel={accept ? "قبول ونشر" : "رفض"}
+                    color={accept ? "teal" : "red"}
+                    loading={busy}
+                    onSubmit={onSubmit}
+                />
             }
         >
-            <Stack align={"center"} justify={"center"}>
-                {status === "accepted"
-                    ? <Text size={"xl"} my={30} mx={"auto"}>هل انت متأكد من قبول الخبر؟</Text>
-                    : status === "rejected"
-                        ? <Text size={"xl"} my={30} mx={"auto"}>هل انت متأكد من رفض الخبر؟</Text>
-                        : null
-                }
-            </Stack>
+            <ConfirmBody
+                icon={accept ? <Check size={24} /> : <X size={24} />}
+                color={accept ? "teal" : "red"}
+                title={accept ? "هل تريد قبول هذا الخبر؟" : "هل تريد رفض هذا الخبر؟"}
+            >
+                {subject ? <Text size="sm" color="dimmed">«{subject}»</Text> : null}
+                <Text size="xs" color="dimmed">{accept ? "يظهر خبراً مقبولاً في قائمة الأخبار." : "يبقى خبراً مرفوضاً، ويراه الفريق كذلك."}</Text>
+            </ConfirmBody>
         </Modal>
     );
 };

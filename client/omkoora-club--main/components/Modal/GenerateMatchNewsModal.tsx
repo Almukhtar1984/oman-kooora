@@ -4,6 +4,8 @@ import {
 import { Robot, Ballpen } from "tabler-icons-react";
 import React, { useEffect } from "react";
 import { Notyf } from "notyf";
+import { useMediaQuery } from "@mantine/hooks";
+import { ModalTitle } from "../News/NewsParts";
 import Modal, { Props as ModalProps } from "./Modal";
 import useStore from "../../store/useStore";
 import { useAiMatchCandidates, useDraftMatchNews } from "../../graphql";
@@ -22,6 +24,7 @@ const stateBadge = (s: string) => {
 export const GenerateMatchNewsModal = (props: Props) => {
     const userData = useStore((state: any) => state.userData);
     const idClub = userData?.person?.clubManagement?.club?.id;
+    const mobile = useMediaQuery("(max-width: 48em)");
 
     const [fetchCandidates, { data, loading }] = useAiMatchCandidates();
     const [generate, { loading: generating }] = useDraftMatchNews();
@@ -54,24 +57,22 @@ export const GenerateMatchNewsModal = (props: Props) => {
     };
 
     return (
-        <Modal {...props}>
-            <Box p={20}>
-                <Group position="apart" mb={6} align="flex-start">
-                    <Group spacing={8}>
-                        <ThemeIcon size={32} radius="md" variant="light" color="grape"><Robot size={18} /></ThemeIcon>
-                        <Box>
-                            <Text weight={600}>توليد خبر مباراة</Text>
-                            <Text size="xs" color="dimmed">اختر مباراة ليكتب الذكاء الاصطناعي خبرها في نموذج «إضافة خبر» — راجعه وأرفق صوره ثم انشره.</Text>
-                        </Box>
-                    </Group>
+        <Modal {...props} fullScreen={Boolean(mobile)} title={<ModalTitle>{props.title}</ModalTitle>}>
+            <Box pb="md">
+                <Group spacing={10} noWrap align="flex-start" mb="md">
+                    <ThemeIcon size={32} radius="md" variant="light" color="grape"><Robot size={18} /></ThemeIcon>
+                    <Text size="sm" color="dimmed">اختر مباراة ليكتب الذكاء الاصطناعي خبرها في نموذج «إضافة خبر» — راجعه وأرفق صوره ثم انشره.</Text>
                 </Group>
 
                 {loading ? (
                     <Center py={40}><Loader variant="dots" /></Center>
                 ) : matches.length === 0 ? (
-                    <Center py={40}><Text color="dimmed">لا توجد مباريات متاحة بعد.</Text></Center>
+                    <Stack align="center" spacing={6} py={40}>
+                        <Ballpen size={44} color="#CED4DA" strokeWidth={1.5} />
+                        <Text color="dimmed">لا توجد مباريات متاحة بعد.</Text>
+                    </Stack>
                 ) : (
-                    <Stack spacing="xs" mt="md">
+                    <Stack spacing="xs">
                         {matches.map((m) => (
                             <Paper key={m.id} p="sm" radius="md" withBorder>
                                 <Group position="apart" noWrap>
@@ -86,7 +87,7 @@ export const GenerateMatchNewsModal = (props: Props) => {
                                         </Group>
                                     </Box>
                                     <Button
-                                        size="xs" color="grape" radius="md"
+                                        size="xs" color="grape" radius="md" sx={{ flexShrink: 0 }}
                                         leftIcon={<Ballpen size={14} />}
                                         loading={generating && busyId === m.id}
                                         disabled={generating}

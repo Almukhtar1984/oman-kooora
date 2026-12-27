@@ -1,20 +1,20 @@
-import { useTheme } from "@emotion/react";
-import {Box, Button, Col, Container, Grid, Group, MantineTheme, Stack, TextInput, Title} from "@mantine/core";
-import {FileText, Lock, Plus, Search,} from "tabler-icons-react";
+import { Box, Button, Container, Group, Paper, SimpleGrid, Stack, Text, TextInput, Title } from "@mantine/core";
+import { FileText, Files, Lock, Plus, Search } from "tabler-icons-react";
 import Head from "next/head";
-import React, { useEffect } from "react";
-import { useState } from "react";
-import {searchSortedData, sortedData} from "../lib/helpers/sort";
-import {AddForm, DeleteForm, UpdateForm} from "../components/Modal";
-import {useAllForm, useAllPlayers} from "../graphql";
+import React, { useEffect, useMemo, useState } from "react";
+import { filterForms } from "../lib/helpers/news";
+import { AddForm, DeleteForm, UpdateForm } from "../components/Modal";
+import { useAllForm, useAllPlayers } from "../graphql";
 import { EFormBuilder } from "../components/EForms/EFormBuilder";
 import useStore from "../store/useStore";
 import CardForm from "../components/Card/CardForm";
+import { ListState } from "../components/News/NewsParts";
+
+// الاستمارات بتصميم «المراسلات» و«الاجتماعات»: العنوان والأزرار، وبحثٌ واحد،
+// وبطاقات بزرّ تحميل، وحالات التحميل والخطأ والفراغ.
 
 export default function Forms() {
     const userData = useStore((state: any) => state.userData);
-    // states
-    const theme = useTheme() as MantineTheme;
     const [openAddModal, setOpenAddModal] = useState<boolean>(false);
     const [openEditModal, setOpenEditModal] = useState<boolean>(false);
     const [openDeleteModal, setOpenDeleteModal] = useState<boolean>(false);
@@ -27,79 +27,35 @@ export default function Forms() {
     }, [openEForm, club?.id]);
 
     const [searchValue, setSearchValue] = useState<string>("");
-    const [selectedData, setSelectedData] = useState("");
-    const [newStatus, setNewStatus] = useState("");
-    const [allForms, setAllForms] = useState<object[]>([]);
-    const [allFormsSorting, setAllFormsSorting] = useState<object[]>([]);
-    const [role, setRole] = useState(null);
-    const [permissions, setPermissions] = useState([]);
+    const [selectedData, setSelectedData] = useState<any>("");
 
-    const [getAllForms, { loading, error, data: dataAllForms }] = useAllForm();
+    const [getAllForms, { loading, error, data: dataAllForms, refetch }] = useAllForm();
 
     useEffect(() => {
-        if (userData?.person?.clubManagement?.club?.id) {
-            const idClub = userData?.person?.clubManagement?.club?.id;
-            getAllForms({
-                variables: {idClub}
-            })
-        }
-        if (userData && "person" in userData && userData?.person?.clubManagement?.role !== null) {
-            setRole(userData?.person?.clubManagement?.role)
-        }
-
-        if (userData && "permission" in userData && userData.permission !== null) {
-            const permission = userData?.permission
-            setPermissions(permission?.forms?.split(","))
-        }
-    }, [userData])
-
-    useEffect(() => {
-        if (dataAllForms && "allForms" in dataAllForms) {
-            setAllForms([...dataAllForms.allForms])
-        }
-    }, [dataAllForms])
-
-    useEffect(() => {
-        if (allForms.length >= 0) {
-            const filterAllForms = sortedData(allForms)
-
-            setAllFormsSorting([...filterAllForms])
-        }
-    }, [allForms])
+        if (club?.id) getAllForms({ variables: { idClub: club.id } });
+    }, [club?.id]);
 
     useEffect(() => {
         useStore.setState({ isLayoutDisabled: false });
     }, []);
 
-    const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-        const { value } = event.currentTarget;
-        setSearchValue(value);
+    const role = userData?.person?.clubManagement?.role ?? null;
+    const permissions: string[] = userData?.permission?.forms ? String(userData.permission.forms).split(",") : [];
+    const hasPermission = (permission: string) => role === "1" || permissions.includes(permission);
 
-        const filterAllForms = searchSortedData(allForms,['name'], value)
-        setAllFormsSorting([...filterAllForms])
-    };
-
-    const hasPermission = (permission: string) => {
-        if (role && role === "1") {
-            return true
-        } else {
-            if (permissions && permissions.length > 0) {
-                const permissionChacked = permissions.filter((item: string) => item === permission)
-                return permissionChacked.length > 0
-            } else return false
-        }
-    }
+    const forms: any[] = dataAllForms?.allForms || [];
+    const visible = useMemo(() => filterForms(forms, searchValue), [forms, searchValue]);
+    const filtered = Boolean(searchValue.trim());
+    const canAdd = hasPermission("2");
 
     if (!hasPermission("1")) {
         return (
             <Box>
-                <Head>
-                    <title>طموح</title>
-                </Head>
+                <Head><title>طموح</title></Head>
                 <Container size={"xl"}>
                     <Stack justify={"center"} align={"center"} h={"calc(100vh - 200px)"}>
-                        <Lock color={theme.colors.gray[4]} size={100} strokeWidth={1.5} />
-                        <Title size={"h5"} color={theme.colors.gray[5]} >ليس لديك الاذن بإكتشاف محتوى الصفحة</Title>
+                        <Lock color="#ADB5BD" size={100} strokeWidth={1.5} />
+                        <Title size={"h5"} color="#ADB5BD">ليس لديك الاذن بإكتشاف محتوى الصفحة</Title>
                     </Stack>
                 </Container>
             </Box>
@@ -107,57 +63,77 @@ export default function Forms() {
     }
 
     return (
-        <Box>
+        <Box py="xl" sx={{ backgroundColor: "#F9FAFB", minHeight: "calc(100vh - 64px)" }}>
             <Head>
-                <title>طموح</title>
+                <title>الاستمارات | طموح</title>
             </Head>
-            <Container size={"xl"}>
-                <Box mb={30} mt={"20px"}>
-                    <Group position={"apart"}>
-                        <TextInput value={searchValue} icon={<Search color={theme.colors.gray[4]} size={16} />} placeholder="بحث" onChange={handleSearchChange}/>
-
-                        <Group spacing="xs">
-                            <Button variant="light" rightIcon={<FileText size={16} />} onClick={() => setOpenEForm(true)}>
-                                استمارة إلكترونية
+            <Container size="xl">
+                <Group position="apart" mb="lg" align="flex-end" spacing="sm">
+                    <Box>
+                        <Title order={2} color="#1E3A8A" weight={700}>الاستمارات</Title>
+                        <Text color="gray.6">نماذج النادي الجاهزة للتحميل، والاستمارة الإلكترونية</Text>
+                    </Box>
+                    <Group spacing="xs">
+                        <Button variant="light" leftIcon={<FileText size={16} />} onClick={() => setOpenEForm(true)}>
+                            استمارة إلكترونية
+                        </Button>
+                        {canAdd ? (
+                            <Button leftIcon={<Plus size={16} strokeWidth={3} />} onClick={() => setOpenAddModal(true)}>
+                                إضافة استمارة
                             </Button>
-                            {hasPermission("2")
-                                ? <Button
-                                    rightIcon={<Plus size={16} strokeWidth="3" />}
-                                    sx={{ fontWeight: 500 }}
-                                    onClick={() => setOpenAddModal(true)}
-                                    color={"primary"}
-                                >
-                                    إضافة استمارة
-                                </Button>
-                                : null
-                            }
-                        </Group>
+                        ) : null}
                     </Group>
-                </Box>
+                </Group>
 
-                <Grid gutter={"xl"} className="grid-4-mobile">
-                    {allFormsSorting.map((item: any, index) => (
-                        <Col key={index}  span={12}  xs={6} md={4} lg={3} >
-                            <CardForm
-                                data={item}
-                                onEditModal={(data) => {
-                                    setOpenEditModal(true);
-                                    setSelectedData(data!());
-                                }}
-                                onDeleteModal={(data) => {
-                                    setOpenDeleteModal(true);
-                                    setSelectedData(data!());
-                                }}
+                <Paper shadow="sm" radius="md" p="md" withBorder>
+                    <Group spacing="sm" mb="md" align="center">
+                        <TextInput
+                            sx={{ flex: 1, minWidth: 220, maxWidth: 460 }}
+                            icon={<Search size={16} color="#ADB5BD" />}
+                            placeholder="بحث في عناوين الاستمارات"
+                            aria-label="بحث في الاستمارات"
+                            value={searchValue}
+                            onChange={(event) => setSearchValue(event.currentTarget.value)}
+                        />
+                        {!loading && forms.length ? (
+                            <Text size="sm" color="dimmed">{filtered ? `${visible.length} من ${forms.length}` : `${forms.length} استمارة`}</Text>
+                        ) : null}
+                    </Group>
 
-                                hasPermission={hasPermission}
-                            />
-                        </Col>
-                    ))}
-                </Grid>
+                    <ListState
+                        loading={loading && !dataAllForms}
+                        error={!dataAllForms ? error : null}
+                        onRetry={() => refetch?.()}
+                        empty={!visible.length}
+                        emptyIcon={<Files size={48} color="#CED4DA" strokeWidth={1.5} />}
+                        emptyText={filtered ? "لا استمارات تطابق البحث" : "لا استمارات بعد"}
+                        emptyAction={!filtered && canAdd ? (
+                            <Button variant="light" size="xs" leftIcon={<Plus size={14} />} onClick={() => setOpenAddModal(true)}>إضافة استمارة</Button>
+                        ) : null}
+                    >
+                        <SimpleGrid cols={3} spacing="md" breakpoints={[{ maxWidth: "lg", cols: 2 }, { maxWidth: "sm", cols: 1 }]}>
+                            {visible.map((item: any) => (
+                                <CardForm
+                                    key={item.id}
+                                    data={item}
+                                    onEditModal={(data) => {
+                                        setOpenEditModal(true);
+                                        setSelectedData(data!());
+                                    }}
+                                    onDeleteModal={(data) => {
+                                        setOpenDeleteModal(true);
+                                        setSelectedData(data!());
+                                    }}
+                                    hasPermission={hasPermission}
+                                />
+                            ))}
+                        </SimpleGrid>
+                    </ListState>
+                </Paper>
             </Container>
 
             {/* Portal Components */}
-            <AddForm title="اضافة استمارة" opened={openAddModal} onClose={() => setOpenAddModal(false)}/>
+            <AddForm title="إضافة استمارة" opened={openAddModal} onClose={() => setOpenAddModal(false)}/>
             <DeleteForm title="" opened={openDeleteModal} data={selectedData} onClose={() => setOpenDeleteModal(false)}/>
 
             <UpdateForm title="تعديل الاستمارة" opened={openEditModal} data={selectedData} onClose={() => setOpenEditModal(false)}/>

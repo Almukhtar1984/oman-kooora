@@ -1,90 +1,79 @@
-import {
-    Box,
-    Button,
-    Col,
-    FileInput,
-    Grid,
-    Group,
-    Loader,
-    Overlay,
-    TextInput,
-    Stack,
-    Text,
-    Select, Avatar, Image, Title,
-} from "@mantine/core";
-import {Calendar, Check, ChevronDown, X} from "tabler-icons-react";
-import React, {useEffect, useRef, useState} from "react";
-import { useForm } from "@mantine/form";
+import { Avatar, Badge, Box, Group, Image, SimpleGrid, Stack, Text, Title } from "@mantine/core";
+import { Clock } from "tabler-icons-react";
+import React from "react";
+import { useMediaQuery } from "@mantine/hooks";
 import Modal, { Props as ModalProps } from "./Modal";
-import {AllMessagesSender, useAddMessage, useBlog, useMessage} from "../../graphql";
-import useStore from "../../store/useStore";
-import {DateInput} from "@mantine/dates";
-import {Dropzone, IMAGE_MIME_TYPE} from "@mantine/dropzone";
-import {Notyf} from "notyf";
-
-import {RichTextEditor, Link} from "@mantine/tiptap";
-
-import { useEditor } from '@tiptap/react';
-import Highlight from '@tiptap/extension-highlight';
-import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
-import TextAlign from '@tiptap/extension-text-align';
-import Superscript from '@tiptap/extension-superscript';
-import SubScript from '@tiptap/extension-subscript';
-import {IconChevronDown} from "@tabler/icons-react";
-import {RichTextBox} from "../RichTextEditor";
+import { RichTextBox } from "../RichTextEditor";
 import { getImageUrl } from "../../lib/helpers/image";
+import { NEWS_STATUS, newsDay, newsSource } from "../../lib/helpers/news";
 
 type Props = {
     setSelectedData?: (id: string) => void;
     data?: any;
 } & ModalProps;
 
-export const ShowBlog = (props: Props) => {
-    const userData = useStore((state: any) => state.userData);
+// عرض الخبر كما يقرؤه الزائر: الحالة والجهة والتاريخ، ثم الغلاف وبقية الصور، ثم النص.
 
-    const closeModal = () => {
-        props.onClose();
-    };
+export const ShowBlog = ({ data, ...props }: Props) => {
+    const mobile = useMediaQuery("(max-width: 48em)");
+    const status = NEWS_STATUS[data?.status];
+    const source = newsSource(data);
+    const images: any[] = data?.attachment || [];
+    const [cover, ...rest] = images;
+    const day = newsDay(data?.createdAt);
 
     return (
         <Modal
-            {...props} onClose={closeModal}
-            footer={<Box py={16} px={20} bg="slate.0" />}
+            {...props}
+            fullScreen={Boolean(mobile)}
+            title={
+                <Group spacing={6}>
+                    {status ? <Badge color={status.color} variant="light" radius="sm">{status.label}</Badge> : null}
+                    <Badge color={source.kind === "team" ? "indigo" : "blue"} variant="outline" radius="sm">
+                        {source.kind === "team" ? "خبر فريق" : "خبر النادي"}
+                    </Badge>
+                </Group>
+            }
         >
-
-            <Box sx={({ colors }) => ({padding: 20, paddingTop: 0})}>
-                <Grid gutter={20}>
-                    <Col span={12} >
-                        <Title order={3} fw={"bold"} mb={20}>
-                            {props?.data?.subject}
-                        </Title>
-                    </Col>
-
-                    {props?.data?.attachment && props?.data?.attachment.length  > 0 ?
-                        <Col span={12} >
-                            <Group spacing={10}>
-                                {props?.data?.attachment?.map((item: any) => (
-                                    <Image
-                                        key={item?.id}
-                                        src={getImageUrl(item?.content)}
-                                        width={"100%"} height={400}
-                                        styles={{
-                                            root: {border: "2px solid #eee", borderRadius: 8},
-                                            image: {borderRadius: 8}
-                                        }}
-                                    />
-                                ))}
+            <Stack spacing="md" pb="md">
+                <Box>
+                    <Title order={3} color="#1E3A8A">{data?.subject}</Title>
+                    <Group spacing="md" mt={6}>
+                        <Group spacing={6} noWrap>
+                            <Avatar src={source.logo ? getImageUrl(source.logo) : null} size={22} radius="xl" />
+                            <Text size="sm" color="dimmed">{source.name}</Text>
+                        </Group>
+                        {day ? (
+                            <Group spacing={4} noWrap>
+                                <Clock size={14} color="#868E96" />
+                                <Text size="sm" color="dimmed">{day}</Text>
                             </Group>
-                        </Col>
-                        : null
-                    }
+                        ) : null}
+                    </Group>
+                </Box>
 
-                    <Col span={12}>
-                        <RichTextBox  content={props?.data?.description} />
-                    </Col>
-                </Grid>
-            </Box>
+                {data?.short_description ? <Text color="gray.7" weight={500}>{data.short_description}</Text> : null}
+
+                {cover ? (
+                    <Image src={getImageUrl(cover?.content)} height={mobile ? 220 : 380} fit="cover" radius="md" alt={data?.subject || ""} withPlaceholder />
+                ) : null}
+                {rest.length ? (
+                    <SimpleGrid cols={3} spacing="xs" breakpoints={[{ maxWidth: "sm", cols: 2 }]}>
+                        {rest.map((item: any) => (
+                            <Image key={item?.id} src={getImageUrl(item?.content)} height={120} fit="cover" radius="md" alt="" withPlaceholder />
+                        ))}
+                    </SimpleGrid>
+                ) : null}
+
+                {data?.description ? (
+                    <Box sx={{
+                        '& [class*="RichTextEditor-root"]': { border: 0 },
+                        '& [class*="RichTextEditor-content"] .ProseMirror': { padding: 0, fontSize: 15, lineHeight: 1.8 },
+                    }}>
+                        <RichTextBox content={data.description} />
+                    </Box>
+                ) : null}
+            </Stack>
         </Modal>
     );
 };

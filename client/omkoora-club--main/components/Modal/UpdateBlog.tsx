@@ -1,37 +1,12 @@
-import {
-    Box,
-    Button,
-    Col,
-    FileInput,
-    Grid,
-    Group,
-    Loader,
-    Overlay,
-    TextInput,
-    Stack,
-    Text,
-    Select,
-} from "@mantine/core";
-import {Calendar, Check, ChevronDown, X} from "tabler-icons-react";
-import React, {useEffect, useRef, useState} from "react";
+import { Loader, Overlay, Stack, Text, TextInput } from "@mantine/core";
+import React, { useEffect, useState } from "react";
 import { useForm } from "@mantine/form";
+import { useMediaQuery } from "@mantine/hooks";
 import Modal, { Props as ModalProps } from "./Modal";
-import {
-    AllBlog,
-    AllMessagesSender,
-    useAddMessage,
-    useBlog,
-    useMessage,
-    useUpdateBlog,
-    useUpdateMessage
-} from "../../graphql";
-import useStore from "../../store/useStore";
-import {DateInput} from "@mantine/dates";
-import {Dropzone, IMAGE_MIME_TYPE} from "@mantine/dropzone";
-import {Notyf} from "notyf";
-
-import {RichTextEditor, Link} from "@mantine/tiptap";
-
+import { AllBlog, useUpdateBlog } from "../../graphql";
+import { IMAGE_MIME_TYPE } from "@mantine/dropzone";
+import { Notyf } from "notyf";
+import { Link } from "@mantine/tiptap";
 import { useEditor } from '@tiptap/react';
 import Highlight from '@tiptap/extension-highlight';
 import StarterKit from '@tiptap/starter-kit';
@@ -39,25 +14,26 @@ import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
 import Superscript from '@tiptap/extension-superscript';
 import SubScript from '@tiptap/extension-subscript';
-import {IconChevronDown} from "@tabler/icons-react";
+import { FilesDrop, ModalActions, ModalTitle, NewsEditor, Section } from "../News/NewsParts";
 
 type Props = {
     setSelectedData?: (id: string) => void;
     data?: any;
 } & ModalProps;
 
+const required = (message: string) => (value: string) => (String(value || "").trim() ? null : message);
+
 export const UpdateBlog = (props: Props) => {
-    const userData = useStore((state: any) => state.userData);
-    const {getInputProps, reset, onSubmit, setValues} = useForm({
-        initialValues: {subject: "", short_description: ""}
+    const mobile = useMediaQuery("(max-width: 48em)");
+    const { getInputProps, reset, onSubmit, setValues } = useForm({
+        initialValues: { subject: "", short_description: "" },
+        validate: { subject: required("اكتب عنوان الخبر"), short_description: required("اكتب وصفاً قصيراً يظهر تحت العنوان") },
     });
     const [attachments, setAttachments] = useState<File[]>([]);
     const [loading, setLoading] = useState(false);
-    const [content, setContent] = useState(props.data?.description);
+    const [content, setContent] = useState(props.data?.description || "");
 
-    const openRef = useRef<() => void>(null);
     const [updateBlog] = useUpdateBlog();
-    const [getBlog] = useBlog();
 
     const editor = useEditor({
         extensions: [
@@ -70,20 +46,19 @@ export const UpdateBlog = (props: Props) => {
             TextAlign.configure({ types: ['heading', 'paragraph'] }),
         ],
         content,
-        onUpdate: ({editor}) => setContent(editor.getHTML())
+        onUpdate: ({ editor }) => setContent(editor.getHTML())
     });
 
+    // «content» في useEditor يُقرأ مرة واحدة حين يُنشأ المحرّر، والخبر يصل بعدها:
+    // فكان المحرّر يُفتح فارغاً ونصّ الخبر لا يظهر للتعديل.
     useEffect(() => {
-        if (props.data) {
-            setValues({
-                subject: props.data?.subject,
-                short_description: props.data?.short_description
-            })
-            setContent(props.data?.description)
-        }
-    }, [props.data, props.opened]);
+        if (!props.opened || !props.data) return;
+        setValues({ subject: props.data?.subject || "", short_description: props.data?.short_description || "" });
+        setContent(props.data?.description || "");
+        if (editor && !editor.isDestroyed) editor.commands.setContent(props.data?.description || "", false);
+    }, [props.data, props.opened, editor]);
 
-    const onFormSubmit = ({subject, short_description}: any) => {
+    const onFormSubmit = ({ subject, short_description }: any) => {
         const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
         setLoading(true)
         updateBlog({
@@ -99,11 +74,11 @@ export const UpdateBlog = (props: Props) => {
             refetchQueries: [AllBlog],
             onCompleted: () => {
                 closeModal();
-                notyf.success("تم تعديل المنشور")
+                notyf.success("تم تعديل الخبر")
             },
-            onError: ({graphQLErrors}) => {
+            onError: () => {
                 setLoading(false)
-                notyf.error("حدث خطأ أثناء تحديث المنشور")
+                notyf.error("حدث خطأ أثناء تعديل الخبر")
             }
         })
     };
@@ -111,127 +86,54 @@ export const UpdateBlog = (props: Props) => {
     const closeModal = () => {
         setLoading(false)
         setAttachments([])
-        setContent("")
         props.onClose();
         reset();
     };
 
     return (
         <Modal
-            {...props} onClose={closeModal}
-            footer={
-                <Box py={16} px={20} bg="slate.0">
-                    <Group position={"right"} spacing={"xs"}>
-                        <Button variant="outline" rightIcon={<X size={15} />} bg="white" onClick={closeModal}>إلغاء</Button>
-                        <Button rightIcon={<Check size={15} />} type="submit" form="submit_form">تأكيد</Button>
-                    </Group>
-                </Box>
-            }
+            {...props}
+            onClose={closeModal}
+            fullScreen={Boolean(mobile)}
+            closeOnClickOutside={false}
+            title={<ModalTitle>{props.title}</ModalTitle>}
+            footer={<ModalActions onCancel={closeModal} submitLabel="حفظ التعديلات" loading={loading} form="news_edit_form" />}
         >
             {loading ?
                 <Overlay opacity={0.9} color="#fff" zIndex={5} >
                     <Stack align={"center"} justify={"center"} h={"100%"} w={"100%"}>
                         <Loader size="xl" variant="dots" />
-                        <Text size={"lg"} fw={500}>يتم تحميل الملف يرجى الانتظار</Text>
+                        <Text size={"lg"} fw={500}>يتم حفظ الخبر، يرجى الانتظار</Text>
                     </Stack>
                 </Overlay>
                 : null
             }
 
-            <Box sx={({ colors }) => ({padding: 20})}>
-                <form onSubmit={onSubmit(onFormSubmit)} id="submit_form">
-                    <Grid gutter={20}>
-                        <Col span={12} >
-                            <TextInput
-                                placeholder="الموضوع"
-                                label="الموضوع"
-                                withAsterisk
-                                {...getInputProps("subject")}
-                            />
-                        </Col>
-                        <Col span={12} >
-                            <TextInput
-                                label="وصف بسيط"
-                                placeholder="وصف بسيط يظهر تحت العنوان"
-                                withAsterisk
-                                {...getInputProps("short_description")}
-                            />
-                        </Col>
+            <form onSubmit={onSubmit(onFormSubmit)} id="news_edit_form">
+                <Stack spacing="lg">
+                    <Section title="بيانات الخبر">
+                        <Stack spacing="sm">
+                            <TextInput label="العنوان" placeholder="عنوان الخبر" withAsterisk {...getInputProps("subject")} />
+                            <TextInput label="وصف قصير" placeholder="سطرٌ يظهر تحت العنوان في البطاقة" withAsterisk {...getInputProps("short_description")} />
+                        </Stack>
+                    </Section>
 
-                        {content && content !== "" ?
-                            <Col span={12}>
-                                <Text component={"label"} >المحتوى</Text>
-                                <RichTextEditor editor={editor} mih={120} >
-                                    <RichTextEditor.Toolbar sticky stickyOffset={60}>
-                                        <RichTextEditor.ControlsGroup>
-                                            <RichTextEditor.Bold />
-                                            <RichTextEditor.Italic />
-                                            <RichTextEditor.Underline />
-                                            <RichTextEditor.Strikethrough />
-                                            <RichTextEditor.ClearFormatting />
-                                            <RichTextEditor.Highlight />
-                                            <RichTextEditor.Code />
-                                        </RichTextEditor.ControlsGroup>
+                    <Section title="نص الخبر">
+                        <NewsEditor editor={editor} minHeight={160} />
+                    </Section>
 
-                                        <RichTextEditor.ControlsGroup>
-                                            <RichTextEditor.H1 />
-                                            <RichTextEditor.H2 />
-                                            <RichTextEditor.H3 />
-                                            <RichTextEditor.H4 />
-                                        </RichTextEditor.ControlsGroup>
-
-                                        <RichTextEditor.ControlsGroup>
-                                            <RichTextEditor.Blockquote />
-                                            <RichTextEditor.Hr />
-                                            <RichTextEditor.BulletList />
-                                            <RichTextEditor.OrderedList />
-                                            <RichTextEditor.Subscript />
-                                            <RichTextEditor.Superscript />
-                                        </RichTextEditor.ControlsGroup>
-
-                                        <RichTextEditor.ControlsGroup>
-                                            <RichTextEditor.Link />
-                                            <RichTextEditor.Unlink />
-                                        </RichTextEditor.ControlsGroup>
-
-                                        <RichTextEditor.ControlsGroup>
-                                            <RichTextEditor.AlignLeft />
-                                            <RichTextEditor.AlignCenter />
-                                            <RichTextEditor.AlignJustify />
-                                            <RichTextEditor.AlignRight />
-                                        </RichTextEditor.ControlsGroup>
-                                    </RichTextEditor.Toolbar>
-                                    <RichTextEditor.Content />
-                                </RichTextEditor>
-                            </Col>
-                            : null
-                        }
-
-                        <Col span={12} >
-                            <Text size={"sm"} mb={10} >
-                                المرفقات
-                                {attachments && attachments?.length > 0 ? <Text color={"green"} span={true}> تم الرفع </Text> : null}
-                            </Text>
-                            <Dropzone
-                                openRef={openRef}
-                                activateOnClick={false}
-                                multiple={true}
-                                onDrop={(file) => setAttachments(file)}
-                                styles={{ inner: { pointerEvents: 'all' } }}
-                                maxSize={3 * 1024 ** 2}
-                                accept={IMAGE_MIME_TYPE}
-                            >
-                                <Group position="center">
-                                    <Button onClick={() => {
-                                        // @ts-ignore
-                                        return openRef ? openRef?.current() : undefined
-                                    }}>اختار ملف / اسحب ملف الى هنا</Button>
-                                </Group>
-                            </Dropzone>
-                        </Col>
-                    </Grid>
-                </form>
-            </Box>
+                    <Section title="استبدال الصور" hint="إن اخترت صوراً هنا حلّت محلّ صور الخبر الحالية، وإن تركتها بقيت كما هي.">
+                        <FilesDrop
+                            files={attachments}
+                            onDrop={setAttachments}
+                            accept={IMAGE_MIME_TYPE}
+                            multiple
+                            label="اسحب الصور إلى هنا أو اضغط للاختيار"
+                            hint="صور فقط، حتى 3 ميغابايت للصورة"
+                        />
+                    </Section>
+                </Stack>
+            </form>
         </Modal>
     );
 };

@@ -1,9 +1,10 @@
-import {Box, Button, Group, Text, useMantineTheme} from "@mantine/core";
-import { Check, X } from "tabler-icons-react";
-import React from "react";
+import { Text } from "@mantine/core";
+import { Trash } from "tabler-icons-react";
+import React, { useState } from "react";
 import Modal, { Props as ModalProps } from "./Modal";
-import {AllForm, useDeleteForm} from "../../graphql";
+import { AllForm, useDeleteForm } from "../../graphql";
 import { Notyf } from "notyf";
+import { ConfirmBody, ModalActions, ModalTitle } from "../News/NewsParts";
 
 type Props = {
     data?: any;
@@ -11,9 +12,11 @@ type Props = {
 
 export const DeleteForm = ({ data, ...props }: Props) => {
     const [deleteForm] = useDeleteForm();
+    const [busy, setBusy] = useState(false);
 
     const onSubmit = () => {
         const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
+        setBusy(true);
         deleteForm({
             variables: {
                 id: data?.id
@@ -22,12 +25,13 @@ export const DeleteForm = ({ data, ...props }: Props) => {
         })
         .then(() => {
             closeModal();
-            notyf.success("تم حذف الاستمارة بنجاح")
+            notyf.success("تم حذف الاستمارة")
         })
         .catch(reason => {
             console.log(reason)
             notyf.error("حدث خطأ أثناء حذف الاستمارة")
         })
+        .finally(() => setBusy(false));
     };
 
     const closeModal = () => {
@@ -37,19 +41,15 @@ export const DeleteForm = ({ data, ...props }: Props) => {
     return (
         <Modal
             {...props}
+            size="sm"
             onClose={closeModal}
-            footer={
-                <Box py={16} px={20} bg="slate.0">
-                    <Group position={"right"} spacing={"xs"}>
-                        <Button variant="outline" rightIcon={<X size={15} />} bg="white" onClick={closeModal}>إلغاء</Button>
-                        <Button rightIcon={<Check size={15} />} bg={"red"} onClick={onSubmit}>حذف</Button>
-                    </Group>
-                </Box>
-            }
+            title={<ModalTitle>حذف استمارة</ModalTitle>}
+            footer={<ModalActions onCancel={closeModal} submitLabel="حذف" color="red" loading={busy} onSubmit={onSubmit} />}
         >
-            <Box sx={({ colors }) => ({padding: 20})}>
-                <Text size={"lg"} ta={"center"} my={20} >هل انت متأكد من حذف هذه الاستمارة ؟</Text>
-            </Box>
+            <ConfirmBody icon={<Trash size={24} />} color="red" title="هل تريد حذف هذه الاستمارة؟">
+                {data?.subject ? <Text size="sm" color="dimmed">«{data.subject}»</Text> : null}
+                <Text size="xs" color="dimmed">تُحذف من صفحة الاستمارات في النادي وفرقه.</Text>
+            </ConfirmBody>
         </Modal>
     );
 };

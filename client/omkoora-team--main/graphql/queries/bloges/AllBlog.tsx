@@ -7,6 +7,7 @@ export const AllBlog = gql`
             subject
             short_description
             description
+            status
             attachment {
                 id
                 content
