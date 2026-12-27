@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { leagueClubId, optionsFor, splitTeams, teamOptions } from "./teamScope";
+import { defaultGroup, fillClubTeams, leagueClubId, optionsFor, splitTeams, teamOptions } from "./teamScope";
 
 const teams = [
     { id: "a1", name: "الأول", category: 1, club: { id: "club-a", name: "نادي أ" } },
@@ -35,5 +35,25 @@ describe("فرق النادي والفرق الخارجية", () => {
         expect(optionsFor(options, "club-a", "internal", "b1").map((o) => o.value)).toEqual(["b1", "a1", "a2"]);
         expect(optionsFor(options, "club-a", "external", "a1").map((o) => o.value)).toEqual(["a1", "b1", "x1"]);
         expect(optionsFor(options, "club-a", "external").map((o) => o.value)).toEqual(["b1", "x1"]);
+    });
+
+    test("المجموعة الافتراضية بالتناوب على عدد المجموعات", () => {
+        expect([0, 1, 2, 3].map((i) => defaultGroup(i, 2))).toEqual(["A", "B", "A", "B"]);
+        expect(defaultGroup(5, 0)).toBe("A");
+    });
+
+    test("«تحديد كل فرق النادي» يملأ الصفوف الفارغة بفرق النادي غير المدعوّة", () => {
+        const rows = [{ id_team: "", group: "" }, { id_team: "b1", group: "B" }, { id_team: "", group: "" }];
+        const result = fillClubTeams(rows, options, "club-a", { invited: ["a1"], numberGroups: 2 });
+        expect(result.rows).toEqual([{ id_team: "a2", group: "A" }, { id_team: "b1", group: "B" }, { id_team: "", group: "" }]);
+        expect([result.filled, result.left]).toEqual([1, 0]);
+    });
+
+    test("وما لم يجد صفّاً يُعدّ — أو تُلحق له صفوف حين لا حدّ", () => {
+        const one = [{ id_team: "", group: "" }];
+        expect(fillClubTeams(one, options, "club-a", { numberGroups: 2 })).toMatchObject({ filled: 1, left: 1 });
+        const open = fillClubTeams([], options, "club-a", { numberGroups: 2, unlimited: true });
+        expect(open.rows).toEqual([{ id_team: "a1", group: "A" }, { id_team: "a2", group: "B" }]);
+        expect(open.left).toBe(0);
     });
 });

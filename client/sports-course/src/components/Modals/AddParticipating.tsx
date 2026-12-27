@@ -5,7 +5,7 @@ import { Notyf } from "notyf";
 import { useEffect,useState } from "react";
 import { AllLeagues,useAddParticipatingTeams,useAllTeams } from "../../graphql";
 import Modal,{ Props as ModalProps } from "./Modal";
-import { leagueClubId, optionsFor, TeamOption, TeamScope, teamOptions } from "../../lib/helpers/teamScope";
+import { fillClubTeams, leagueClubId, optionsFor, TeamOption, TeamScope, teamOptions } from "../../lib/helpers/teamScope";
 import { TeamScopeSwitch } from "./TeamScopeSwitch";
 
 const {Col} = Grid
@@ -18,7 +18,7 @@ type Props = {
 const ABC = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"]
 
 export const AddParticipating = ({data, ...props}: Props) => {
-    const {getInputProps, reset, onSubmit, values, insertListItem} = useForm({
+    const {getInputProps, reset, onSubmit, values, insertListItem, setFieldValue} = useForm({
         initialValues: {teams: []}
     });
     const [createParticipatingTeams] = useAddParticipatingTeams();
@@ -45,6 +45,22 @@ export const AddParticipating = ({data, ...props}: Props) => {
             })
         }
     }, [getAllTeams, props.opened])
+
+    // «تحديد كل فرق النادي»: فرق النادي التي لم تُدعَ تملأ الصفوف الفارغة بمجموعةٍ افتراضية.
+    const onPickClubTeams = () => {
+        const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
+        const filled = fillClubTeams(values.teams as any[], allTeams, idClub, {
+            invited: (data?.participatingTeams || []).map((entry: any) => entry?.team?.id).filter(Boolean),
+            numberGroups: data?.numberGroups,
+            unlimited: !(Number(data?.numberTeams) > 0),
+        });
+        if (!filled.filled) {
+            notyf.error("لا فريق من ناديك بقي بلا دعوة — أو لا صف فارغ")
+            return
+        }
+        setFieldValue("teams", filled.rows as any)
+        if (filled.left > 0) notyf.error(`بقي ${filled.left} من فرق النادي بلا صف — زد عدد فرق الدورة من «تعديل دورة»`)
+    };
 
     const onFormSubmit = ({teams}: any) => {
         const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
@@ -95,6 +111,11 @@ export const AddParticipating = ({data, ...props}: Props) => {
         >
             <Box style={({ colors }) => ({padding: 20})}>
                 <TeamScopeSwitch options={allTeams} idClub={idClub} value={scope} onChange={setScope} />
+                {idClub && scope === "internal" && (
+                    <Group justify="flex-start" mb="md">
+                        <Button variant="light" size="xs" onClick={onPickClubTeams}>تحديد كل فرق النادي</Button>
+                    </Group>
+                )}
                 <form onSubmit={onSubmit(onFormSubmit)} id="submit_form">
                     {values.teams.map((item: any, index) => (
                         <Grid key={index} gutter={20}>

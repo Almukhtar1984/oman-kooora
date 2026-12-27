@@ -22,6 +22,9 @@ interface VariableProps {
 
         adminEmail?: string;
         adminPassword?: string;
+
+        // دورة النادي: تُدعى فرقه كلها «بانتظار ردّها».
+        inviteClubTeams?: boolean;
     };
 }
 

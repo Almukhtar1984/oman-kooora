@@ -1,9 +1,10 @@
-import { Alert,Box,Button,Divider,Grid,Group,NumberInput,PasswordInput,Text,Textarea,TextInput } from "@mantine/core";
+import { Alert,Box,Button,Checkbox,Divider,Grid,Group,NumberInput,PasswordInput,Text,Textarea,TextInput } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { useForm } from "@mantine/form";
 import { IconCheck,IconLock,IconMail,IconUserShield,IconX } from "@tabler/icons-react";
 import dayjs from "dayjs";
 import { Notyf } from "notyf";
+import { useRef } from "react";
 import { AllLeagues,useAddLeague } from "../../graphql";
 import useStore from "../../store/useStore";
 import Modal,{ Props as ModalProps } from "./Modal";
@@ -33,6 +34,8 @@ export const AddLeague = (props: Props) => {
             inscriptionExpiryDate: "",
             adminEmail: "",
             adminPassword: "",
+            // «دعوة كل فرق النادي»: مفعّلة افتراضياً لدورة النادي (العميل، 2026-12-27).
+            inviteClubTeams: true,
         },
         validate: {
             adminEmail: (value, values) => {
@@ -54,7 +57,10 @@ export const AddLeague = (props: Props) => {
         }
     });
 
-    const [createLeague] = useAddLeague();
+    const [createLeague, { loading: creating }] = useAddLeague();
+    // ضغطتان سريعتان على «تأكيد» كانتا تُنشئان دورتين متطابقتين.
+    const sending = useRef(false);
+    const idClub = userData?.person?.clubManagement?.club?.id;
 
     const toIntOrZero = (v: any) => {
         if (v === "" || v === null || v === undefined) return 0;
@@ -68,9 +74,11 @@ export const AddLeague = (props: Props) => {
         return d.isValid() ? d.format("YYYY-MM-DD") : "";
     };
 
-    const onFormSubmit = ({name, numberTeams, numberGroups, internalplayer, externalplayer, description, startDate, expiryDate, inscriptionStartDate, inscriptionExpiryDate, adminEmail, adminPassword}: any) => {
+    const onFormSubmit = ({name, numberTeams, numberGroups, internalplayer, externalplayer, description, startDate, expiryDate, inscriptionStartDate, inscriptionExpiryDate, adminEmail, adminPassword, inviteClubTeams}: any) => {
+        if (sending.current || creating) return;
+        sending.current = true;
         const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
-        const idClub = userData?.person?.clubManagement?.club?.id;
+        const invite = Boolean(idClub && inviteClubTeams);
         const trimmedEmail = (adminEmail || "").trim().toLowerCase();
         const trimmedPassword = adminPassword || "";
 
@@ -89,19 +97,23 @@ export const AddLeague = (props: Props) => {
                     inscriptionStartDate: formatDateOrEmpty(inscriptionStartDate),
                     inscriptionExpiryDate: formatDateOrEmpty(inscriptionExpiryDate),
                     id_club: idClub,
+                    ...(idClub ? { inviteClubTeams: invite } : {}),
                     ...(trimmedEmail && trimmedPassword ? { adminEmail: trimmedEmail, adminPassword: trimmedPassword } : {})
                 }
             },
             refetchQueries: [AllLeagues],
             onCompleted: () => {
+                sending.current = false;
                 closeModal();
-                notyf.success("تم اضافة الدورة")
+                notyf.success(invite ? "تم اضافة الدورة ودعوة فرق النادي" : "تم اضافة الدورة")
             },
             onError: ({ graphQLErrors }) => {
+                sending.current = false;
                 const code = graphQLErrors?.[0]?.extensions?.code as string | undefined;
-                if (code === "EMAIL_TAKEN") {
-                    notyf.error("البريد الإلكتروني مستعمل من قبل حساب آخر")
-                }
+                // سبب الخادم يُقال: دورةٌ مكررة، أو فرق النادي أكثر من عدد فرق الدورة…
+                notyf.error(code === "EMAIL_TAKEN"
+                    ? "البريد الإلكتروني مستعمل من قبل حساب آخر"
+                    : graphQLErrors?.[0]?.message || "تعذّر إنشاء الدورة")
             }
         })
     };
@@ -118,14 +130,14 @@ export const AddLeague = (props: Props) => {
                 <Box py={16} px={20} bg="slate.0">
                     <Group justify={"left"} gap={"xs"}>
                         <Button variant="outline" rightSection={<IconX size={15} />} bg="white" onClick={closeModal}>إلغاء</Button>
-                        <Button rightSection={<IconCheck size={15} />} type="submit" form="submit_form">تأكيد</Button>
+                        <Button rightSection={<IconCheck size={15} />} type="submit" form="submit_form" loading={creating} disabled={creating}>تأكيد</Button>
                     </Group>
                 </Box>
             }
         >
 
             <Box style={({ colors }) => ({padding: 20})}>
-                <form onSubmit={onSubmit(onFormSubmit)} id="submit_form">
+                <form onSubmit={(event) => onSubmit(onFormSubmit)(event)} id="submit_form">
                     <Grid gutter={20}>
                         <Col span={12} >
                             <TextInput
@@ -214,6 +226,16 @@ export const AddLeague = (props: Props) => {
                                 {...getInputProps("inscriptionExpiryDate")}
                             />
                         </Col>
+
+                        {idClub && (
+                            <Col span={12}>
+                                <Checkbox
+                                    label="دعوة كل فرق النادي"
+                                    description="تصل الدعوة لكل فرق ناديك، ويقبلها أو يرفضها كل فريق من «المسابقات»"
+                                    {...getInputProps("inviteClubTeams", { type: "checkbox" })}
+                                />
+                            </Col>
+                        )}
 
                         <Col span={12}>
                             <Divider

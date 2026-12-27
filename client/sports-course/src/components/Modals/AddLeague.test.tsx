@@ -2,10 +2,15 @@ import { MockedProvider } from "@apollo/client/testing";
 import { DirectionProvider, MantineProvider } from "@mantine/core";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { GraphQLError } from "graphql";
 import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { AddLeague as AddLeagueMutation } from "../../graphql";
 import useStore from "../../store/useStore";
 import { AddLeague } from "./AddLeague";
+
+const notyfSuccess = vi.fn();
+const notyfError = vi.fn();
+vi.mock("notyf", () => ({ Notyf: class { success = notyfSuccess; error = notyfError; } }));
 
 beforeAll(() => {
     Object.defineProperty(window, "matchMedia", {
@@ -77,6 +82,8 @@ describe("AddLeague modal", () => {
                             inscriptionStartDate: "2026-05-20",
                             inscriptionExpiryDate: "2026-05-30",
                             id_club: CLUB_ID,
+                            // «دعوة كل فرق النادي» مفعّلة افتراضياً لدورة النادي.
+                            inviteClubTeams: true,
                         },
                     },
                 },
@@ -123,5 +130,77 @@ describe("AddLeague modal", () => {
         await waitFor(() => {
             expect(received).toBe("matched");
         });
+    });
+
+    // ——— «دعوة كل فرق النادي» والضغط المزدوج (العميل، 2026-12-27) ———
+
+    const fill = () => {
+        const set = (label: RegExp, value: string) =>
+            fireEvent.change(screen.getByLabelText(label) as HTMLInputElement, { target: { value } });
+        set(/اسم الدورة/, "بطولة الشباب");
+        set(/الوصف/, "وصف");
+        set(/تاريخ بداية البطولة/, "2027-02-01");
+        set(/تاريخ نهاية البطولة/, "2027-03-01");
+        set(/تاريخ بداية التسجيل/, "2027-01-01");
+        set(/تاريخ نهاية التسجيل/, "2027-01-31");
+    };
+    const createMock = (inviteClubTeams: boolean, result: any, delay = 0) => ({
+        request: {
+            query: AddLeagueMutation,
+            variables: {
+                content: {
+                    name: "بطولة الشباب", numberTeams: 0, numberGroups: 0, internalplayer: 0, externalplayer: 0,
+                    description: "وصف", startDate: "2027-02-01", expiryDate: "2027-03-01",
+                    inscriptionStartDate: "2027-01-01", inscriptionExpiryDate: "2027-01-31",
+                    id_club: CLUB_ID, inviteClubTeams,
+                },
+            },
+        },
+        delay,
+        ...result,
+    });
+
+    test("«دعوة كل فرق النادي» ظاهرة ومفعّلة افتراضياً لدورة النادي", () => {
+        renderModal();
+        expect(screen.getByLabelText("دعوة كل فرق النادي")).toBeChecked();
+    });
+
+    test("وإلغاؤها يُرسل false", async () => {
+        notyfSuccess.mockClear();
+        let matched = false;
+        renderModal([createMock(false, { result: () => { matched = true; return { data: { createLeague: { id: "l-new" } } }; } })]);
+        fill();
+        fireEvent.click(screen.getByLabelText("دعوة كل فرق النادي"));
+        fireEvent.click(screen.getByRole("button", { name: /تأكيد/ }));
+        await waitFor(() => expect(matched).toBe(true));
+        await waitFor(() => expect(notyfSuccess).toHaveBeenCalledWith("تم اضافة الدورة"));
+    });
+
+    test("ضغطتان على «تأكيد» تُرسلان طلباً واحداً", async () => {
+        notyfSuccess.mockClear();
+        let calls = 0;
+        const answer = { result: () => { calls += 1; return { data: { createLeague: { id: "l-new" } } }; } };
+        renderModal([createMock(true, answer, 50), createMock(true, answer, 50)]);
+        fill();
+        const confirm = screen.getByRole("button", { name: /تأكيد/ });
+        fireEvent.click(confirm);
+        fireEvent.click(confirm);
+        await waitFor(() => expect(notyfSuccess).toHaveBeenCalledWith("تم اضافة الدورة ودعوة فرق النادي"));
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        expect(calls).toBe(1);
+    });
+
+    test("وسبب الخادم يُقال: دورةٌ مكررة", async () => {
+        notyfError.mockClear();
+        renderModal([createMock(true, { result: { errors: [new GraphQLError("أُنشئت هذه الدورة قبل لحظات بالاسم والتواريخ نفسها — حدّث الصفحة", { extensions: { code: "LEAGUE_DUPLICATE" } })] } })]);
+        fill();
+        fireEvent.click(screen.getByRole("button", { name: /تأكيد/ }));
+        await waitFor(() => expect(notyfError).toHaveBeenCalledWith("أُنشئت هذه الدورة قبل لحظات بالاسم والتواريخ نفسها — حدّث الصفحة"));
+    });
+
+    test("ولا خيار دعوة لحسابٍ بلا نادٍ", () => {
+        useStore.setState({ userData: { role: "4" } } as any);
+        renderModal();
+        expect(screen.queryByLabelText("دعوة كل فرق النادي")).not.toBeInTheDocument();
     });
 });

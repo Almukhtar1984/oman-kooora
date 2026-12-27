@@ -3,13 +3,14 @@ import { DirectionProvider, MantineProvider } from "@mantine/core";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 
-import { AllTeams } from "../../graphql";
+import { AddParticipatingTeams, AllTeams } from "../../graphql";
 import { AddParticipating } from "./AddParticipating";
 
 // «إضافة فرق»: دورة النادي تختار من فرقه أولاً، وفرق الأندية الأخرى في «فرق خارجية»
 // (العميل، 2026-12-27: القائمة كانت مختلطة من كل الأندية).
 
-vi.mock("notyf", () => ({ Notyf: class { success = vi.fn(); error = vi.fn(); } }));
+const notyfError = vi.fn();
+vi.mock("notyf", () => ({ Notyf: class { success = vi.fn(); error = notyfError; } }));
 
 beforeAll(() => {
     Object.defineProperty(window, "matchMedia", {
@@ -35,8 +36,8 @@ const teamsMock = {
 
 const league = (club: any) => ({ id: "league-1", name: "دوري الناشئين", numberTeams: 1, numberGroups: 2, club, participatingTeams: [] });
 
-const renderModal = (data: any) => render(
-    <MockedProvider mocks={[teamsMock]} addTypename={false}>
+const renderModal = (data: any, more: any[] = []) => render(
+    <MockedProvider mocks={[teamsMock, ...more]} addTypename={false}>
         <DirectionProvider initialDirection="rtl">
             <MantineProvider>
                 <AddParticipating title="إضافة فرق" data={data} opened={true} onClose={() => {}} />
@@ -68,5 +69,30 @@ describe("إضافة فرق إلى الدورة", () => {
 
         await waitFor(async () => expect(await shownTeams()).toHaveLength(3));
         expect(screen.queryByText(/فرق خارجية/)).not.toBeInTheDocument();
+    });
+
+    test("«تحديد كل فرق النادي» يملأ الصفوف ويُرسلها بمجموعةٍ صالحة", async () => {
+        let sent: any = null;
+        const create = {
+            request: { query: AddParticipatingTeams },
+            variableMatcher: (variables: any) => { sent = variables; return true; },
+            result: { data: { createParticipatingTeams: [{ id: "e1" }, { id: "e2" }] } },
+        };
+        renderModal({ ...league(A), numberTeams: 2 }, [create]);
+        await waitFor(() => expect(screen.getByText("فرق النادي (داخلية) — 2")).toBeInTheDocument());
+
+        fireEvent.click(screen.getByRole("button", { name: "تحديد كل فرق النادي" }));
+        fireEvent.click(screen.getByRole("button", { name: "تأكيد" }));
+        await waitFor(() => expect(sent).not.toBeNull());
+        expect(sent.content).toEqual([
+            { group: "A", id_team: "a1", id_league: "league-1" },
+            { group: "B", id_team: "a2", id_league: "league-1" },
+        ]);
+    });
+
+    test("وزرّ التحديد لدورة النادي وحدها", async () => {
+        renderModal(league(null));
+        await waitFor(async () => expect(await shownTeams()).toHaveLength(3));
+        expect(screen.queryByRole("button", { name: "تحديد كل فرق النادي" })).not.toBeInTheDocument();
     });
 });
