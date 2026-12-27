@@ -22,6 +22,7 @@ import {
     PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
 } from "./clubFees.mjs";
 import { createPendingCertificate } from "./certificateIssuer.mjs";
+import { syncFlowForms } from "./eFormDocuments.mjs";
 import {
     canAdvance, suggestedFee, legacyStatusFor, legacyDecisionMove, outcomeOf, stageLabelFor,
     requestTypeInfo, requestTypeLabel, drivesFlow, isDone,
@@ -102,6 +103,8 @@ export const openFlow = async ({
             request_type, entity_type, entity_id, stage, id_club, id_team, fee_waived: Boolean(fee_waived),
         });
         await addEvent(flow, { stage, note, actor, id_user });
+        // استمارة الطلب الموقّعة تُولَّد معه (eFormDocuments.mjs) — أفضل جهد لا يوقف شيئاً.
+        void syncFlowForms(flow);
         // طلبٌ فتحه النادي بنفسه يبدأ «مقبولاً مبدئياً»، فسجلّه يتبعه من الآن،
         // ويُخبَر الفريق الذي سيسدّد — وبسعر النادي يُطالَب فوراً (autoBillAmount).
         if (stage !== SUBMITTED) {
@@ -416,6 +419,9 @@ export const advanceFlow = async ({
             id_user,
         });
         await mirrorLegacy(current);
+        // وتتبعه استمارته: خانةٌ تُفتح، أو إصدارٌ جديد بعد إعادته للتعديل. قبل المطالبة التلقائية،
+        // فخروجها المبكّر لا يفوّت القبول المبدئي.
+        void syncFlowForms(current);
 
         // قبولٌ مبدئي وللنادي سعرٌ لنوعه: يُطالَب فوراً، وإشعار المطالبة وحده يُرسل.
         if (to === CLUB_PROCESSING && !noAutoBill) {

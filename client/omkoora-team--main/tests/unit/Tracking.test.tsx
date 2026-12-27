@@ -39,6 +39,8 @@ const STAGES = [
 ];
 
 vi.mock("../../graphql", () => ({
+    // استمارة الطلب الموقّعة في الدرج: بلا استمارة هنا، فلا تظهر (EForms.test.tsx يختبرها).
+    useRequestEForms: () => [vi.fn(), { data: undefined }],
     useMyRequestFlows: () => [h.getFlows, h.flowsResult],
     useRequestFlow: () => [h.getFlow, h.flowResult],
     useRequestFlowStages: () => ({ data: { requestFlowStages: STAGES }, loading: false }),

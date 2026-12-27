@@ -177,12 +177,13 @@ await check("حقول المستندات كلها موسومة @privateFile", ()
 // حقلٌ جديد يشبه اسمه ملفاً يُكسر هذا الاختبار: يُوسم @privateFile، أو يُضاف هنا لأنه عامّ عن قصد.
 await check("وما سواها صورٌ عامة أو ليست ملفاً مرفوعاً", () => assert.deepEqual(fileLike.sort(), [
     "Academy.images", "Academy.logo", "AcademyNews.image", "Assembly.personal_picture", "AttachmentBlog.content",
-    "Club.logo", "Event.images", "File.filename", "MeetingReport.clubLogo", "MeetingReport.teamLogo",
+    "Club.logo", "EFormSlot.signatureImage", "EFormSlot.stampImage", "Event.images", "File.filename", "MeetingReport.clubLogo", "MeetingReport.teamLogo",
     "MemberPayment.receipt_url", "MembershipRow.personal_picture", "MinutesDocument.clubLogo", "MinutesDocument.teamLogo",
     "MinutesSigner.signatureImage", "MinutesSigner.stampImage", "OfficialLetter.clubLogo", "OfficialLetter.signatureImage",
     "OfficialLetter.stampImage", "OfficialLetter.teamLogo", "Person.personal_picture", "PortalPayment.receipt_url", "Product.images",
     "RequestFile.photo", "Stadium.attachments", "Stadium.images", "Store.images", "Store.logo", "Team.logo",
     // شهادة الانتساب: شعار النادي العام، وصورتا التوقيع والختم data URL للفريق وناديه (كالخطاب).
+    // وكذلك صورتا التوقيع والختم في خانات الاستمارة (EFormSlot أعلاه): data URL لأطرافها وحدهم.
     "TeamCertificate.clubLogo", "TeamCertificate.signatureImage", "TeamCertificate.stampImage",
     // تحصيلات الفريق (2026-12-27): رقم الإيصال الإلكتروني نصٌّ (R-2612-…)، لا ملفٌ مرفوع.
     "CollectionPayer.receipt_no", "CollectionReceipt.receipt_no",

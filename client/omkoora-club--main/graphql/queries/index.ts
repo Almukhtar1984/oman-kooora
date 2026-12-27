@@ -40,3 +40,6 @@ export * from "./regulations";
 
 // حساب Paymob للجهة (2026-12-27).
 export * from "./paymentAccount";
+
+// الاستمارات الإلكترونية الموقّعة (العميل، 2026-12-20).
+export * from "./eForms";

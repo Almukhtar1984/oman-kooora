@@ -497,10 +497,13 @@ export const recordMinutesSign = async (context, { caller, pinRow, stamp = null 
 // يُضاف حين يخوّله تخويله ويكون مرفوعاً. والصفة «الصفة في التوقيع» من تخويله، وإلا
 // صفته من دوره.
 
-/** ما يمنع المستدعي من توقيع الشهادات الآن — بلا رمز. */
-const certificateSignerParts = async (caller) => {
+/**
+ * ما يمنع المستدعي من توقيع وثيقةٍ باسم جهته الآن — بلا رمز: تخويله في نطاقه، ورمزه، وصورة
+ * توقيعه. والختم يُضاف حين يخوّله تخويله ويكون مرفوعاً. للشهادات (النادي) والاستمارات (الفريق
+ * أو النادي) معاً: طريق توقيعٍ واحد.
+ */
+const documentSignerParts = async (caller) => {
     const scope = requireScope(caller);
-    if (scope.kind !== "club") throw fail("شهادات الانتساب يوقّعها النادي", "CERTIFICATE_CLUB_ONLY");
     const [grant, sigAsset, stampAsset, pinRow] = await Promise.all([
         SignatureGrant.findOne({ where: { id_user: caller.user.id } }),
         signatureFor(scope, caller.user.id),
@@ -517,6 +520,13 @@ const certificateSignerParts = async (caller) => {
     if (blocker?.code === "PIN_LOCKED") blocker = { ...blocker, message: lockMessage(lock.until) };
     const withStamp = Boolean(myGrant?.can_stamp) && Boolean(stampAsset);
     return { scope, grant: myGrant, sigAsset, stampAsset: withStamp ? stampAsset : null, pinRow, lock, blocker, withStamp };
+};
+
+/** ما يمنع المستدعي من توقيع الشهادات الآن — بلا رمز. */
+const certificateSignerParts = async (caller) => {
+    const scope = requireScope(caller);
+    if (scope.kind !== "club") throw fail("شهادات الانتساب يوقّعها النادي", "CERTIFICATE_CLUB_ONLY");
+    return documentSignerParts(caller);
 };
 
 /** هل يوقّع المستدعي شهادات الانتساب الآن؟ { canSign, blocker, withStamp } — بلا رمز. */
@@ -576,6 +586,65 @@ export const recordCertificateSign = async (context, signer, certificates, trans
             detail: `${certificate.serial || ""} — ${certificate.team_name || ""} — ${certificate.year}`,
         }, { transaction });
     }
+};
+
+// ---- توقيع الاستمارات الإلكترونية -------------------------------------------------
+//
+// (العميل، 2026-12-20) الفريق يوقّع بمفوَّضه وختمه، ثم النادي. الطريق نفسه الذي توقّع به
+// الشهادات: الرمز والتخويل والصفة والختم وسجل التدقيق (Resolvers/EForm.mjs).
+
+/** هل يوقّع المستدعي باسم جهته الآن؟ { canSign, blocker, withStamp, scope } — بلا رمز. */
+export const documentSignerState = async (context) => {
+    try {
+        const caller = await loadCaller(context);
+        if (!caller.scope) return { canSign: false, withStamp: false, blocker: "التوقيع لحسابات الأندية والفرق", scope: null };
+        const parts = await documentSignerParts(caller);
+        return {
+            canSign: !parts.blocker, withStamp: !parts.blocker && parts.withStamp,
+            blocker: parts.blocker?.message ?? null, scope: parts.scope,
+        };
+    } catch (error) {
+        return rethrow("documentSignerState")(error);
+    }
+};
+
+/**
+ * يتحقق من التخويل والصورة والرمز قبل توقيع وثيقةٍ باسم جهة المستدعي.
+ * @returns {Promise<object>} الموقِّع — كما يعيده prepareCertificateSign، ومعه نطاقه.
+ */
+export const prepareDocumentSign = async (context, { pin } = {}) => {
+    try {
+        const caller = await loadCaller(context);
+        const parts = await documentSignerParts(caller);
+        if (parts.blocker) {
+            if (parts.blocker.code === "PIN_LOCKED") {
+                throw fail(parts.blocker.message, "PIN_LOCKED", { lockedUntil: parts.lock.until });
+            }
+            throw fail(parts.blocker.message, parts.blocker.code);
+        }
+        if (!await verifyPin(pin, parts.pinRow.pin_hash)) {
+            throw await recordFailure(context, caller, parts.pinRow, { action: "sign_failed", wrong: wrongPinMessage });
+        }
+        return {
+            caller,
+            scope: parts.scope,
+            idUser: caller.user.id,
+            name: caller.name,
+            title: normalizeSignerTitle(parts.grant?.signer_title) || caller.title,
+            sigAsset: parts.sigAsset,
+            stampAsset: parts.stampAsset,
+            withStamp: parts.withStamp,
+            pinRow: parts.pinRow,
+        };
+    } catch (error) {
+        return rethrow("prepareDocumentSign")(error);
+    }
+};
+
+/** يصفّر المحاولات ويسجّل التوقيع — داخل معاملة التوقيع. */
+export const recordDocumentSign = async (context, signer, { action = "sign_eform", detail }, transaction) => {
+    await signer.pinRow.update(afterSuccess(), { transaction });
+    await audit(context, signer.caller, { action, withStamp: signer.withStamp, detail }, { transaction });
 };
 
 // رموز أخطاء الخزنة (signatureVault.mjs): رسائلها عربية مكتوبة للمستخدم.

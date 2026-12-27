@@ -12,6 +12,7 @@ import { canEditRequest, remainingRoad, SIDE_PANEL_KINDS, turnText } from "../..
 import { SidePanel } from "./SidePanel";
 import { RequestFile, RequestFileDocument, removableKey } from "./RequestFile";
 import { RequestEdit } from "./RequestEdit";
+import { RequestEForms } from "../EForms/RequestEForms";
 
 // تتبّع الطلب — الخط الذي يُقرأ، لا الشارة التي تمحو ما قبلها.
 //
@@ -208,6 +209,7 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
 
                     {/* مقدّم الطلب يعدّله من هنا ما دام مفتوحاً — بجانب السبب والملف. */}
                     <RequestEdit flow={flow} onSaved={load} />
+                    <RequestEForms flow={flow} />
 
                     <RequestFile
                         file={flow.file}

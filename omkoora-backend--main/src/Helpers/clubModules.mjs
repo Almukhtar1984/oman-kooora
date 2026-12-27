@@ -120,6 +120,8 @@ export const MODULE_MUTATIONS = {
         // شهادة انتساب الفريق (العميل، 2026-12-20): توقيعها وإصدارها وإلغاؤها وبياناتها من
         // «الفرق»، كصفحتها ومدفوعاتها.
         "signTeamCertificates", "issueTeamCertificate", "cancelTeamCertificate", "saveClubCertificateInfo",
+        // استمارة الطلب الموقّعة (العميل، 2026-12-20): جزءٌ من طلب المسار، كرسومه.
+        "signEForm",
     ],
     members: [
         "createAssembly", "registerMember", "updateAssembly", "deleteMemberAttachment", "removeMemberDocument", "deleteAssembly", "addClubPeopleToAssembly",

@@ -36,3 +36,6 @@ export * from "./paymentAccount";
 
 // «المدفوعات والمطالبات المالية» (2026-12-27).
 export * from "./collections";
+
+// الاستمارات الإلكترونية الموقّعة (العميل، 2026-12-20).
+export * from "./eForms";

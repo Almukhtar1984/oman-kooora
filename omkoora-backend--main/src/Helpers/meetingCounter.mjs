@@ -11,7 +11,7 @@
 
 import sequelize from "sequelize";
 
-export const COUNTER_KINDS = ["meeting", "minutes", "decision", "certificate"];
+export const COUNTER_KINDS = ["meeting", "minutes", "decision", "certificate", "eform"];
 
 /**
  * @param {import("sequelize").Sequelize} db

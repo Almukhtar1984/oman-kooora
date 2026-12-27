@@ -80,6 +80,8 @@ import documentSignatureModel from './DocumentSignature.mjs';
 // اللوائح والأنظمة (العميل، 2026-12-24).
 import clubRegulationModel from './ClubRegulation.mjs';
 import clubRegulationVersionModel from './ClubRegulationVersion.mjs';
+// الاستمارات الإلكترونية الموقّعة (العميل، 2026-12-20).
+import eFormModel from './EForm.mjs';
 import meetingTypeModel from './MeetingType.mjs';
 import meetingParticipantModel from './MeetingParticipant.mjs';
 import meetingAgendaItemModel from './MeetingAgendaItem.mjs';
@@ -177,6 +179,7 @@ const TeamCollectionPayer = teamCollectionPayerModel(DB, Sequelize);
 const DocumentSignature = documentSignatureModel(DB, Sequelize);
 const ClubRegulation = clubRegulationModel(DB, Sequelize);
 const ClubRegulationVersion = clubRegulationVersionModel(DB, Sequelize);
+const EForm = eFormModel(DB, Sequelize);
 const MeetingType = meetingTypeModel(DB, Sequelize);
 const MeetingParticipant = meetingParticipantModel(DB, Sequelize);
 const MeetingAgendaItem = meetingAgendaItemModel(DB, Sequelize);
@@ -673,7 +676,7 @@ export {
     MessageReceipt, MessageCounter,
     SignatureAsset, SignatureGrant, SignaturePin, MessageSignature, SignatureAuditLog,
     TeamCertificate, DocumentSignature,
-    ClubRegulation, ClubRegulationVersion,
+    ClubRegulation, ClubRegulationVersion, EForm,
     PaymentGatewayAccount, PaymentTransaction, PaymentGatewayEvent, TeamCollection, TeamCollectionPayer,
     MeetingType, MeetingParticipant, MeetingAgendaItem, MeetingFile, MeetingAuditLog,
     MeetingMinutes, MeetingMinutesVersion, MeetingMinutesSignature, MeetingMinutesNote, MeetingMinutesSubmission, MeetingTypeSetting,

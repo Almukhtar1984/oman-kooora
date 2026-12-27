@@ -9,6 +9,7 @@ import { EFormBuilder } from "../components/EForms/EFormBuilder";
 import useStore from "../store/useStore";
 import CardForm from "../components/Card/CardForm";
 import { ListState } from "../components/News/NewsParts";
+import SavedEForms from "../components/EForms/SavedEForms";
 
 // الاستمارات بتصميم «المراسلات» و«الاجتماعات»: العنوان والأزرار، وبحثٌ واحد،
 // وبطاقات بزرّ تحميل، وحالات التحميل والخطأ والفراغ.
@@ -84,6 +85,9 @@ export default function Forms() {
                         ) : null}
                     </Group>
                 </Group>
+
+                {/* استمارات الطلبات المحفوظة الموقّعة (العميل، 2026-12-20). */}
+                <SavedEForms />
 
                 <Paper shadow="sm" radius="md" p="md" withBorder>
                     <Group spacing="sm" mb="md" align="center">
