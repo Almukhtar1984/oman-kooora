@@ -82,7 +82,10 @@ check("الهاتف أرقامٌ وحدها", [C.normalizePhone("+968 9123-4567"
 check("رقم الإيصال: R-سنةشهر مسقط-12 حرفاً", C.receiptNumber({ id: "3f9a1c07-b2d4-4e5f-8a9b-0c1d2e3f4a5b" }, new Date("2026-12-31T21:30:00Z")), "R-2701-3F9A1C07B2D4");
 check("التقدّم: المدفوع والمتبقّي", C.progressOf({ amount: 10 }, [
     { kind: "member", status: "paid", paid_amount: 10 }, { kind: "guest", status: "unpaid" }, { kind: "public", status: "paid", paid_amount: 4 },
-]), { payer_count: 2, paid_count: 2, unpaid_count: 1, paid_total: 14, expected_total: 20, remaining_total: 10 });
+]), { payer_count: 2, paid_count: 2, unpaid_count: 1, test_count: 0, paid_total: 14, expected_total: 20, remaining_total: 10 });
+check("والتجريبي لا يدخل المجموع ولا التقدّم", C.progressOf({ amount: 10 }, [
+    { kind: "member", status: "paid", paid_amount: 10, test: true }, { kind: "guest", status: "unpaid" }, { kind: "guest", status: "reversed", paid_amount: 10 },
+]), { payer_count: 3, paid_count: 0, unpaid_count: 3, test_count: 1, paid_total: 0, expected_total: 30, remaining_total: 30 });
 check("ونصّ واتساب بلا هاتفٍ ولا رقم", C.whatsappText({ teamName: "الأول", title: "اشتراك", amount: 5, url: "https://omkooora.com/pay/x" }), "الأول: اشتراك — 5 ر.ع\nللدفع الإلكتروني: https://omkooora.com/pay/x");
 
 // ══ الأبواب ══
@@ -257,6 +260,79 @@ let limited = null;
 for (let i = 0; i < 21; i++) limited = (await server.ask(same, START, { t: "x".repeat(43) })).error?.code;
 check("عشرون محاولة دفعٍ لكل عنوان في عشر دقائق، ثم يُرفض", limited, "RATE_LIMITED");
 check("وعنوانٌ آخر يمرّ", (await server.ask(visitor(), START, { t: "x".repeat(43) })).error?.code, "LINK_NOT_FOUND");
+
+// ══ مراجعة المرحلة ب (2026-12-27) ══
+
+title("الدفع التجريبي لا يُحسب مالاً، ويدفع صاحبه حقاً حين يصير الحساب حقيقياً");
+const TEST_A1 = A_.entityAccountId("team", "a1", "test");
+const testAccount = { ...teamAccount("a1"), id: TEST_A1, mode: "test" };
+const freshCol = (over = {}) => ({ id: "col-t", id_team: "a1", id_club: "club-a", title: "اشتراك تجريبي", reason: "subscriptions", amount: 5, status: "open", public_token: C.newToken(), createdAt: new Date(), ...over });
+const freshPayer = (over = {}) => ({ id: "py-t", id_collection: "col-t", id_team: "a1", kind: "guest", name: "ضيف التجربة", token: C.newToken(), amount: 5, status: "unpaid", test: false, createdAt: new Date(), ...over });
+server.load({ ...seed(), PaymentGatewayAccount: [testAccount, { ...teamAccount("a1"), active: false }], TeamCollection: [freshCol()], TeamCollectionPayer: [freshPayer()], PaymentTransaction: [], Notification: [] });
+const tPayer = server.row("TeamCollectionPayer", "py-t");
+await server.ask(visitor(), START, { t: tPayer.token });
+const tTx = server.rows("PaymentTransaction").slice(-1)[0];
+const testEvent = eventFor(tTx);
+check("دفعةٌ تجريبية على رابط حساب الفريق التجريبي", [tTx.mode, await post(`/webhooks/paymob/${TEST_A1}`, testEvent, P.signHmac(testEvent, keysFor("a1").hmac_secret))], ["test", 200]);
+check("الدافع «مدفوع» تجريبياً بإيصال", [tPayer.status, tPayer.test, Boolean(tPayer.receipt_no)], ["paid", true, true]);
+r = await server.ask(context("coach-a1"), `{ teamCollections { collections { paid_count unpaid_count test_count paid_total remaining_total } } }`);
+check("ولا يدخل المجموع ولا التقدّم", r.data.teamCollections.collections[0], { paid_count: 0, unpaid_count: 1, test_count: 1, paid_total: 0, remaining_total: 5 });
+r = await server.ask(visitor(), PUBLIC, { t: tPayer.token });
+check("والصفحة تعرض إيصاله تجريبياً ما دام الحساب تجريبياً", [r.data.publicCollection.paid, r.data.publicCollection.payable, r.data.publicCollection.test], [true, false, true]);
+check("ولا دفع تجريبيٌّ ثانٍ", (await server.ask(visitor(), START, { t: tPayer.token })).error?.code, "ALREADY_PAID");
+server.row("PaymentGatewayAccount", TEST_A1).active = false;
+server.row("PaymentGatewayAccount", A_.entityAccountId("team", "a1", "live")).active = true;
+r = await server.ask(visitor(), `query ($t: String!) { publicCollection(token: $t) { paid payable previous_test receipt { receipt_no } } }`, { t: tPayer.token });
+check("صار الحساب حقيقياً: يدفع حقاً، والصفحة تقول إن السابقة كانت تجريبية", r.data.publicCollection, { paid: false, payable: true, previous_test: true, receipt: null });
+r = await server.ask(visitor(), START, { t: tPayer.token });
+const realTx = server.rows("PaymentTransaction").slice(-1)[0];
+check("ويُفتح الدفع بالحساب الحقيقي", [r.error, realTx.mode], [null, "live"]);
+await pay(realTx);
+check("والدفعة الحقيقية تحلّ محلّ التجريبية بإيصالٍ جديد", [tPayer.status, tPayer.test, tPayer.id_transaction === realTx.id], ["paid", false, true]);
+r = await server.ask(context("coach-a1"), `{ teamCollections { collections { paid_count test_count paid_total } } }`);
+check("وتُحسب", r.data.teamCollections.collections[0], { paid_count: 1, test_count: 0, paid_total: 5 });
+
+title("ما يحتاج نظراً: يظهر للفريق بالعربية، ويُبلَّغ به، والمسترجَع لا يُحسب");
+const ATTN = `{ teamCollections { attention { reason reason_label amount gateway_txn_id payer_name collection_title test } collections { paid_count paid_total payers { name status } } } }`;
+const notesBefore = server.rows("Notification").length;
+const second = eventFor(realTx, { id: 999001 });
+await post(routeOf("a1"), second, P.signHmac(second, keysFor("a1").hmac_secret));
+check("عمليةٌ ثانية ناجحة: يُبلَّغ الفريق برقمها", server.rows("Notification").slice(notesBefore).some((n) => n.id_team === "a1" && n.body.includes("999001") && n.body.includes("تحتاج نظراً")), true);
+r = await server.ask(context("coach-a1"), ATTN);
+check("وتظهر في «تحتاج نظراً»", r.data.teamCollections.attention[0], { reason: "second_charge", reason_label: "عمليةٌ ثانية ناجحة على صفحة الدفع نفسها", amount: 5, gateway_txn_id: realTx.gateway_txn_id, payer_name: "ضيف التجربة", collection_title: "اشتراك تجريبي", test: false });
+const refund = eventFor(realTx, { id: Number(realTx.gateway_txn_id), is_refunded: true });
+await post(routeOf("a1"), refund, P.signHmac(refund, keysFor("a1").hmac_secret));
+check("الاسترجاع: الدافع «مسترجع»", tPayer.status, "reversed");
+check("ويُبلَّغ الفريق", server.rows("Notification").some((n) => n.id_team === "a1" && n.body.includes("استُرجعت دفعة ضيف التجربة")), true);
+r = await server.ask(context("coach-a1"), ATTN);
+check("ولا يُحسب، ويظهر سببه", [r.data.teamCollections.collections[0].paid_count, r.data.teamCollections.collections[0].paid_total, r.data.teamCollections.collections[0].payers[0].status, r.data.teamCollections.attention[0].reason_label],
+    [0, 0, "reversed", "استُرجعت من لوحة Paymob"]);
+r = await server.ask(visitor(), `query ($t: String!) { publicCollection(token: $t) { paid payable reversed } }`, { t: tPayer.token });
+check("وصاحبه يرى أنها استُرجعت ويدفع ثانيةً إن شاء", r.data.publicCollection, { paid: false, payable: true, reversed: true });
+r = await server.ask(context("coach-b1"), ATTN);
+check("وفريقٌ آخر لا يرى شيئاً منها", r.data.teamCollections.attention, []);
+
+title("الرابط المفتوح: المتروك لا يظهر ولا يتكدّس");
+const OPEN_TOKEN = C.newToken();
+const hourAgo = (h) => new Date(Date.now() - h * 3600000);
+server.load({
+    ...seed(), PaymentTransaction: [], TeamCollection: [freshCol({ amount: null, reason: "support", public_token: OPEN_TOKEN })],
+    TeamCollectionPayer: [
+        freshPayer({ id: "pub-old", kind: "public", name: "داعم", amount: 3, createdAt: hourAgo(30) }),
+        freshPayer({ id: "pub-new", kind: "public", name: "داعم", amount: 3, createdAt: hourAgo(1) }),
+        freshPayer({ id: "pub-paid", kind: "public", name: "محبّ", amount: 3, status: "paid", paid_amount: 3, createdAt: hourAgo(30) }),
+    ],
+});
+const openTok = OPEN_TOKEN;
+r = await server.ask(context("coach-a1"), `{ teamCollections { collections { payers { name status } } } }`);
+check("الفريق لا يرى إلا من دفع من الرابط المفتوح", r.data.teamCollections.collections[0].payers, [{ name: "محبّ", status: "paid" }]);
+await server.ask(visitor(), START, { t: openTok, a: 2 });
+check("وضغطةٌ جديدة تحذف ما تُرك أكثر من يوم، وتُبقي الحديث والمدفوع", ["pub-old", "pub-new", "pub-paid"].map((id) => Boolean(server.row("TeamCollectionPayer", id) && !server.row("TeamCollectionPayer", id).deletedAt)), [false, true, true]);
+server.load({
+    ...seed(), PaymentTransaction: [], TeamCollection: [freshCol({ amount: null, reason: "support", public_token: OPEN_TOKEN })],
+    TeamCollectionPayer: Array.from({ length: C.PUBLIC_OPEN_CAP }, (_, i) => freshPayer({ id: `pub-${i}`, kind: "public", token: C.newToken(), name: "داعم", amount: 1 })),
+});
+check(`وعند ${C.PUBLIC_OPEN_CAP} محاولةً غير مدفوعة يُرَدّ الطلب`, (await server.ask(visitor(), START, { t: openTok, a: 2 })).error?.code, "OPEN_LINK_BUSY");
 
 title("ما حول ذلك");
 check("حارس الأقسام: «المصروفات»", ["createTeamCollection", "addCollectionPayers", "cancelTeamCollection"].map(moduleOfMutation), ["finance", "finance", "finance"]);

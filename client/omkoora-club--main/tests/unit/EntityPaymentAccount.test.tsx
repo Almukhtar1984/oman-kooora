@@ -56,6 +56,19 @@ describe("حساب Paymob للجهة", () => {
         expect(await screen.findByText(/تغيير أي مفتاح أو رقم تكامل يوقف الوضع الحقيقي/)).toBeInTheDocument();
     });
 
+    it("حفظٌ أوقف الحقيقي لا ينقل الصفحة إلى التجريبي", async () => {
+        h.data = entity([account("test"), account("live", { active: true })]);
+        h.save.mockResolvedValue({ data: { saveMyPaymentAccount: { message: "حُفظت المفاتيح، وأُوقف الوضع الحقيقي" } } });
+        const view = renderIt();
+        expect(await screen.findByRole("button", { name: /الوضع الحقيقي — مفعّل/ })).toHaveAttribute("aria-pressed", "true");
+        fireEvent.click(screen.getByRole("button", { name: "حفظ" }));
+        await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+        h.data = entity([account("test"), account("live", { active: false, last_test_ok: null })]);
+        view.rerender(<MantineProvider theme={{ dir: "rtl" }}><EntityPaymentAccount /></MantineProvider>);
+        expect(await screen.findByRole("button", { name: /^الوضع الحقيقي$/ })).toHaveAttribute("aria-pressed", "true");
+        expect(screen.getByRole("button", { name: /^الوضع التجريبي$/ })).toHaveAttribute("aria-pressed", "false");
+    });
+
     it("والحقيقي بلا اختبارٍ ناجح لا يُفعَّل", async () => {
         h.data = entity([account("test"), account("live", { last_test_ok: null, last_tested_at: null })]);
         renderIt();

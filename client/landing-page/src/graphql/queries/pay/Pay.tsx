@@ -19,6 +19,8 @@ export const PublicCollection = gql`
             pending
             payable
             test
+            previous_test
+            reversed
             receipt {
                 receipt_no
                 payer_name
@@ -60,6 +62,8 @@ export const RefreshCollectionPayment = gql`
             pending
             payable
             test
+            previous_test
+            reversed
             receipt {
                 receipt_no
                 payer_name

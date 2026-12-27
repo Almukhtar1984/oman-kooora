@@ -30,11 +30,16 @@ export function Receipt({receipt}: { receipt: any }) {
         <Paper p="lg" radius="md" withBorder className="receipt">
             <Group position="apart" mb="sm">
                 <Group spacing={8}>
-                    <Check size={20} color="#0ca678"/>
-                    <Title order={4} color="gray.8">إيصال دفع إلكتروني</Title>
+                    <Check size={20} color={receipt.test ? "#f08c00" : "#0ca678"}/>
+                    <Title order={4} color="gray.8">{receipt.test ? "إيصال تجريبي — لم يُدفع مال" : "إيصال دفع إلكتروني"}</Title>
                 </Group>
                 {receipt.test && <Badge color="yellow" variant="filled">تجريبي — بلا مال</Badge>}
             </Group>
+            {receipt.test && (
+                <Alert color="yellow" radius="md" mb="sm" icon={<AlertCircle size={18}/>}>
+                    دُفعت هذه ببطاقة Paymob تجريبية ولم يصل أي مال إلى الفريق. ليست إيصال دفع.
+                </Alert>
+            )}
             <Stack spacing={8}>
                 <Row label="رقم الإيصال" value={<span dir="ltr">{receipt.receipt_no}</span>}/>
                 <Row label="الدافع" value={receipt.payer_name}/>
@@ -46,7 +51,7 @@ export function Receipt({receipt}: { receipt: any }) {
             </Stack>
             <Divider my="md"/>
             <Text size="xs" color="gray.6">
-                دُفع المبلغ عبر Paymob إلى حساب الفريق مباشرة. احتفظ بهذا الإيصال.
+                {receipt.test ? "تجربةٌ للدفع الإلكتروني فقط." : "دُفع المبلغ عبر Paymob إلى حساب الفريق مباشرة. احتفظ بهذا الإيصال."}
             </Text>
             <Button mt="md" variant="light" leftIcon={<Printer size={16}/>} className="no-print" onClick={() => window.print()}>
                 طباعة / حفظ PDF
@@ -106,8 +111,9 @@ export function CollectionPay({token, result = false}: Props) {
         <Box bg="gray.0" sx={{minHeight: "100vh"}}>
             <Head>
                 <title>{view?.team_name ? `الدفع — ${view.team_name}` : "الدفع الإلكتروني"}</title>
-                {/* رابطٌ خاص: لا يُفهرس. */}
+                {/* رابطٌ خاص هو الإذن: لا يُفهرس، ولا يُرسل إلى موقعٍ آخر في Referer. */}
                 <meta name="robots" content="noindex, nofollow"/>
+                <meta name="referrer" content="no-referrer"/>
                 <style>{"@media print { .no-print { display: none !important; } body { background: #fff; } }"}</style>
             </Head>
             <Container size={480} py={32}>
@@ -140,6 +146,16 @@ export function CollectionPay({token, result = false}: Props) {
                             {view.due_date && <Row label="تاريخ الاستحقاق" value={<span dir="ltr">{view.due_date}</span>}/>}
                             {view.note && <Text size="sm" color="gray.7">{view.note}</Text>}
                         </Stack>
+                        {view.previous_test && (
+                            <Alert color="yellow" radius="md" mb="md" icon={<AlertCircle size={18}/>}>
+                                دفعتك السابقة كانت تجريبية ولم يصل بها مال — ادفع الآن.
+                            </Alert>
+                        )}
+                        {view.reversed && (
+                            <Alert color="orange" radius="md" mb="md" icon={<AlertCircle size={18}/>}>
+                                استُرجعت دفعتك السابقة، فلم تعد محسوبة.
+                            </Alert>
+                        )}
 
                         {view.status === "cancelled" ? (
                             <Alert icon={<Lock size={18}/>} color="gray" radius="md">أُلغيت هذه المطالبة — لا دفع بها.</Alert>

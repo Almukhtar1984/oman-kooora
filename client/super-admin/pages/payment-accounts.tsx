@@ -53,8 +53,9 @@ const PaymentAccounts = () => {
     ) && (!query || `${row.owner_name || ""} ${row.club_name || ""}`.includes(query)));
     const liveCount = rows.filter((row) => row.active && row.mode === "live").length;
 
-    // التنبيهات الجديدة عن حسابات الجهات وحدها: تفعيل الوضع الحقيقي.
-    const fresh = (notes?.allNotificationUser || []).filter((note: any) => !note.isRead && /الدفع الإلكتروني/.test(note.body || ""));
+    // التنبيهات الجديدة عن حسابات الجهات وحدها — تفعيل الوضع الحقيقي، وتبديل مفاتيحه. كلاهما
+    // يُختم بـ«راجع «حسابات الجهات»» (Resolvers/PaymentAccount.mjs).
+    const fresh = (notes?.allNotificationUser || []).filter((note: any) => !note.isRead && /حسابات الجهات/.test(note.body || ""));
 
     const onSuspend = async (row: Row, suspended: boolean, why: string | null) => {
         try {

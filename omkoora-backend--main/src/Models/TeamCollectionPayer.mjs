@@ -12,7 +12,8 @@ export default (db, types) => {
         phone: { type: types.STRING(20), allowNull: true },
         token: { type: types.STRING(64), allowNull: false },
         amount: { type: types.DECIMAL(10, 3), allowNull: true },
-        status: { type: types.ENUM, values: ['unpaid', 'paid'], allowNull: false, defaultValue: 'unpaid' },
+        // reversed: استُرجعت من لوحة Paymob. وpaid مع test: دفعةٌ تجريبية بلا مال — لا تُحسب.
+        status: { type: types.ENUM, values: ['unpaid', 'paid', 'reversed'], allowNull: false, defaultValue: 'unpaid' },
         paid_amount: { type: types.DECIMAL(10, 3), allowNull: true },
         paid_at: { type: types.DATE, allowNull: true },
         gateway_txn_id: { type: types.STRING(40), allowNull: true },

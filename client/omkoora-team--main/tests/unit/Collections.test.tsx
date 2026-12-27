@@ -36,12 +36,12 @@ const renderPage = () => render(<MantineProvider theme={{ dir: "rtl" }}><Collect
 
 beforeEach(() => {
     vi.clearAllMocks();
-    h.result = { data: { teamCollections: { account_ready: true, account_mode: "live", can_link: true, collections: [collection()] } }, loading: false, refetch: vi.fn() };
+    h.result = { data: { teamCollections: { account_ready: true, account_mode: "live", can_link: true, collections: [collection()], attention: [] } }, loading: false, refetch: vi.fn() };
 });
 
 describe("صفحة التحصيلات (الفريق)", () => {
     it("بلا حسابٍ مربوط: لا مطالبة جديدة، وتشرح كيف يُربط", async () => {
-        h.result = { data: { teamCollections: { account_ready: false, account_mode: null, can_link: true, collections: [] } }, loading: false, refetch: vi.fn() };
+        h.result = { data: { teamCollections: { account_ready: false, account_mode: null, can_link: true, collections: [], attention: [] } }, loading: false, refetch: vi.fn() };
         renderPage();
         expect(await screen.findByText("اربط حساب الفريق في Paymob أولاً")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: /مطالبة جديدة/ })).toBeDisabled();
@@ -49,7 +49,7 @@ describe("صفحة التحصيلات (الفريق)", () => {
     });
 
     it("والحساب الفرعي يُقال له اطلبه من رئيس الفريق", async () => {
-        h.result = { data: { teamCollections: { account_ready: false, account_mode: null, can_link: false, collections: [] } }, loading: false, refetch: vi.fn() };
+        h.result = { data: { teamCollections: { account_ready: false, account_mode: null, can_link: false, collections: [], attention: [] } }, loading: false, refetch: vi.fn() };
         renderPage();
         expect(await screen.findByText(/ربط الحساب لرئيس الفريق/)).toBeInTheDocument();
     });
@@ -60,6 +60,32 @@ describe("صفحة التحصيلات (الفريق)", () => {
         expect(screen.getByText(/دفع 0 من 1/)).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: /الدافعون/ }));
         expect(await screen.findByRole("link", { name: "مشاركة عبر واتساب" })).toHaveAttribute("href", "https://wa.me/91234567?text=x");
+    });
+
+    it("«تحتاج نظراً»: السبب بالعربية ورقم العملية والمبلغ", async () => {
+        h.result = { data: { teamCollections: { account_ready: true, account_mode: "live", can_link: true, collections: [collection()],
+            attention: [{ id: "tx1", reason: "reversed", reason_label: "استُرجعت من لوحة Paymob", amount: 5, gateway_txn_id: "777", payer_name: "خالد", collection_title: "اشتراك يناير", at: "2026-12-27 10:00", test: false }] } },
+            loading: false, refetch: vi.fn() };
+        renderPage();
+        expect(await screen.findByText("تحتاج نظراً (1)")).toBeInTheDocument();
+        expect(screen.getByText("استُرجعت من لوحة Paymob")).toBeInTheDocument();
+        expect(screen.getByText("777")).toBeInTheDocument();
+    });
+
+    it("والدافع التجريبي والمسترجَع بحالهما، لا «مدفوع»", async () => {
+        h.result = { data: { teamCollections: { account_ready: true, account_mode: "test", can_link: true, attention: [], collections: [collection({
+            test_count: 1,
+            payers: [
+                { ...collection().payers[0], id: "a", name: "تجريبي", status: "paid", test: true, paid_amount: 5, paid_at: "2026-12-27 10:00" },
+                { ...collection().payers[0], id: "b", name: "مسترجع", status: "reversed", paid_amount: 5, paid_at: "2026-12-27 11:00" },
+            ],
+        })] } }, loading: false, refetch: vi.fn() };
+        renderPage();
+        expect(await screen.findByText(/دفعة تجريبية بلا مال — لا تدخل المحصّل/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: /الدافعون/ }));
+        expect(await screen.findByText("تجريبي — بلا مال")).toBeInTheDocument();
+        expect(screen.getAllByText("مسترجع").length).toBeGreaterThan(0);
+        expect(screen.queryByText("مدفوع")).not.toBeInTheDocument();
     });
 
     it("تنشئ المطالبة بدافعيها", async () => {

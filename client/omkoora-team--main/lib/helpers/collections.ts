@@ -12,6 +12,18 @@ export const REASONS = [
 
 export const PAYER_KIND: Record<string, string> = { member: "عضو مسجّل", guest: "غير مسجّل", public: "داعم (رابط عام)" };
 
+// حال الدفعة في السجلّ: paid مالٌ وصل. test تجريبية بلا مال، وreversed استُرجعت — لا تُحسبان،
+// وصاحبهما ما زال عليه أن يدفع (مراجعة 2026-12-27).
+export type EntryStatus = "paid" | "unpaid" | "test" | "reversed";
+
+export const ENTRY_LABEL: Record<EntryStatus, string> = {
+    paid: "مدفوع", unpaid: "غير مدفوع", test: "تجريبي — بلا مال", reversed: "مسترجع",
+};
+export const ENTRY_COLOR: Record<EntryStatus, string> = { paid: "teal", unpaid: "orange", test: "yellow", reversed: "red" };
+
+export const entryStatus = (payer: any): EntryStatus =>
+    payer?.status === "paid" ? (payer.test ? "test" : "paid") : payer?.status === "reversed" ? "reversed" : "unpaid";
+
 export type LedgerEntry = {
     id: string;
     collection: string;
@@ -19,7 +31,7 @@ export type LedgerEntry = {
     name: string;
     kind: string;
     amount: number | null;
-    status: "paid" | "unpaid";
+    status: EntryStatus;
     paidAt: string | null;
     receiptNo: string | null;
     txnId: string | null;
@@ -35,8 +47,8 @@ export const ledgerOf = (collections: any[] = []): LedgerEntry[] => collections
         collectionId: collection.id,
         name: payer.name,
         kind: payer.kind,
-        amount: payer.status === "paid" ? Number(payer.paid_amount) : payer.amount ?? null,
-        status: payer.status === "paid" ? "paid" as const : "unpaid" as const,
+        amount: payer.status === "unpaid" ? payer.amount ?? null : Number(payer.paid_amount ?? payer.amount),
+        status: entryStatus(payer),
         paidAt: payer.paid_at || null,
         receiptNo: payer.receipt_no || null,
         txnId: payer.gateway_txn_id || null,
@@ -44,22 +56,26 @@ export const ledgerOf = (collections: any[] = []): LedgerEntry[] => collections
         cancelled: collection.status === "cancelled",
     })))
     // داعمٌ فتح الرابط المفتوح ولم يدفع ليس «مستحقاً» على أحد.
-    .filter((entry) => !(entry.kind === "public" && entry.status !== "paid"))
-    .sort((a, b) => (a.status === b.status ? String(b.paidAt || "").localeCompare(String(a.paidAt || "")) : a.status === "paid" ? -1 : 1));
+    .filter((entry) => !(entry.kind === "public" && entry.status === "unpaid"))
+    .sort((a, b) => (ORDER[a.status] - ORDER[b.status]) || String(b.paidAt || "").localeCompare(String(a.paidAt || "")));
+
+const ORDER: Record<EntryStatus, number> = { paid: 0, test: 1, reversed: 2, unpaid: 3 };
 
 export type LedgerFilter = { collectionId?: string | null; status?: "all" | "paid" | "unpaid"; search?: string };
 
 export const filterLedger = (entries: LedgerEntry[], { collectionId, status = "all", search = "" }: LedgerFilter) => {
     const query = search.trim();
     return entries.filter((entry) => (!collectionId || entry.collectionId === collectionId)
-        && (status === "all" || entry.status === status)
+        && (status === "all" || (status === "paid" ? entry.status === "paid" : entry.status !== "paid"))
         && (!query || `${entry.name} ${entry.receiptNo || ""} ${entry.collection}`.includes(query)));
 };
 
 export const ledgerTotals = (entries: LedgerEntry[]) => ({
     paid: round(entries.filter((e) => e.status === "paid").reduce((sum, e) => sum + Number(e.amount || 0), 0)),
     paidCount: entries.filter((e) => e.status === "paid").length,
-    unpaidCount: entries.filter((e) => e.status === "unpaid" && !e.cancelled).length,
+    // من عليه أن يدفع: كل مسمّى لم يصل ماله — والتجريبي والمسترجَع منهم.
+    unpaidCount: entries.filter((e) => e.status !== "paid" && !e.cancelled && e.kind !== "public").length,
+    testCount: entries.filter((e) => e.status === "test").length,
 });
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
@@ -83,7 +99,7 @@ export const downloadCollectionsExcel = async (collections: any[], entries: Ledg
     const payments = XLSX.utils.aoa_to_sheet([
         ["الدافع", "النوع", "المطالبة", "المبلغ (ر.ع)", "الحالة", "تاريخ الدفع", "رقم الإيصال", "رقم العملية"],
         ...entries.map((e) => [
-            e.name, PAYER_KIND[e.kind] || e.kind, e.collection, e.amount ?? "", e.status === "paid" ? (e.test ? "مدفوع (تجريبي)" : "مدفوع") : "غير مدفوع",
+            e.name, PAYER_KIND[e.kind] || e.kind, e.collection, e.amount ?? "", ENTRY_LABEL[e.status],
             e.paidAt || "", e.receiptNo || "", e.txnId || "",
         ]),
     ]);

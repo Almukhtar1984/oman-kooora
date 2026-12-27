@@ -17,6 +17,27 @@ export const COLLECTION_OPEN = "open";
 export const COLLECTION_CANCELLED = "cancelled";
 export const PAYER_UNPAID = "unpaid";
 export const PAYER_PAID = "paid";
+export const PAYER_REVERSED = "reversed";
+
+// الدفعة التجريبية (حساب الفريق في الوضع التجريبي) بطاقتها منشورة ولا مال فيها: لا تدخل
+// مجموعاً ولا تقدّماً ولا «مدفوعاً» في Excel، ويبقى صاحبها يدفع حقاً حين يصير الحساب
+// حقيقياً (مراجعة 2026-12-27). والمسترجَعة من لوحة Paymob لا تُحسب كذلك.
+
+/** مالٌ وصل فعلاً: مدفوعٌ غير تجريبي. */
+export const isRealPaid = (payer) => payer?.status === PAYER_PAID && !payer?.test;
+/** دفعةٌ تجريبية بلا مال. */
+export const isTestPaid = (payer) => payer?.status === PAYER_PAID && Boolean(payer?.test);
+
+/**
+ * هل دفع هذا الدافع بما يكفي ليُرفض دفعه ثانيةً بهذا الوضع؟ الحقيقي دائماً، والتجريبي
+ * ما دام الحساب تجريبياً — فإذا صار حقيقياً دفع حقاً.
+ */
+export const paidFor = (payer, mode) => isRealPaid(payer) || (isTestPaid(payer) && mode !== "live");
+
+// الرابط المفتوح: كل ضغطة «ادفع» دافعٌ جديد. ما لم يُدفع منها بعد يوم يُحذف، ولا يبقى منها
+// أكثر من السقف في آنٍ واحد.
+export const PUBLIC_STALE_MS = 24 * 60 * 60 * 1000;
+export const PUBLIC_OPEN_CAP = 200;
 
 export const KIND_MEMBER = "member";
 export const KIND_GUEST = "guest";
@@ -106,18 +127,33 @@ export const receiptNumber = (tx, at = new Date()) => {
 /** تقدّم المطالبة: كم دُفع ومن، وكم بقي. المفتوح بلا «متوقّع». */
 export const progressOf = (collection, payers) => {
     const named = payers.filter((p) => p.kind !== KIND_PUBLIC);
-    const paid = payers.filter((p) => p.status === PAYER_PAID);
+    const paid = payers.filter(isRealPaid);
     const paidTotal = paid.reduce((sum, p) => sum + Number(p.paid_amount || 0), 0);
     const expected = collection.amount === null || collection.amount === undefined ? null : Number(collection.amount) * named.length;
     return {
         payer_count: named.length,
         paid_count: paid.length,
-        unpaid_count: named.filter((p) => p.status !== PAYER_PAID).length,
+        unpaid_count: named.filter((p) => !isRealPaid(p)).length,
+        test_count: payers.filter(isTestPaid).length,
         paid_total: Math.round(paidTotal * 1000) / 1000,
         expected_total: expected === null ? null : Math.round(expected * 1000) / 1000,
-        remaining_total: expected === null ? null : Math.max(0, Math.round((expected - named.filter((p) => p.status === PAYER_PAID).reduce((s, p) => s + Number(p.paid_amount || 0), 0)) * 1000) / 1000),
+        remaining_total: expected === null ? null : Math.max(0, Math.round((expected - named.filter(isRealPaid).reduce((s, p) => s + Number(p.paid_amount || 0), 0)) * 1000) / 1000),
     };
 };
+
+// ما يحتاج نظر الفريق في معاملات التحصيل (payment_transactions.attention) — بالعربية.
+export const ATTENTION_LABELS = {
+    payer_already_paid: "دفعة ثانية من دافعٍ دفع من قبل",
+    amount_changed: "مبلغٌ لا يطابق المطالبة",
+    collection_cancelled: "دُفعت بعد إلغاء المطالبة",
+    second_charge: "عمليةٌ ثانية ناجحة على صفحة الدفع نفسها",
+    reversed: "استُرجعت من لوحة Paymob",
+    payer_missing: "دفعةٌ لدافعٍ لم يعد في المطالبة",
+    amount_mismatch: "إشعارٌ بمبلغٍ غير ما طُلب",
+    currency_mismatch: "إشعارٌ بعملةٍ أخرى",
+    reference_mismatch: "إشعارٌ برقمٍ غير رقم المعاملة",
+};
+export const attentionLabel = (key) => ATTENTION_LABELS[key] || "تحتاج مراجعة";
 
 /** نصّ واتساب الجاهز: لا هاتف ولا رقم مدني فيه، الرابط وحده. */
 export const whatsappText = ({ teamName, title, amount, url }) =>

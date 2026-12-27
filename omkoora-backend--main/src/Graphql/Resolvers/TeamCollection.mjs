@@ -4,7 +4,7 @@ import { ApolloError } from 'apollo-server-express';
 import DB from "../../Config/DBContact.mjs";
 import logger from "../../Config/logger.mjs";
 import {
-    Members, Person, Players, Team, TeamCollection, TeamCollectionPayer, TechnicalApparatus,
+    Members, PaymentTransaction, Person, Players, Team, TeamCollection, TeamCollectionPayer, TechnicalApparatus,
 } from '../../Models/index.mjs';
 import { callerTeamId } from "../../Helpers/clubScope.mjs";
 import { callerRole, forbid, isTeamHead, TEAM } from "../../Helpers/accessScope.mjs";
@@ -13,9 +13,9 @@ import { createRateLimiter } from "../../Helpers/rateLimit.mjs";
 import { accountForTeam } from "../../Helpers/paymentAccounts.mjs";
 import { openToken, payUrl, publicView, refreshByToken, startCollectionPayment } from "../../Helpers/collectionPayments.mjs";
 import {
-    cleanName, cleanNote, cleanTitle, COLLECTION_CANCELLED, COLLECTION_OPEN, collectionProblem, KIND_GUEST, KIND_MEMBER,
-    MAX_PAYERS, newToken, normalizeCollectionAmount, normalizePhone, PAYER_UNPAID, payerProblem, progressOf, reasonLabel,
-    whatsappText,
+    attentionLabel, cleanName, cleanNote, cleanTitle, COLLECTION_CANCELLED, COLLECTION_OPEN, collectionProblem, KIND_GUEST,
+    KIND_MEMBER, KIND_PUBLIC, MAX_PAYERS, newToken, normalizeCollectionAmount, normalizePhone, PAYER_UNPAID, payerProblem,
+    progressOf, PURPOSE_COLLECTION, reasonLabel, whatsappText,
 } from "../../Helpers/teamCollections.mjs";
 
 // «المدفوعات والمطالبات المالية» في لوحة الفريق (2026-12-27).
@@ -80,7 +80,8 @@ const collectionView = async (collection, { teamName, origin }) => {
         public_whatsapp_url: publicUrl ? waUrl(null, share(publicUrl)) : null,
         createdAt: collection.createdAt,
         ...progressOf(collection, payers),
-        payers: payers.map((payer) => {
+        // داعمٌ ضغط «ادفع» في الرابط المفتوح ولم يدفع ليس دافعاً يُتابَع.
+        payers: payers.filter((payer) => !(payer.kind === KIND_PUBLIC && payer.status === PAYER_UNPAID)).map((payer) => {
             const link = payUrl(payer.token, origin);
             const phone = payer.kind === KIND_GUEST ? payer.phone || null : null;
             return {
@@ -146,20 +147,49 @@ const guarded = async (name, work) => {
 
 const teamNameOf = async (idTeam) => (await Team.findByPk(idTeam))?.name || null;
 
+/** مالٌ يحتاج نظر الفريق: معاملات تحصيله المعلَّمة، بالدافع والمطالبة والسبب بالعربية. */
+const attentionOf = async (idTeam) => {
+    const flagged = (await PaymentTransaction.findAll({ where: { purpose: PURPOSE_COLLECTION, id_team: idTeam } }))
+        .filter((tx) => tx.attention);
+    if (!flagged.length) return [];
+    const payers = await TeamCollectionPayer.findAll({ where: { id: flagged.map((tx) => tx.id_payment) } });
+    const payerOf = new Map(payers.map((p) => [String(p.id), p]));
+    const collections = await TeamCollection.findAll({ where: { id: [...new Set(payers.map((p) => p.id_collection))] } });
+    const titleOf = new Map(collections.map((c) => [String(c.id), c.title]));
+    return flagged
+        .map((tx) => {
+            const payer = payerOf.get(String(tx.id_payment));
+            return {
+                id: tx.id,
+                reason: tx.attention,
+                reason_label: attentionLabel(tx.attention),
+                amount: Number(tx.amount),
+                gateway_txn_id: tx.gateway_txn_id || null,
+                payer_name: payer?.name || null,
+                collection_title: payer ? titleOf.get(String(payer.id_collection)) || null : null,
+                at: tx.paid_at || tx.updatedAt || tx.createdAt,
+                test: tx.mode === "test",
+            };
+        })
+        .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+};
+
 export const resolvers = {
     Query: {
         teamCollections: (obj, args, context) => guarded("teamCollections", async () => {
             const idTeam = await requireTeam(context);
-            const [account, collections, teamName, head] = await Promise.all([
+            const [account, collections, teamName, head, attention] = await Promise.all([
                 accountForTeam(idTeam),
                 TeamCollection.findAll({ where: { id_team: idTeam }, order: [["createdAt", "DESC"]] }),
                 teamNameOf(idTeam),
                 isTeamHead(context.user),
+                attentionOf(idTeam),
             ]);
             return {
                 account_ready: Boolean(account),
                 account_mode: account?.mode || null,
                 can_link: Boolean(head),
+                attention,
                 collections: await Promise.all(collections.map((c) => collectionView(c, { teamName, origin: context.origin }))),
             };
         }),

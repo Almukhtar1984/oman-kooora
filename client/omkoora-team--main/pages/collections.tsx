@@ -19,7 +19,8 @@ import DataState from "../components/Loading/DataState";
 import Modal from "../components/Modal/Modal";
 import useStore from "../store/useStore";
 import {
-    downloadCollectionsExcel, filterLedger, formProblem, ledgerOf, ledgerTotals, money, PAYER_KIND, progressPercent, REASONS,
+    downloadCollectionsExcel, ENTRY_COLOR, ENTRY_LABEL, entryStatus, filterLedger, formProblem, ledgerOf, ledgerTotals, money,
+    PAYER_KIND, progressPercent, REASONS,
 } from "../lib/helpers/collections";
 
 // «المدفوعات والمطالبات المالية» (2026-12-27).
@@ -59,7 +60,8 @@ function CollectionCard({ collection, onCancel }: { collection: any; onCancel: (
     const [open, setOpen] = useState(false);
     const cancelled = collection.status === "cancelled";
     const named = (collection.payers || []).filter((p: any) => p.kind !== "public");
-    const supporters = (collection.payers || []).filter((p: any) => p.kind === "public" && p.status === "paid");
+    // من دفع حقاً من الرابط المفتوح — لا يدخل «دفع س من ص» المسمَّين.
+    const supporters = (collection.payers || []).filter((p: any) => p.kind === "public" && entryStatus(p) === "paid");
     return (
         <Paper p="md" radius="md" withBorder sx={cancelled ? { opacity: 0.75 } : undefined}>
             <Group position="apart" align="flex-start" noWrap>
@@ -93,6 +95,11 @@ function CollectionCard({ collection, onCancel }: { collection: any; onCancel: (
                     </Group>
                     <Progress value={progressPercent({ ...collection, paid_count: collection.paid_count - supporters.length })} color="teal" size="sm" radius="xl" />
                 </Box>
+            )}
+            {collection.test_count > 0 && (
+                <Text size="xs" color="yellow.8" mt={4}>
+                    {collection.test_count} دفعة تجريبية بلا مال — لا تدخل المحصّل، وأصحابها يدفعون حقاً حين يصير الحساب حقيقياً.
+                </Text>
             )}
 
             {collection.public_url && (
@@ -134,18 +141,16 @@ function CollectionCard({ collection, onCancel }: { collection: any; onCancel: (
                                                 <Text size="xs" color="gray.6">{PAYER_KIND[payer.kind]}{payer.phone ? ` — ${payer.phone}` : ""}</Text>
                                             </td>
                                             <td>
-                                                {payer.status === "paid"
-                                                    ? <Badge color="teal" variant="light">مدفوع{payer.test ? " (تجريبي)" : ""}</Badge>
-                                                    : <Badge color="orange" variant="light">غير مدفوع</Badge>}
+                                                <Badge color={ENTRY_COLOR[entryStatus(payer)]} variant="light">{ENTRY_LABEL[entryStatus(payer)]}</Badge>
                                             </td>
                                             <td>
                                                 <Text size="xs" color="gray.7">
-                                                    {payer.status === "paid" ? `${money(payer.paid_amount)} — ${payer.paid_at || ""}` : money(payer.amount)}
+                                                    {payer.status !== "unpaid" ? `${money(payer.paid_amount)} — ${payer.paid_at || ""}` : money(payer.amount)}
                                                 </Text>
                                                 {payer.receipt_no && <Text size="xs" color="gray.5">إيصال {payer.receipt_no}</Text>}
                                             </td>
                                             <td>
-                                                {payer.status !== "paid" && !cancelled && (
+                                                {entryStatus(payer) !== "paid" && !cancelled && (
                                                     <Group spacing={4} noWrap position="right">
                                                         <CopyLink value={payer.link} />
                                                         <WhatsApp href={payer.whatsapp_url} />
@@ -180,6 +185,7 @@ export default function Collections() {
     const [confirm, setConfirm] = useState<any>(null);
 
     const collections = useMemo(() => data?.teamCollections?.collections || [], [data]);
+    const attention = data?.teamCollections?.attention || [];
     const ledger = useMemo(() => ledgerOf(collections), [collections]);
     const shown = filterLedger(ledger, { collectionId: collectionFilter, status: statusFilter, search });
     const totals = ledgerTotals(ledger);
@@ -266,6 +272,35 @@ export default function Collections() {
                     </Alert>
                 )}
 
+                {attention.length > 0 && (
+                    <Paper p="md" radius="md" withBorder mb="md" sx={(theme) => ({ borderColor: theme.colors.orange[4] })}>
+                        <Group spacing={8} mb={6}>
+                            <AlertCircle size={18} color="#e8590c" />
+                            <Text weight={700} color="gray.8">تحتاج نظراً ({attention.length})</Text>
+                        </Group>
+                        <Text size="xs" color="gray.6" mb="sm">
+                            مالٌ وصل حساب الفريق ولم يُحتسب كما يُتوقّع، أو استُرجع. راجعه في لوحة Paymob برقم العملية.
+                        </Text>
+                        <ScrollArea>
+                            <Table fontSize="sm" verticalSpacing={6} miw={640}>
+                                <thead><tr><th>السبب</th><th>الدافع</th><th>المطالبة</th><th>المبلغ</th><th>رقم العملية</th><th>التاريخ</th></tr></thead>
+                                <tbody>
+                                    {attention.map((item: any) => (
+                                        <tr key={item.id}>
+                                            <td><Text size="sm" weight={500}>{item.reason_label}{item.test ? " (تجريبي)" : ""}</Text></td>
+                                            <td>{item.payer_name || "—"}</td>
+                                            <td>{item.collection_title || "—"}</td>
+                                            <td>{money(item.amount)}</td>
+                                            <td><Text size="xs" dir="ltr">{item.gateway_txn_id || "—"}</Text></td>
+                                            <td><Text size="xs" color="gray.7">{item.at || "—"}</Text></td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </Table>
+                        </ScrollArea>
+                    </Paper>
+                )}
+
                 <Group grow mb="md" spacing="sm">
                     <Paper p="sm" radius="md" withBorder><Text size="xs" color="gray.6">المحصّل</Text><Text weight={700} size="lg">{money(totals.paid)}</Text></Paper>
                     <Paper p="sm" radius="md" withBorder><Text size="xs" color="gray.6">دفعات</Text><Text weight={700} size="lg">{totals.paidCount}</Text></Paper>
@@ -316,9 +351,9 @@ export default function Collections() {
                                                     <td><Text size="sm">{entry.collection}</Text></td>
                                                     <td><Text size="sm">{money(entry.amount)}</Text></td>
                                                     <td>
-                                                        {entry.status === "paid"
-                                                            ? <Badge color="teal" variant="light">مدفوع{entry.test ? " (تجريبي)" : ""}</Badge>
-                                                            : <Badge color={entry.cancelled ? "gray" : "orange"} variant="light">{entry.cancelled ? "أُلغيت" : "غير مدفوع"}</Badge>}
+                                                        {entry.status === "unpaid" && entry.cancelled
+                                                            ? <Badge color="gray" variant="light">أُلغيت</Badge>
+                                                            : <Badge color={ENTRY_COLOR[entry.status]} variant="light">{ENTRY_LABEL[entry.status]}</Badge>}
                                                     </td>
                                                     <td><Text size="xs" color="gray.7">{entry.paidAt || "—"}</Text></td>
                                                     <td><Text size="xs" color="gray.7">{entry.receiptNo || "—"}</Text></td>

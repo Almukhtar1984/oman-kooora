@@ -17,6 +17,7 @@ const COLLECTION_FIELDS = `
     payer_count
     paid_count
     unpaid_count
+    test_count
     paid_total
     expected_total
     remaining_total
@@ -44,6 +45,17 @@ export const TeamCollections = gql`
             account_mode
             can_link
             collections { ${COLLECTION_FIELDS} }
+            attention {
+                id
+                reason
+                reason_label
+                amount
+                gateway_txn_id
+                payer_name
+                collection_title
+                at
+                test
+            }
         }
     }
 `;

@@ -34,6 +34,20 @@ export const typeDefs = gql`
         # رأس الفريق يربط الحساب؛ غيره يُطلب منه.
         can_link:      Boolean!
         collections:   [TeamCollection!]!
+        # مالٌ يحتاج نظر الفريق: دفعة ثانية، أو بعد الإلغاء، أو مسترجعة… (الأحدث أولاً)
+        attention:     [CollectionAttention!]!
+    }
+
+    type CollectionAttention {
+        id:               ID!
+        reason:           String!
+        reason_label:     String!
+        amount:           Float!
+        gateway_txn_id:   String
+        payer_name:       String
+        collection_title: String
+        at:               Date @date(format: "yyyy-MM-dd HH:mm")
+        test:             Boolean!
     }
 
     type TeamCollection {
@@ -55,6 +69,8 @@ export const typeDefs = gql`
         payer_count:   Int!
         paid_count:    Int!
         unpaid_count:  Int!
+        # دفعاتٌ تجريبية بلا مال — لا تدخل المجموع.
+        test_count:    Int!
         paid_total:    Float!
         expected_total: Float
         remaining_total: Float
@@ -69,7 +85,7 @@ export const typeDefs = gql`
         # لغير المسجّل وحده، كما كتبه الفريق — لا يظهر في الصفحة العامة.
         phone:          String
         amount:         Float
-        # unpaid | paid
+        # unpaid | paid | reversed. وpaid مع test: تجريبية بلا مال، لا تُحسب.
         status:         String!
         paid_amount:    Float
         paid_at:        Date @date(format: "yyyy-MM-dd HH:mm")
@@ -106,6 +122,10 @@ export const typeDefs = gql`
         pending:      Boolean!
         payable:      Boolean!
         test:         Boolean!
+        # دفعته السابقة كانت تجريبية بلا مال: يدفع الآن حقاً.
+        previous_test: Boolean!
+        # دفعته السابقة استُرجعت.
+        reversed:     Boolean!
         receipt:      CollectionReceipt
     }
 

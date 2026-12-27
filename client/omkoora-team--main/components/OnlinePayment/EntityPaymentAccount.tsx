@@ -1,6 +1,6 @@
 import {
     ActionIcon, Alert, Badge, Box, Button, Container, CopyButton, Group, Loader, Modal, Paper, PasswordInput,
-    SegmentedControl, Stack, Switch, Text, TextInput, ThemeIcon, Title,
+    Stack, Switch, Text, TextInput, ThemeIcon, Title,
 } from "@mantine/core";
 import {
     AlertTriangle, BuildingBank, Check, CircleCheck, Copy, CreditCard, DeviceFloppy, InfoCircle, Lock, PlugConnected,
@@ -55,9 +55,15 @@ const CopyRow = ({ label, value, description }: { label: string; value: string; 
 );
 
 /** من يدفع لهذه الجهة، وماذا يرى حين تفعّل حسابها. */
-const PAYERS: Record<string, { who: string; what: string }> = {
-    club: { who: "فرق ناديك", what: "رسوم الطلبات والغرامات ومطالبات النادي" },
-    team: { who: "أعضاء فريقك وداعموه", what: "تحصيلات الفريق (الاشتراكات والمساهمات والدعم)" },
+const PAYERS: Record<string, { who: string; what: string; testNote: string }> = {
+    club: {
+        who: "فرق ناديك", what: "رسوم الطلبات والغرامات ومطالبات النادي",
+        testNote: "كل دفعةٍ منها تظهر «تجريبي — بلا مال». لا تعتمدها: ارفضها فتعود بانتظار الدفع.",
+    },
+    team: {
+        who: "أعضاء فريقك وداعموه", what: "تحصيلات الفريق (الاشتراكات والمساهمات والدعم)",
+        testNote: "كل دفعةٍ منها تظهر «تجريبي — بلا مال» ولا تدخل المحصّل، ويدفع أصحابها حقاً حين تفعّل الوضع الحقيقي.",
+    },
 };
 
 export function EntityPaymentAccount() {
@@ -68,7 +74,10 @@ export function EntityPaymentAccount() {
 
     const entity = data?.myPaymentAccount;
     const payers = PAYERS[entity?.owner_type] || PAYERS.club;
-    const [mode, setMode] = useState<GatewayMode>("test");
+    // يفتح على الوضع المفعّل، محسوباً من البيانات.
+    const [picked, setMode] = useState<GatewayMode | null>(null);
+    const activeMode = entity?.accounts?.find((item: any) => item.active)?.mode as GatewayMode | undefined;
+    const mode: GatewayMode = picked || activeMode || "test";
     const account = entity?.accounts?.find((item: any) => item.mode === mode);
 
     const [keys, setKeys] = useState(EMPTY);
@@ -77,13 +86,6 @@ export function EntityPaymentAccount() {
     const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
     // تفعيل التجريبي لجهةٍ حقيقية يُسأل عنه: مطالباتها الحقيقية «تُدفع» به بلا مال (مراجعة 2026-12-27).
     const [confirmTest, setConfirmTest] = useState(false);
-
-    // يفتح على الوضع المفعّل.
-    useEffect(() => {
-        const active = entity?.accounts?.find((item: any) => item.active);
-        if (active) setMode(active.mode);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [Boolean(entity)]);
 
     useEffect(() => {
         setKeys(EMPTY);
@@ -94,6 +96,8 @@ export function EntityPaymentAccount() {
     }, [mode, data]);
 
     const run = async (work: () => Promise<string | undefined>, fallback: string) => {
+        // يبقى على الوضع الذي يعمل فيه: إيقاف الحقيقي (أو تبديل مفاتيحه) لا ينقل الصفحة إلى التجريبي.
+        setMode(mode);
         try {
             const message = await work();
             if (message) notyf().success(message);
@@ -117,6 +121,7 @@ export function EntityPaymentAccount() {
     }, "تعذّر التغيير");
 
     const onTest = async () => {
+        setMode(mode);
         setTestResult(null);
         try {
             const result = await test({ variables: { mode } });
@@ -168,14 +173,23 @@ export function EntityPaymentAccount() {
                             </Text>
                         </Alert>
 
-                        <SegmentedControl
-                            fullWidth radius="md" value={mode} onChange={(value) => setMode(value as GatewayMode)}
-                            data={(["test", "live"] as GatewayMode[]).map((value) => {
+                        {/* زرّان لا SegmentedControl: مؤشّره في اتجاه RTL كان يُرسم على الوضع الآخر عند
+                            الفتح (جُرّب في المتصفح 2026-12-27). */}
+                        <Button.Group sx={{ width: "100%" }}>
+                            {(["test", "live"] as GatewayMode[]).map((value) => {
                                 const row = entity.accounts.find((item: any) => item.mode === value);
                                 const state = row?.suspended ? " — موقوف" : row?.active ? " — مفعّل" : "";
-                                return { value, label: `الوضع ${MODE_LABEL[value]}${state}` };
+                                return (
+                                    <Button
+                                        key={value} sx={{ flex: 1 }} radius="md"
+                                        variant={mode === value ? "filled" : "default"} aria-pressed={mode === value}
+                                        onClick={() => setMode(value)}
+                                    >
+                                        الوضع {MODE_LABEL[value]}{state}
+                                    </Button>
+                                );
                             })}
-                        />
+                        </Button.Group>
 
                         {mode === "test" && (
                             <Group spacing={8} noWrap align="flex-start">
@@ -307,9 +321,7 @@ export function EntityPaymentAccount() {
                     <Text size="sm">
                         في الوضع التجريبي يستطيع {payers.who} «دفع» {payers.what} الحقيقية ببطاقات Paymob التجريبية — ولا يصل أي مال.
                     </Text>
-                    <Text size="sm">
-                        كل دفعةٍ منها تظهر «تجريبي — بلا مال». لا تعتمدها: ارفضها فتعود بانتظار الدفع. وأوقف الوضع التجريبي حين تنتهي التجربة.
-                    </Text>
+                    <Text size="sm">{payers.testNote} وأوقف الوضع التجريبي حين تنتهي التجربة.</Text>
                     <Group position="right" spacing="xs" mt="xs">
                         <Button variant="default" onClick={() => setConfirmTest(false)}>تراجع</Button>
                         <Button color="yellow" onClick={() => { setConfirmTest(false); onActive(true); }}>فهمت — فعّل التجريبي</Button>

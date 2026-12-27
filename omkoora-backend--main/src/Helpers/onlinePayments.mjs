@@ -29,7 +29,9 @@ import {
     CHECKOUT_EXPIRES_SECONDS, checkoutUrl, CURRENCY, intentionBody, matchProblem, PROVIDER, readTransaction, toMinorUnits,
     verifyHmac,
 } from "./paymob.mjs";
-import { COLLECTION_CANCELLED, PAYER_PAID, PURPOSE_COLLECTION, receiptNumber } from "./teamCollections.mjs";
+import {
+    COLLECTION_CANCELLED, PAYER_PAID, PAYER_REVERSED, paidFor, PURPOSE_COLLECTION, receiptNumber,
+} from "./teamCollections.mjs";
 
 export const TX_PENDING = "pending";
 export const TX_PAID = "paid";
@@ -127,6 +129,15 @@ export const settle = async (facts, { accountIds }) => {
                     : facts.outcome === "success" && tx.gateway_txn_id !== facts.txnId ? "second_charge" : null;
                 if (!flag || tx.attention === flag) return { outcome: "duplicate", tx };
                 await tx.update({ attention: flag }, { transaction });
+                if (tx.purpose === PURPOSE_COLLECTION) {
+                    // تحصيلٌ استُرجع: الدافع «مسترجع»، فلا يُحسب ويدفع ثانيةً إن شاء.
+                    const payer = await TeamCollectionPayer.findByPk(tx.id_payment, locked);
+                    if (flag === "reversed" && payer?.status === PAYER_PAID && String(payer.id_transaction) === String(tx.id)) {
+                        await payer.update({ status: PAYER_REVERSED }, { transaction });
+                    }
+                    const collection = payer ? await TeamCollection.findByPk(payer.id_collection, { transaction }) : null;
+                    return { outcome: flag, tx, payer, collection };
+                }
                 return { outcome: flag, tx };
             }
             if (facts.outcome === "failure") {
@@ -181,10 +192,12 @@ const settleCollection = async (tx, facts, { transaction, locked }) => {
     const paidAt = new Date();
     // المبلغ الثابت يطابق ما طُلب؛ والمفتوح ما اختاره الداعم في هذه المعاملة نفسها.
     const fixed = collection && collection.amount !== null && collection.amount !== undefined;
-    const open = Boolean(payer) && payer.status !== PAYER_PAID
+    // دفعةٌ حقيقية بعد تجريبية تحلّ محلّها: التجريبية لم يكن فيها مال.
+    const alreadyPaid = Boolean(payer) && paidFor(payer, tx.mode);
+    const open = Boolean(payer) && !alreadyPaid
         && (!fixed || toMinorUnits(collection.amount) === Number(tx.amount_minor));
     const attention = !payer ? "payer_missing"
-        : payer.status === PAYER_PAID ? "payer_already_paid"
+        : alreadyPaid ? "payer_already_paid"
             : !open ? "amount_changed"
                 : collection?.status === COLLECTION_CANCELLED ? "collection_cancelled" : null;
 
@@ -216,12 +229,24 @@ const afterSettle = async ({ outcome, tx, claim, payer, collection }, facts) => 
                 id_team: tx.id_team,
                 body: ((tx.mode === "live" ? "" : "[تجريبي — بلا مال] ") + (outcome === "collected"
                     ? `${payer?.name || "دافع"} دفع ${sum} — «${collection?.title || "تحصيل"}» — إيصال ${payer?.receipt_no || "—"}`
-                    : `وصلت دفعة إلكترونية (${sum}) على «${collection?.title || "تحصيل"}» لدافعٍ دفع من قبل أو مطالبةٍ تغيّرت — رقم العملية ${facts.txnId}`)
+                    : `وصلت دفعة إلكترونية (${sum}) على «${collection?.title || "تحصيل"}» لدافعٍ دفع من قبل أو مطالبةٍ تغيّرت — رقم العملية ${facts.txnId} — راجع «تحتاج نظراً»`)
                 ).slice(0, 255),
             });
             return;
         }
-        if (tx?.purpose === PURPOSE_COLLECTION) return;
+        if (tx?.purpose === PURPOSE_COLLECTION) {
+            // بعد السداد: عمليةٌ ثانية ناجحة، أو استرجاع — مالٌ يحتاج نظر الفريق.
+            if (outcome === "second_charge" || outcome === "reversed") {
+                void CreateDirectNotification({
+                    id_team: tx.id_team,
+                    body: ((tx.mode === "live" ? "" : "[تجريبي — بلا مال] ") + (outcome === "reversed"
+                        ? `استُرجعت دفعة ${payer?.name || "دافع"} (${Number(tx.amount)} ر.ع) على «${collection?.title || "تحصيل"}» من لوحة Paymob — لم تعد تُحسب`
+                        : `عمليةٌ ثانية ناجحة (${Number(tx.amount)} ر.ع) من ${payer?.name || "دافع"} على «${collection?.title || "تحصيل"}» — رقمها ${facts.txnId} — راجع «تحتاج نظراً»`)
+                    ).slice(0, 255),
+                });
+            }
+            return;
+        }
         if (outcome === "duplicate" && tx) {
             // إشعارٌ مكرر: لا أثر له — إلا طلباً دُفع ولم ينتقل على مساره، فيُنقل الآن.
             if (Date.now() - new Date(tx.paid_at).getTime() < RESUME_AFTER_MS) return;

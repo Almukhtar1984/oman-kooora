@@ -9,7 +9,9 @@
 -- team_collection_payers  دافعٌ واحد ورابطه العام الفريد (token: 256 بت، لا يُخمَّن):
 --                         عضوٌ مسجّل (id_person)، أو شخصٌ غير مسجّل (اسم وهاتف اختياري لا
 --                         يظهر في الصفحة العامة)، أو داعمٌ جاء من الرابط المفتوح. وحين يدفع:
---                         المبلغ ووقته ورقم العملية ورقم الإيصال.
+--                         المبلغ ووقته ورقم العملية ورقم الإيصال. paid مع test: دفعةٌ تجريبية بلا
+--                         مال — لا تُحسب، ويدفع صاحبها حقاً حين يصير الحساب حقيقياً. reversed:
+--                         استُرجعت من لوحة Paymob — لا تُحسب.
 -- payment_transactions.purpose
 --                         claim (مطالبة رسوم request_payments، كما كانت) | collection
 --                         (id_payment = الدافع في team_collection_payers).
@@ -48,7 +50,7 @@ CREATE TABLE IF NOT EXISTS team_collection_payers (
     phone            VARCHAR(20) NULL,
     token            VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     amount           DECIMAL(10,3) NULL,
-    status           ENUM('unpaid','paid') NOT NULL DEFAULT 'unpaid',
+    status           ENUM('unpaid','paid','reversed') NOT NULL DEFAULT 'unpaid',
     paid_amount      DECIMAL(10,3) NULL,
     paid_at          DATETIME NULL,
     gateway_txn_id   VARCHAR(40) NULL,

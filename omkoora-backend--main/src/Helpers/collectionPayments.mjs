@@ -16,8 +16,8 @@ import { accountForTeam, accountKeys } from "./paymentAccounts.mjs";
 import { inquire, TX_FAILED, TX_PENDING, webhookUrl } from "./onlinePayments.mjs";
 import { checkoutUrl, CURRENCY, intentionBody, PROVIDER, toMinorUnits } from "./paymob.mjs";
 import {
-    COLLECTION_CANCELLED, isTokenShape, KIND_PUBLIC, newToken, normalizeCollectionAmount, PAYER_PAID, PAYER_UNPAID,
-    PURPOSE_COLLECTION, reasonLabel, supporterName,
+    COLLECTION_CANCELLED, isRealPaid, isTestPaid, isTokenShape, KIND_PUBLIC, newToken, normalizeCollectionAmount, paidFor,
+    PAYER_REVERSED, PAYER_UNPAID, PUBLIC_OPEN_CAP, PUBLIC_STALE_MS, PURPOSE_COLLECTION, reasonLabel, supporterName,
 } from "./teamCollections.mjs";
 
 export const payUrl = (token, origin) => `${appUrl("landing", origin)}/pay/${token}`;
@@ -42,10 +42,12 @@ export const openToken = async (token) => {
 /** ما تعرضه الصفحة العامة — بلا هاتف ولا رقم مدني ولا دافعٍ آخر. */
 export const publicView = async ({ payer, collection }) => {
     const [team, account] = await Promise.all([Team.findByPk(collection.id_team), accountForTeam(collection.id_team)]);
-    const pending = payer && payer.status !== PAYER_PAID
+    // التجريبية «مدفوعة» ما دام الحساب تجريبياً، وإيصالها يقول إنها بلا مال. فإذا صار
+    // الحساب حقيقياً دفع صاحبها حقاً.
+    const paid = Boolean(payer) && paidFor(payer, account?.mode);
+    const pending = payer && !paid
         ? await PaymentTransaction.findOne({ where: { purpose: PURPOSE_COLLECTION, id_payment: payer.id, status: TX_PENDING } })
         : null;
-    const paid = payer?.status === PAYER_PAID;
     const cancelled = collection.status === COLLECTION_CANCELLED;
     return {
         kind: payer ? "personal" : "open",
@@ -62,6 +64,9 @@ export const publicView = async ({ payer, collection }) => {
         pending: Boolean(pending),
         payable: !paid && !cancelled && Boolean(account),
         test: account ? account.mode === "test" : false,
+        // دفعته السابقة كانت تجريبية بلا مال، أو استُرجعت: يدفع الآن حقاً.
+        previous_test: Boolean(payer) && !paid && isTestPaid(payer),
+        reversed: payer?.status === PAYER_REVERSED,
         receipt: paid ? {
             receipt_no: payer.receipt_no,
             payer_name: payer.name,
@@ -84,16 +89,18 @@ export const startCollectionPayment = async ({ token, amount, name, origin }) =>
     if (!found) refuse("LINK_NOT_FOUND", "الرابط غير صحيح أو انتهى");
     const { collection } = found;
     if (collection.status === COLLECTION_CANCELLED) refuse("COLLECTION_CANCELLED", "أُلغيت هذه المطالبة — لا دفع بها");
-    if (found.payer?.status === PAYER_PAID) refuse("ALREADY_PAID", "دُفعت هذه المطالبة من قبل — الإيصال في الصفحة");
+    if (isRealPaid(found.payer)) refuse("ALREADY_PAID", "دُفعت هذه المطالبة من قبل — الإيصال في الصفحة");
 
     const account = await accountForTeam(collection.id_team);
     if (!account) refuse("TEAM_PAYMENT_OFF", "الدفع الإلكتروني متوقف لهذا الفريق الآن — تواصل معه");
+    if (found.payer && paidFor(found.payer, account.mode)) refuse("ALREADY_PAID", "دُفعت هذه المطالبة تجريبياً — الإيصال في الصفحة");
 
     const fixed = collection.amount !== null && collection.amount !== undefined;
     const due = fixed ? Number(collection.amount) : normalizeCollectionAmount(amount);
     if (due === null) refuse("AMOUNT_INVALID", "اكتب مبلغاً صحيحاً");
 
-    // داعمٌ من الرابط المفتوح: دافعٌ جديد برابطه هو.
+    // داعمٌ من الرابط المفتوح: دافعٌ جديد برابطه هو — بعد تنظيف المتروك، وتحت السقف.
+    if (!found.payer) await keepOpenLinkBounded(collection.id);
     const payer = found.payer || await TeamCollectionPayer.create({
         id: crypto.randomUUID(), id_collection: collection.id, id_team: collection.id_team, kind: KIND_PUBLIC,
         name: supporterName(name), token: newToken(), amount: due, status: PAYER_UNPAID,
@@ -107,7 +114,7 @@ export const startCollectionPayment = async ({ token, amount, name, origin }) =>
 
     const tx = await DB.transaction(async (transaction) => {
         const row = await TeamCollectionPayer.findByPk(payer.id, { transaction, lock: transaction.LOCK.UPDATE });
-        if (row?.status === PAYER_PAID) refuse("ALREADY_PAID", "دُفعت هذه المطالبة من قبل — الإيصال في الصفحة");
+        if (paidFor(row, account.mode)) refuse("ALREADY_PAID", "دُفعت هذه المطالبة من قبل — الإيصال في الصفحة");
         if (!fixed) await row.update({ amount: due }, { transaction });
         const id = crypto.randomUUID();
         return PaymentTransaction.create({
@@ -142,11 +149,24 @@ export const startCollectionPayment = async ({ token, amount, name, origin }) =>
     }
 };
 
+/**
+ * الرابط المفتوح: كل ضغطة «ادفع» دافعٌ جديد غير مدفوع. ما تُرك منها يوماً يُحذف (صفحة
+ * الدفع انتهت مهلتها بعد ساعة)، وإن بلغ الباقي السقف رُدّ الطلب: لا يملأ أحدٌ الجدول.
+ */
+const keepOpenLinkBounded = async (idCollection, now = Date.now()) => {
+    const open = await TeamCollectionPayer.findAll({ where: { id_collection: idCollection, kind: KIND_PUBLIC, status: PAYER_UNPAID } });
+    const stale = open.filter((p) => now - new Date(p.createdAt).getTime() > PUBLIC_STALE_MS).map((p) => p.id);
+    if (stale.length) await TeamCollectionPayer.destroy({ where: { id: stale } });
+    if (open.length - stale.length >= PUBLIC_OPEN_CAP) {
+        refuse("OPEN_LINK_BUSY", "محاولات دفعٍ كثيرة على هذا الرابط الآن — حاول بعد قليل");
+    }
+};
+
 /** صفحة النتيجة: دفعةٌ معلّقة يُسأل عنها Paymob مرةً (بمهلته)، ثم يُعاد الحال. */
 export const refreshByToken = async (token) => {
     const found = await openToken(token);
     if (!found?.payer) return found;
-    if (found.payer.status !== PAYER_PAID) {
+    if (!isRealPaid(found.payer)) {
         const pending = await PaymentTransaction.findOne({
             where: { purpose: PURPOSE_COLLECTION, id_payment: found.payer.id, status: [TX_PENDING, TX_FAILED] }, order: [["createdAt", "DESC"]],
         });
