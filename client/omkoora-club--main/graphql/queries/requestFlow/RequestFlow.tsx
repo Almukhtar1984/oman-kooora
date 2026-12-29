@@ -27,6 +27,8 @@ export const MyRequestFlows = gql`
             fee_waived
             side
             suggestedAmount
+            suggestedFeeLabel
+            suggestedFallback
             payment {
                 id
                 label
@@ -74,6 +76,8 @@ export const RequestFlowTrack = gql`
             fee_waived
             side
             suggestedAmount
+            suggestedFeeLabel
+            suggestedFallback
             payment {
                 id
                 label

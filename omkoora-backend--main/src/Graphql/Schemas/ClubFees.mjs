@@ -75,6 +75,10 @@ export const typeDefs = gql`
         label:    String
         amount:   Float
         active:   Boolean
+        # نوعٌ لم يسعّره النادي ويُطالَب فيه الآن بسعر نوعه العام (FEE_FALLBACK): اسم ذلك النوع
+        # وسعره المفعّل (أو null إن لم يكن له سعرٌ مفعّل). وللمسعَّر — ولو موقوفاً — null.
+        fallbackLabel:  String
+        fallbackAmount: Float
     }
 
     type RequestPayment {

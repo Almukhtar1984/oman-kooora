@@ -164,16 +164,30 @@ export const feeTypeOf = async (flow, { transfer } = {}) => {
  * المبلغ الذي يقترحه سعر النادي لهذا الطلب، أو null إن لم يسعّره. وfees: أسعار النادي
  * محمّلةً سلفاً (قائمة المسارات) — فلا يُسأل الجدول لكل سطر.
  */
-export const suggestedAmountFor = async (flow, { transfer, fees = null } = {}) => {
+export const suggestedAmountFor = async (flow, options = {}) => (await suggestedFeeFor(flow, options))?.amount ?? null;
+
+/**
+ * سعر هذا الطلب ومن أين جاء: { amount, feeType, fallback } أو null لطلبٍ بلا رسوم.
+ *
+ * fallback: نوع السعر العام الذي أُخذ (FEE_FALLBACK) لأن النادي لم يسعّر نوع الطلب بعد —
+ * «رسوم العضوية تحت 18» غير المسعّرة تأخذ سعر العضوية العام. كان ذلك بصمت: طولب قاصرٌ بـ5
+ * والنادي سعّر «تسجيل لاعب — تحت 18» بـ2 فظنّه سعره (موظف نادٍ، 2026-12-28). الآن يُقال.
+ */
+export const suggestedFeeFor = async (flow, { transfer, fees = null } = {}) => {
     if (!requestTypeInfo(flow?.request_type)?.fee || !flow?.id_club) return null;
     const feeType = await feeTypeOf(flow, { transfer });
     const priceOf = async (type) => (fees
         ? fees.find((fee) => fee.fee_type === type && String(fee.id_club) === String(flow.id_club)) || null
         : ClubFee.findOne({ where: { id_club: flow.id_club, fee_type: type } }));
     let fee = await priceOf(feeType);
+    let fallback = null;
     // نوعٌ لم يسعّره النادي بعد يُقترح له سعر نوعه العام (FEE_FALLBACK).
-    if (!fee && FEE_FALLBACK[feeType]) fee = await priceOf(FEE_FALLBACK[feeType]);
-    return suggestedFee({ type: flow.request_type, fee });
+    if (!fee && FEE_FALLBACK[feeType]) {
+        fee = await priceOf(FEE_FALLBACK[feeType]);
+        if (fee) fallback = FEE_FALLBACK[feeType];
+    }
+    const amount = suggestedFee({ type: flow.request_type, fee });
+    return { amount, feeType, fallback: amount === null ? null : fallback };
 };
 
 /**
@@ -189,11 +203,14 @@ export const autoBillAmount = async (flow, { fees = null } = {}) => {
     return amount > 0 ? amount : null;
 };
 
-/** الخطوة الثانية من القبول: المطالبة بسعر النادي، بحدثها في الخط وإشعارٍ واحد بالمبلغ. */
-const autoBill = async (flow, { amount, id_user = null }) => {
+/**
+ * الخطوة الثانية من القبول: المطالبة بسعر النادي، بحدثها في الخط وإشعارٍ واحد بالمبلغ. وchosen:
+ * مبلغٌ كتبه النادي عند القبول (2026-12-29) — فالمطالبة قراره هو، لا «تلقائية».
+ */
+const autoBill = async (flow, { amount, id_user = null, chosen = false }) => {
     const billed = await advanceFlow({
-        flow, to: AWAITING_PAYMENT, by: "club", amount, id_user, eventActor: "system", acceptedNow: true,
-        note: `مطالبة تلقائية بسعر النادي: ${amount} ر.ع`,
+        flow, to: AWAITING_PAYMENT, by: "club", amount, id_user, eventActor: chosen ? "club" : "system", acceptedNow: true,
+        note: chosen ? `مطالبة بالمبلغ الذي حدّده النادي عند القبول: ${amount} ر.ع` : `مطالبة تلقائية بسعر النادي: ${amount} ر.ع`,
     });
     if (!billed.ok) logger.error(`requestFlow.autoBill(${flow.id}): ${billed.code}`);
     return billed;
@@ -330,6 +347,22 @@ export const advanceFlow = async ({
             to, by, reason, type: current.request_type, viaReceipt, viaGateway, amount: billAmount,
         });
         if (!allowed.ok) return allowed;
+        // مبلغٌ يكتبه النادي عند القبول المبدئي (2026-12-29): يُطالَب به بدل السعر المقترح. ويُتحقق
+        // منه هنا قبل أي كتابة — كان المخطط يقبله ويُهمَل، فيُطالَب بالسعر المقترح أياً كان المكتوب.
+        const acceptAmount = to === CLUB_PROCESSING && from === SUBMITTED && amount !== null && amount !== undefined && amount !== "";
+        let chosenAmount = null;
+        if (acceptAmount) {
+            if (!requestTypeInfo(current.request_type)?.fee || current.fee_waived) {
+                return { ok: false, code: "FEE_NOT_APPLICABLE", message: "هذا الطلب بلا رسوم — اقبله بلا مبلغ" };
+            }
+            chosenAmount = normalizeAmount(amount);
+            if (!(chosenAmount > 0)) {
+                return {
+                    ok: false, code: "AMOUNT_INVALID",
+                    message: "المبلغ يجب أن يكون أكبر من صفر — وللإعفاء اقبل الطلب ثم اعفِه بسببٍ يُكتب في الخط",
+                };
+            }
+        }
         // إعادة فتح المغلق (2026-12-27): طريقٌ مستقلّ ضيّق.
         if (allowed.reopen) return reopenFlow(current, { reason: why, id_user });
         // إرجاعٌ للفريق بعد القبول المبدئي: يعود الطلب «مرفوضاً مبدئياً» وتُسحب مطالبته.
@@ -427,9 +460,9 @@ export const advanceFlow = async ({
 
         // قبولٌ مبدئي وللنادي سعرٌ لنوعه: يُطالَب فوراً، وإشعار المطالبة وحده يُرسل.
         if (to === CLUB_PROCESSING && !noAutoBill) {
-            const autoAmount = await autoBillAmount(current);
+            const autoAmount = chosenAmount && !current.id_payment ? chosenAmount : await autoBillAmount(current);
             if (autoAmount) {
-                const billed = await autoBill(current, { amount: autoAmount, id_user });
+                const billed = await autoBill(current, { amount: autoAmount, id_user, chosen: Boolean(chosenAmount) });
                 if (billed.ok) return { ...billed, autoBilled: autoAmount };
             }
         }

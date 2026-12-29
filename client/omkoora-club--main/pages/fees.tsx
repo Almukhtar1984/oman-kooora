@@ -11,16 +11,12 @@ import { Notyf } from "notyf";
 import { useClubFees, useSaveClubFee } from "../graphql";
 import DataState from "../components/Loading/DataState";
 import { amountFieldProps } from "../lib/helpers/amountInput";
+import { Draft, FEE_HINTS, feeLine, groupsOf } from "../lib/helpers/feeList";
 
 // أسعار الرسوم: النادي يسعّر خدماته بنفسه.
 //
 // السعر يختلف من نادٍ لنادٍ، ولذلك لا تُفرض من المنصة — «النادي يضبطها»، وهو
 // ما طلبه المالك حرفياً. والخدمة غير المفعّلة لا يُطالب بها أحد.
-
-type Draft = { amount: number; active: boolean };
-
-// نوعٌ لم يسعّره النادي بعد يُقترح له سعر نوعه العام (الخادم: FEE_FALLBACK في clubFees.mjs).
-const FALLBACK: Record<string, string> = { member_registration_under18: "member_registration" };
 
 export default function Fees() {
     const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -89,9 +85,16 @@ export default function Fees() {
                     loadingLabel="جارٍ تحميل الأسعار"
                     emptyLabel="لا توجد أنواع رسوم"
                 >
-                    <Stack spacing="sm">
-                        {fees.map((fee: any) => {
+                    <Stack spacing="lg">
+                        {groupsOf(fees).map((group) => (
+                        <Stack key={group.title} spacing="sm">
+                            <Box>
+                                <Text weight={700} color="gray.8">{group.title}</Text>
+                                {group.note && <Text size="xs" color="gray.6">{group.note}</Text>}
+                            </Box>
+                        {group.fees.map((fee: any) => {
                             const draft = draftOf(fee);
+                            const line = feeLine(fee, draft, Boolean(drafts[fee.fee_type]));
                             return (
                                 <Paper key={fee.fee_type} p="md" radius="md" withBorder>
                                     {/* The price and switch drop under the title on a phone — kept on
@@ -100,16 +103,10 @@ export default function Fees() {
                                     <Group position="apart" align="center" spacing="sm">
                                         <Box sx={{ flex: 1, minWidth: 200 }}>
                                             <Text weight={600} color="gray.8">{fee.label}</Text>
-                                            <Text size="xs" color="gray.6">
-                                                {draft.active
-                                                    ? `يُطالب الفريق بـ ${draft.amount.toLocaleString("en-US")} ر.ع عند هذا الطلب`
-                                                    : "لا رسوم على هذا الطلب"}
+                                            {FEE_HINTS[fee.fee_type] && <Text size="xs" color="gray.5">{FEE_HINTS[fee.fee_type]}</Text>}
+                                            <Text size="xs" color={line.warn ? "orange.8" : "gray.6"} weight={line.warn ? 600 : undefined}>
+                                                {line.text}
                                             </Text>
-                                            {!fee.id && FALLBACK[fee.fee_type] && !drafts[fee.fee_type] && (
-                                                <Text size="xs" color="orange.7" mt={2}>
-                                                    لم تسعّره بعد — حتى تسعّره يُقترح للطلب سعر «{fees.find((other: any) => other.fee_type === FALLBACK[fee.fee_type])?.label || "العام"}».
-                                                </Text>
-                                            )}
                                         </Box>
                                         <Group spacing="md" noWrap>
                                             <NumberInput
@@ -135,6 +132,8 @@ export default function Fees() {
                                 </Paper>
                             );
                         })}
+                        </Stack>
+                        ))}
                     </Stack>
                 </DataState>
 

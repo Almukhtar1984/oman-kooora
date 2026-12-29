@@ -9,7 +9,7 @@ import sequelize from 'sequelize';
 
 import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { actingClubId } from "../../Helpers/accessScope.mjs";
-import { advanceFlow, flowFor, openTransferMembership, suggestedAmountFor } from "../../Helpers/requestFlowRunner.mjs";
+import { advanceFlow, flowFor, openTransferMembership, suggestedFeeFor } from "../../Helpers/requestFlowRunner.mjs";
 import { movedPerson, permanentMove } from "../../Helpers/transferMembership.mjs";
 import {
     STAGES, stageInfo, flowLabelFor, eventLabelFor, isDone, requestTypeLabel, availableActions, requestTypeInfo, suggestedFee,
@@ -17,7 +17,7 @@ import {
 } from "../../Helpers/requestFlow.mjs";
 import { pendingApprover } from "../../Helpers/transferFlow.mjs";
 import { normalizeCardNumber } from "../../Helpers/memberRegistration.mjs";
-import { feeLabel, feeTypeFor, isPaidOnline } from "../../Helpers/clubFees.mjs";
+import { feeLabel, feeTypeFor, isPaidOnline, priceLabel } from "../../Helpers/clubFees.mjs";
 import { memberFile, playerFile, releaseFile, teamFile, transferFile } from "../../Helpers/requestFile.mjs";
 import { parseRequirements } from "../../Helpers/memberRegistration.mjs";
 
@@ -181,11 +181,12 @@ const enrich = async (flows, context) => {
         // المبلغ المقترح حين يطالب النادي — وحين يقبل مبدئياً أيضاً: قبوله يطالب تلقائياً
         // بسعره (2026-12-27)، فيقول الزرّ المبلغ ويُجمع في القبول الجماعي.
         const fees = String(plain.id_club) === String(idClub) ? myFees : null;
-        const suggestedAmount = side === "club" && plain.stage === CLUB_PROCESSING
-            ? await suggestedAmountFor(plain, { transfer, fees })
+        const suggestion = side === "club" && plain.stage === CLUB_PROCESSING
+            ? await suggestedFeeFor(plain, { transfer, fees })
             : side === "club" && plain.stage === SUBMITTED && plain.entity_type !== "transfer" && !plain.fee_waived
-                ? await suggestedAmountFor(plain, { transfer, fees })
+                ? await suggestedFeeFor(plain, { transfer, fees })
                 : null;
+        const suggestedAmount = suggestion?.amount ?? null;
         // سعر النادي المُرسِل لهذا النوع — يقترح رسومه حين يوافق في السلسلة.
         const sendingFee = side === "chain"
             ? suggestedFee({
@@ -205,17 +206,20 @@ const enrich = async (flows, context) => {
             // الخط من الأقدم إلى الأحدث — وهو ترتيبه الذي يُقرأ به.
             events: [...(plain.events || [])].sort(
                 (a, b) => new Date(a.createdAt) - new Date(b.createdAt)),
-        }, { side, transfer, idClub, suggestedAmount, sendingFee });
+        }, { side, transfer, idClub, suggestedAmount, sendingFee, suggestion });
     }));
 };
 
-const withLabels = (flow, { side = null, transfer = null, idClub = null, suggestedAmount = null, sendingFee = null } = {}) => {
+const withLabels = (flow, { side = null, transfer = null, idClub = null, suggestedAmount = null, sendingFee = null, suggestion = null } = {}) => {
     const plain = flow.get ? flow.get({ plain: true }) : flow;
     const info = stageInfo(plain.stage) || {};
     return {
         ...plain,
         side,
         suggestedAmount,
+        // نوع رسوم الطلب بالاسم الذي في «أسعار الرسوم»، وما أُخذ سعره بدلاً منه إن لم يُسعَّر.
+        suggestedFeeLabel: suggestion?.feeType ? priceLabel(suggestion.feeType) || null : null,
+        suggestedFallback: suggestion?.fallback ? priceLabel(suggestion.fallback) || null : null,
         request_label: requestTypeLabel(plain.request_type),
         label: flowLabelFor(plain),
         also: info.also || null,

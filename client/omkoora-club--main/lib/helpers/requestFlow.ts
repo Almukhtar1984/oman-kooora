@@ -37,6 +37,9 @@ export interface Flow {
     side?: string | null;
     fee_waived?: boolean | null;
     suggestedAmount?: number | null;
+    // نوع رسوم الطلب باسمه في «أسعار الرسوم»، واسم النوع العام الذي أُخذ سعره إن لم يُسعَّر.
+    suggestedFeeLabel?: string | null;
+    suggestedFallback?: string | null;
     actions?: { to?: string | null; kind?: string | null }[] | null;
 }
 
@@ -65,9 +68,52 @@ export const bulkMoves = (flow?: Flow | null) => {
  * يُعرض في نافذة التأكيد قبل الضغط.
  */
 export const acceptSummary = (flows: Flow[] = []) => {
+    const round = (value: number) => Math.round(value * 100) / 100;
     const billed = flows.filter((flow) => Number(flow.suggestedAmount) > 0);
     const total = billed.reduce((sum, flow) => sum + Number(flow.suggestedAmount), 0);
-    return { count: flows.length, billed: billed.length, unbilled: flows.length - billed.length, total: Math.round(total * 100) / 100 };
+    // بحسب السعر (2026-12-29): «كذا عضو بـ2، كذا بـ5» — مجموعٌ واحد كان يخفي أن قاصراً طولب بسعر الراشد.
+    const byAmount = new Map<number, { amount: number; count: number; fallback: number }>();
+    // وما أخذ سعر نوعه العام لأن نوعه غير مسعّر: كم، وأيّ نوع، وبسعر أيّ نوع.
+    const byFallback = new Map<string, { feeLabel: string; fallbackLabel: string; count: number }>();
+    for (const flow of billed) {
+        const amount = round(Number(flow.suggestedAmount));
+        const group = byAmount.get(amount) || { amount, count: 0, fallback: 0 };
+        group.count += 1;
+        if (flow.suggestedFallback) {
+            group.fallback += 1;
+            const key = `${flow.suggestedFeeLabel || ""}|${flow.suggestedFallback}`;
+            const pair = byFallback.get(key) || { feeLabel: flow.suggestedFeeLabel || "", fallbackLabel: flow.suggestedFallback, count: 0 };
+            pair.count += 1;
+            byFallback.set(key, pair);
+        }
+        byAmount.set(amount, group);
+    }
+    return {
+        count: flows.length,
+        billed: billed.length,
+        unbilled: flows.length - billed.length,
+        total: round(total),
+        groups: Array.from(byAmount.values()).sort((a, b) => a.amount - b.amount),
+        fallback: Array.from(byFallback.values()),
+    };
+};
+
+/**
+ * ما يُقال بجانب مبلغ القبول المبدئي في درج الطلب (2026-12-29): سعر النادي لنوعه، أو أن نوعه غير
+ * مسعّر وأُخذ سعر نوعه العام، أو لا سعر أصلاً. { text, warn } — warn: ما يستحق أن يُرى قبل الضغط.
+ */
+export const acceptAmountNote = (flow?: Flow | null): { text: string; warn: boolean } | null => {
+    if (!flow?.suggestedFeeLabel) return null;
+    const label = `«${flow.suggestedFeeLabel}»`;
+    const amount = Number(flow.suggestedAmount);
+    if (amount > 0 && flow.suggestedFallback) {
+        return {
+            text: `${label} غير مسعّرة في ناديك — المقترح سعر «${flow.suggestedFallback}» (${amount} ر.ع). عدّله إن شئت، أو حدّد سعرها من «أسعار الرسوم»`,
+            warn: true,
+        };
+    }
+    if (amount > 0) return { text: `سعر ناديك لـ${label}: ${amount} ر.ع — عدّله إن شئت`, warn: false };
+    return { text: `لم تسعّر ${label} بعد — اكتب مبلغاً يُطالَب به مع القبول، أو اتركه فارغاً لتطالب لاحقاً`, warn: false };
 };
 
 // ——— البحث في «مسار الطلبات» (2026-12-27) ———

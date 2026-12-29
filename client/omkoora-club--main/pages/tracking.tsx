@@ -4,6 +4,7 @@ import {
 } from "@mantine/core";
 import { Coin, Route, Search } from "tabler-icons-react";
 import Head from "next/head";
+import Link from "next/link";
 import { useRouter } from "next/router";
 import React, { useEffect, useMemo, useState } from "react";
 import { Notyf } from "notyf";
@@ -346,10 +347,26 @@ export default function Tracking() {
                     {summary.billed > 0 && (
                         <Alert color="blue" variant="light">
                             <Text size="sm">
-                                يُطالَب فريق كلٍّ من {count(summary.billed)} تلقائياً بسعر ناديك لنوعه — المجموع {summary.total} ر.ع.
+                                يُطالَب فريق كلٍّ من {count(summary.billed)} تلقائياً بسعر ناديك لنوعه — المجموع {summary.total} ر.ع:
                             </Text>
+                            {/* بحسب السعر، لا مجموعٌ واحد يخفي أن قاصراً يُطالَب بسعر الراشد (2026-12-29). */}
+                            <Stack spacing={2} mt={4}>
+                                {summary.groups.map((group) => (
+                                    <Text key={group.amount} size="sm" weight={600}>
+                                        {count(group.count)} بـ {group.amount} ر.ع{group.fallback ? ` (منها ${group.fallback} بالسعر البديل)` : ""}
+                                    </Text>
+                                ))}
+                            </Stack>
                         </Alert>
                     )}
+                    {summary.fallback.map((pair) => (
+                        <Alert key={`${pair.feeLabel}|${pair.fallbackLabel}`} color="orange" variant="light">
+                            <Text size="sm">
+                                {count(pair.count)} بسعر «{pair.fallbackLabel}» لأن «{pair.feeLabel}» غير مسعّرة في ناديك.
+                                إن كان لها سعرٌ آخر فحدّده من <Link href="/fees">أسعار الرسوم</Link> قبل القبول، أو اقبل كلاً منها من درجه بمبلغه.
+                            </Text>
+                        </Alert>
+                    ))}
                     {summary.unbilled > 0 && (
                         <Text size="sm" color="gray.7">
                             {count(summary.unbilled)} بلا سعر في قائمة أسعارك — تبقى «مقبولة مبدئياً» حتى تطالب بها أو تعفيها.

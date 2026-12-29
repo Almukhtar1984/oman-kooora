@@ -92,8 +92,8 @@ describe("القرارات الجماعية", () => {
 
     it("وملخّص القبول: العدد، وما يُطالَب به تلقائياً ومجموعه", () => {
         expect(acceptSummary([{ suggestedAmount: 5 }, { suggestedAmount: 2.5 }, { suggestedAmount: null }]))
-            .toEqual({ count: 3, billed: 2, unbilled: 1, total: 7.5 });
-        expect(acceptSummary([])).toEqual({ count: 0, billed: 0, unbilled: 0, total: 0 });
+            .toEqual(expect.objectContaining({ count: 3, billed: 2, unbilled: 1, total: 7.5 }));
+        expect(acceptSummary([])).toEqual({ count: 0, billed: 0, unbilled: 0, total: 0, groups: [], fallback: [] });
         // كسور الريال لا تتراكم خطأً.
         expect(acceptSummary([{ suggestedAmount: 0.1 }, { suggestedAmount: 0.2 }]).total).toBe(0.3);
     });

@@ -17,7 +17,7 @@ import {
     OPEN_CLAIM_STATUSES, splitDuplicateClaims, billingSummary, withdrawVerdict, sameClaimPhrase,
     TEAM_REGISTRATION, claimYearOf, normalizeClaimYear, isPaidOnline, paidOnlineRefusal,
     PAYMENT_WAITING, PAYMENT_SUBMITTED, PAYMENT_ACCEPTED,
-    amountChangeVerdict,
+    amountChangeVerdict, FEE_FALLBACK,
 } from "../../Helpers/clubFees.mjs";
 import {
     announceIssued, createPendingCertificate, issueCertificates, logCertificateAction,
@@ -231,12 +231,17 @@ export const resolvers = {
                 // prices needs to see what it has not priced yet. والغرامات ليست منها: لا سعر لها.
                 return PRICED_TYPES.map(({ type, label }) => {
                     const fee = byType.get(type);
+                    // غير المسعَّر ذو النوع العام يُطالَب الآن بسعر ذلك النوع — يُقال صراحةً في الصفحة،
+                    // لا «لا رسوم على هذا الطلب» (2026-12-29). والمسعَّر ولو موقوفاً فقرار النادي.
+                    const general = !fee && FEE_FALLBACK[type] ? byType.get(FEE_FALLBACK[type]) : null;
                     return {
                         id: fee?.id || null,
                         fee_type: type,
                         label,
                         amount: fee ? Number(fee.amount) : 0,
                         active: fee ? Boolean(fee.active) : false,
+                        fallbackLabel: !fee && FEE_FALLBACK[type] ? priceLabel(FEE_FALLBACK[type]) : null,
+                        fallbackAmount: general?.active && Number(general.amount) > 0 ? Number(general.amount) : null,
                     };
                 });
             } catch (error) {

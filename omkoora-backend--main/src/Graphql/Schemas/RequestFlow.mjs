@@ -64,6 +64,10 @@ export const typeDefs = gql`
         side:          String
         # سعر النادي المعلن لهذا النوع، يملأ حقل المطالبة حين يحين دورها.
         suggestedAmount: Float
+        # نوع رسوم الطلب باسمه في «أسعار الرسوم» (رسوم العضوية السنوية — تحت 18 سنة…).
+        suggestedFeeLabel: String
+        # لم يُسعَّر نوعه فأُخذ سعر نوعه العام (FEE_FALLBACK): اسم ذلك النوع، وإلا null.
+        suggestedFallback: String
         createdAt:     Date @date(format: "yyyy-MM-dd")
         team:          Team
         club:          Club

@@ -1,5 +1,5 @@
 import {
-    Alert, Badge, Box, Button, Divider, Drawer, Group, Loader,
+    Alert, Badge, Box, Button, Divider, Drawer, Group, Loader, NumberInput,
     Paper, Stack, Text, Textarea, Timeline,
 } from "@mantine/core";
 import { AlertCircle, Check, Clock, X } from "tabler-icons-react";
@@ -8,7 +8,7 @@ import React, { useEffect, useState } from "react";
 import {
     useAdvanceRequestFlow, useDeleteMemberAttachment, useRemoveMemberDocument, useRequestFlow, useRequestFlowStages,
 } from "../../graphql";
-import { canEditRequest, remainingRoad, SIDE_PANEL_KINDS, turnText } from "../../lib/helpers/requestFlow";
+import { acceptAmountNote, canEditRequest, remainingRoad, SIDE_PANEL_KINDS, turnText } from "../../lib/helpers/requestFlow";
 import { SidePanel } from "./SidePanel";
 import { RequestFile, RequestFileDocument, removableKey } from "./RequestFile";
 import { RequestEdit } from "./RequestEdit";
@@ -68,6 +68,9 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
 
     const flow = data?.requestFlow;
     const events = flow?.events || [];
+    // مبلغ «قبول مبدئي ومطالبة» يُعدَّل قبل الضغط (2026-12-29)، وقيمته الأولى المقترحة.
+    const [acceptAmount, setAcceptAmount] = useState<number | "">("");
+    useEffect(() => { setAcceptAmount(flow?.suggestedAmount ?? ""); }, [flow?.id, flow?.suggestedAmount]);
     // ما يخصّ الرسوم وسلسلة الناديين يُقرَّر في لوحته، والباقي هنا.
     const actions = (flow?.actions || []).filter((action: any) => !SIDE_PANEL_KINDS.includes(action.kind));
     const stages = stagesData?.requestFlowStages || [];
@@ -131,8 +134,9 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
     const canRemove = canEditRequest(flow) && flow?.entity_type === "assembly";
 
     const act = (action: any, note: string) => {
+        const billing = action.to === "club_processing" && amountNote && Number(acceptAmount) > 0;
         advance({
-            variables: { id: flow.id, to: action.to, reason: note.trim() || null },
+            variables: { id: flow.id, to: action.to, reason: note.trim() || null, ...(billing ? { amount: Number(acceptAmount) } : {}) },
             onCompleted: ({ advanceRequestFlow: result }: any) => {
                 if (!result?.ok) {
                     // الخادم يقول سببه بلغة تُعرض — فتُعرض كما هي.
@@ -160,6 +164,12 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
     const missing: string[] = flow?.file?.missing || [];
     // القبول المبدئي يُتّخذ والملف أمام النادي — وما لم يُرفق يُذكَّر به عند الزر.
     const accepting = actions.some((action: any) => action.to === "club_processing");
+    // ومبلغه: للنادي في طلبٍ ذي رسوم وهو «مقدَّم» — ويُقال من أين جاء المقترح.
+    const amountNote = accepting && flow?.side === "club" && flow?.stage === "submitted" ? acceptAmountNote(flow) : null;
+    const priced = Number(flow?.suggestedAmount) > 0;
+    const acceptLabel = (action: any) => (action.to === "club_processing" && amountNote
+        ? (Number(acceptAmount) > 0 ? `قبول مبدئي ومطالبة بـ ${Number(acceptAmount)} ر.ع` : "قبول مبدئي")
+        : action.label);
 
     return (
         <Drawer
@@ -308,12 +318,30 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
                                     </Group>
                                 </Stack>
                             ) : (
+                                <Stack spacing="xs">
+                                {amountNote && (
+                                    <NumberInput
+                                        label="المبلغ المطلوب مع القبول"
+                                        description={amountNote.text}
+                                        styles={amountNote.warn ? (theme) => ({ description: { color: theme.colors.orange[8] } }) : undefined}
+                                        value={acceptAmount}
+                                        onChange={(value) => setAcceptAmount(value === undefined ? "" : value)}
+                                        min={0}
+                                        precision={2}
+                                        step={1}
+                                        hideControls
+                                        rightSection={<Text size="xs" color="gray.6" pr={8}>ر.ع</Text>}
+                                        rightSectionWidth={40}
+                                    />
+                                )}
                                 <Group spacing="xs">
                                     {actions.map((action: any) => (
                                         <Button
                                             key={`${action.to}-${action.kind || ""}`}
                                             size="xs"
                                             loading={advancing}
+                                            // طلبٌ مسعَّر لا يُقبل بمبلغٍ فارغ: الخادم يطالب حينها بالمقترح، لا بما يُرى.
+                                            disabled={action.to === "club_processing" && Boolean(amountNote) && priced && !(Number(acceptAmount) > 0)}
                                             color={action.kind === "return_to_team"
                                                 ? "orange"
                                                 : isRefusal(action.to) && action.kind !== "reopen"
@@ -322,10 +350,11 @@ export function RequestTrackDrawer({ opened, onClose, target, onActed, onError }
                                             variant={action.to === "cancelled" ? "outline" : "filled"}
                                             onClick={() => onAction(action)}
                                         >
-                                            {action.label}
+                                            {acceptLabel(action)}
                                         </Button>
                                     ))}
                                 </Group>
+                                </Stack>
                             )}
                             {/* الفرق بين ما يُرجِع الطلب وما يُغلقه، قبل الضغط (2026-12-27). */}
                             {!pending && actions.some((action: any) => action.hint) && (

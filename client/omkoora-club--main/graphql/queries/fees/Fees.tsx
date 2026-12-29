@@ -9,6 +9,8 @@ export const ClubFees = gql`
             label
             amount
             active
+            fallbackLabel
+            fallbackAmount
         }
     }
 `;
