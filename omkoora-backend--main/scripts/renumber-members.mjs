@@ -413,7 +413,7 @@ const rollback = async (runId) => {
     say(`الرجوع عن ${runId}${APPLY ? "" : " — تجربة"}: ${n(rows.length)} سطراً في السجل`);
     if (!rows.length) return;
     const club = rows[0].id_club;
-    const result = { restored: 0, removed: 0, changedSince: 0, taken: 0 };
+    const result = { restored: 0, removed: 0, changedSince: 0, taken: 0, takenRows: [] };
     const run = async (transaction) => {
         if (transaction) await lockCounter(db, club, transaction);
         const members = await select(`SELECT id, membership_number FROM assemblies WHERE id_club = :club ${transaction ? "FOR UPDATE" : ""}`, { club }, transaction);
@@ -430,6 +430,8 @@ const rollback = async (runId) => {
         const holders = new Map(members.filter((row) => !restoring.has(row.id) && row.membership_number).map((row) => [String(row.membership_number), row.id]));
         const ready = unchanged.filter((row) => !(row.old_number && holders.has(String(row.old_number))));
         result.taken = unchanged.length - ready.length;
+        result.takenRows = unchanged.filter((row) => row.old_number && holders.has(String(row.old_number)))
+            .map((row) => ({ id: row.id_assembly, old: row.old_number, now: row.new_number, holder: holders.get(String(row.old_number)) }));
         result.removed = ready.filter((row) => row.reason === "admitted").length;
         result.restored = ready.length - result.removed;
         if (!transaction) return;
@@ -469,6 +471,10 @@ const rollback = async (runId) => {
     };
     if (APPLY) await db.transaction(run); else await run(null);
     say(`${APPLY ? "أُعيد" : "يُعاد"}: ${n(result.restored)}${result.removed ? `، و${APPLY ? "حُذف" : "يُحذف"} ${n(result.removed)} سجلاً أنشأه التشغيل` : ""}${result.changedSince ? ` — وتُرك ${n(result.changedSince)} تغيّر بعد التشغيل` : ""}${result.taken ? ` — و${n(result.taken)} رقمه القديم صار لعضوٍ آخر` : ""}`);
+    if (result.takenRows.length) {
+        say("  رقمه القديم صار لعضوٍ آخر بعد التشغيل (يعطيه النادي رقماً بيده): معرّف | رقمه القديم | صاحبه الآن | يبقى");
+        result.takenRows.forEach((row) => say(`  ${row.id} | ${row.old} | ${row.holder} | ${row.now ? `على ${row.now}` : "بلا رقم، ولا يرقّمه الخادم"}`));
+    }
     if (!APPLY) say("\nتجربة: لم يُكتب شيء. للكتابة أضف --apply.");
 };
 
