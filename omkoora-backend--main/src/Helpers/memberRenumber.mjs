@@ -19,6 +19,7 @@ export const MAX_NUMBER = 999999; // ستّ خانات (membershipNumber.MAX_NUM
 const numberOf = (row) => (NUMERIC.test(String(row?.membership_number ?? "").trim()) ? Number(String(row.membership_number).trim()) : null);
 // من له رقم عضوية: المعتمد، ومن لا حالة له (سُجّل قبل الاعتماد) — membershipNumber.earnsNumber.
 const earned = (row) => row?.status === null || row?.status === undefined || row?.status === "accepted";
+const stamp = (value) => (Number.isFinite(time(value)) ? `${new Date(time(value)).toISOString().replace("T", " ").slice(0, 16)} UTC` : "—");
 const time = (value) => (value instanceof Date ? value.getTime() : Date.parse(String(value ?? "").replace(" ", "T")));
 
 /**
@@ -31,10 +32,11 @@ const time = (value) => (value instanceof Date ? value.getTime() : Date.parse(St
  * @param {"hold"|"range"} [input.mode]
  * @param {number} [input.rangeFirst] أول رقمٍ في النطاق البعيد (mode = range)
  * @param {Array}  [input.pins]    [{ id, number }] أرقامٌ مثبّتة تسبق الترتيب التلقائي
+ * @param {Array}  [input.release] معرّفات من اعتمده النادي على المسار ويُقبل إخراجه من الدفتر صراحةً
  * @param {number} input.counter    العدّاد الآن
  * @returns {{ ok: boolean, problems: string[], notes: string[], list: Array, displaced: Array, counter: { old:number, new:number } }}
  */
-export const planRenumber = ({ members = [], approvals = new Map(), startId, startNumber, displaceFrom, mode = "hold", rangeFirst, counter = 0, pins = [] }) => {
+export const planRenumber = ({ members = [], approvals = new Map(), startId, startNumber, displaceFrom, mode = "hold", rangeFirst, counter = 0, pins = [], release = [] }) => {
     const problems = [];
     const notes = [];
     const from = Number(displaceFrom ?? startNumber);
@@ -107,6 +109,16 @@ export const planRenumber = ({ members = [], approvals = new Map(), startId, sta
         problems.push("طريقة الإخراج غير معروفة (hold أو range)");
         displaced = [];
     }
+
+    // من اعتمده النادي على المسار لا يُخرَج بصمت: يُثبَّت رقمه، أو يُقبل إخراجه باسمه.
+    const released = new Set((release || []).map(String));
+    const approvedOut = displaced.filter((item) => Number.isFinite(time(approvals.get(item.id))));
+    approvedOut.filter((item) => !released.has(item.id)).forEach((item) => {
+        problems.push(`اعتمده النادي على المسار ويُخرَج من الدفتر: ${item.id} | رقمه ${item.old} | اعتُمد ${stamp(approvals.get(item.id))} — ثبّت رقمه بـ--pin=${item.id}:<رقم> أو اقبل إخراجه بـ--release=${item.id}`);
+    });
+    const approvedOutIds = new Set(approvedOut.map((item) => item.id));
+    [...released].filter((id) => !approvedOutIds.has(id))
+        .forEach((id) => notes.push(`--release=${id} لا أثر له: ليس ممن اعتمدهم النادي ويُخرَجون`));
 
     // ما يبقى بلا تغيير لا يصطدم بالجديد: لا رقمٌ باقٍ داخل الدفتر الجديد ولا في النطاق البعيد.
     const moving = new Set([...list, ...displaced].map((item) => item.id));

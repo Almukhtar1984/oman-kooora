@@ -4,6 +4,7 @@
 //   node scripts/renumber-members.mjs --club=<id> --from=<id العضو> --start=10022 [--mode=hold|range --range-first=900001]
 //   node scripts/renumber-members.mjs --club=<id> --from-card=<الرقم المدني> --start=10022   (يُطبع المعرّف وحده)
 //   …--pin=<id العضو أو بدايته>:<رقم> (يُكرَّر) أرقامٌ مثبّتة من إيصالات النادي تسبق الترتيب التلقائي
+//   …--release=<id أو بدايته> (يُكرَّر) قبول إخراج عضوٍ اعتمده النادي على المسار من الدفتر، باسمه
 //   …--players-since=2026-10-25   قصر «لاعبون معتمدون بلا سجلّ عضوية» على من أُضيف بعد يوم
 //   node scripts/renumber-members.mjs --rollback=<run>
 //   …وأيٌّ منها مع --apply يكتب، في معاملةٍ واحدة تقفل عدّاد النادي.
@@ -178,7 +179,9 @@ const inputs = async () => {
     const displaceFrom = Number(option("displace-from", startNumber));
     const mode = option("mode", "hold");
     const rangeFirst = Number(option("range-first", NaN));
-    return { club, startId, startNumber, displaceFrom, mode, rangeFirst, pins };
+    // من اعتمده النادي على المسار لا يُخرَج إلا باسمه.
+    const release = options("release").map((given) => resolveMember(members, given, "--release"));
+    return { club, startId, startNumber, displaceFrom, mode, rangeFirst, pins, release };
 };
 
 const report = async (input, plan, members, approvals) => {
@@ -200,6 +203,11 @@ const report = async (input, plan, members, approvals) => {
     plan.displaced.forEach((item) => { const key = origin(item); by[key] = (by[key] || 0) + 1; });
     say(`  من أين جاء رقمهم: ${Object.entries(by).map(([key, value]) => `${({ numbered: "ترحيل 2026-12-15", linked: "ربط الترحيل", same_person: "السجلّ الثاني للشخص", approved: "اعتماد على المسار", other: "غير ذلك" })[key] || key} ${n(value)}`).join("، ")}`);
     say(`  بلا رقم مدني ${n(count((i) => !Number(byId.get(i.id)?.has_card)))}، في فريق ${n(count((i) => byId.get(i.id)?.id_team))}، محذوفون ${n(count((i) => i.deleted))}، أعضاء سابقون ${n(count((i) => i.left))}`);
+    const approvedOut = plan.displaced.filter((item) => approvals.has(item.id));
+    if (approvedOut.length) {
+        say(`  منهم من اعتمده النادي على المسار (يُثبَّت رقمه بـ--pin، أو يُقبل إخراجه بـ--release): ${n(approvedOut.length)}`);
+        approvedOut.forEach((item) => say(`    ${item.id} | رقمه ${item.old} | اعتُمد ${day(approvals.get(item.id))} | ${(input.release || []).includes(item.id) ? "قُبل إخراجه" : "يوقف الخطة"}`));
+    }
     if (flag("show-displaced")) plan.displaced.forEach((item) => say(`  ${item.id} | ${item.old} ← ${item.new ?? "بلا رقم"} | ${origin(item)}`));
 
     const missing = await unregisteredPlayers(input.club);

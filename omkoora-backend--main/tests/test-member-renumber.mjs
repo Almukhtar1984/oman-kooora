@@ -32,7 +32,8 @@ const approvals = new Map([
     ["early", approved(0)],
     ...["road-0", "road-2", "road-3", "road-1", "road-4", "road-5", "road-6", "road-7", "road-8", "road-9"].map((id, i) => [id, approved(10 + i)]),
 ]);
-const base = { members, approvals, startId: "road-0", startNumber: 10022, counter: 10062 };
+// «early» اعتمده النادي على المسار ورقمه قبل العضو الأول: يُخرَج، فيُقبل إخراجه باسمه هنا (انظر أدناه).
+const base = { members, approvals, startId: "road-0", startNumber: 10022, counter: 10062, release: ["early"] };
 
 // ——— الخطة ———
 const held = planRenumber(base);
@@ -71,6 +72,18 @@ check("ومن لا حدث اعتماد له يُرتَّب بتاريخ تسجي
 // سجلٌّ محذوف رقمه بعد العضو الأول، سُجّل قبله بلا اعتماد: لا يُعرف مكانه في الدفتر، فتتوقف الخطة.
 const stray = planRenumber({ ...base, members: [...members, row("stray-deleted", 10070, { deletedAt: "2026-10-01 10:00:00" })] });
 check("ورقمٌ بعد العضو الأول لا يُعرف مكانه في الدفتر يوقفها", [stray.ok, stray.problems.length], [false, 1]);
+
+// ——— من اعتمده النادي على المسار لا يُخرَج بصمت ———
+const { release: _released, ...strict } = base;
+const silent = planRenumber(strict);
+check("معتمدٌ على المسار يقع فيمن يُخرَجون: تتوقف الخطة وتسمّيه برقمه ووقت اعتماده",
+    [silent.ok, silent.problems.length, /early/.test(silent.problems[0]) && /10052/.test(silent.problems[0]) && silent.problems[0].includes(new Date(approved(0)).toISOString().slice(0, 16).replace("T", " "))],
+    [false, 1, true]);
+check("وتقول كيف: يُثبَّت رقمه أو يُقبل إخراجه باسمه", [/--pin=early:/.test(silent.problems[0]), /--release=early/.test(silent.problems[0])], [true, true]);
+check("وفي النطاق البعيد كذلك", planRenumber({ ...strict, mode: "range", rangeFirst: 900001 }).ok, false);
+check("ويُقبل إن ثُبّت رقمه", planRenumber({ ...strict, pins: [{ id: "early", number: 10032 }] }).ok, true);
+check("أو أُخرج باسمه صراحةً", [held.ok, held.displaced.some((item) => item.id === "early")], [true, true]);
+check("وقبول إخراج من ليس منهم لا أثر له، ويُذكر", planRenumber({ ...base, release: ["early", "mig-03"] }).notes.some((n) => /mig-03 لا أثر له/.test(n)), true);
 
 // ——— أرقامٌ مثبّتة من إيصالات النادي تسبق الترتيب ———
 const pinnedPlan = planRenumber({ ...base, pins: [{ id: "road-0", number: 10022 }, { id: "early", number: 10023 }] });
