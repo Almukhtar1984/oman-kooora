@@ -6,7 +6,7 @@ import { Coin, Route, Search } from "tabler-icons-react";
 import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Notyf } from "notyf";
 
 import { useAdvanceRequestFlow, useMyRequestFlows, useRequestFlowsByCard } from "../graphql";
@@ -52,6 +52,13 @@ const TYPES = [
 
 const count = (n: number) => `${n} ${n === 1 ? "طلب" : "طلبات"}`;
 
+const TABS = [
+    { label: "بانتظار قرارك", value: "mine" },
+    { label: "عند الفريق", value: "team" },
+    { label: "منتهية", value: "done" },
+    { label: "الكل", value: "all" },
+];
+
 export default function Tracking() {
     const [filter, setFilter] = useState("mine");
     const router = useRouter();
@@ -94,12 +101,13 @@ export default function Tracking() {
         [rows]
     );
 
-    const inTab = useMemo(() => {
-        if (filter === "mine") return mine;
-        if (filter === "team") return rows.filter((row: any) => !row.done && row.actor === "team");
-        if (filter === "done") return rows.filter((row: any) => row.done);
+    const rowsOfTab = useCallback((tab: string) => {
+        if (tab === "mine") return mine;
+        if (tab === "team") return rows.filter((row: any) => !row.done && row.actor === "team");
+        if (tab === "done") return rows.filter((row: any) => row.done);
         return rows;
-    }, [rows, mine, filter]);
+    }, [rows, mine]);
+    const inTab = useMemo(() => rowsOfTab(filter), [rowsOfTab, filter]);
 
     // الرقم المدني يُسأل عنه الخادم بعد أن يكفّ الكاتب عن الكتابة.
     useEffect(() => {
@@ -115,8 +123,15 @@ export default function Tracking() {
         return Array.from(map.entries()).map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, "ar"));
     }, [rows]);
 
-    const shown = useMemo(() => inTab.filter((row: any) => (!teamFilter || row.team?.id === teamFilter)
-        && (card ? cardIds.has(row.id) || matchesFlow(row, search) : matchesFlow(row, search))), [inTab, teamFilter, card, cardIds, search]);
+    const matches = useCallback((row: any) => (!teamFilter || row.team?.id === teamFilter)
+        && (card ? cardIds.has(row.id) || matchesFlow(row, search) : matchesFlow(row, search)), [teamFilter, card, cardIds, search]);
+    const shown = useMemo(() => inTab.filter(matches), [inTab, matches]);
+    // البحث داخل التبويب وحده (2026-12-29): الصفحة تفتح على «بانتظار قرارك»، فطلبٌ عند الفريق أو منتهٍ لا
+    // يُوجد — «أرسله الفريق ولا يظهر». فيُقال أين هو، بزرٍّ ينقل إليه.
+    const elsewhere = useMemo(() => (!search.trim() || filter === "all" ? [] : TABS
+        .filter((tab) => tab.value !== filter && tab.value !== "all")
+        .map((tab) => ({ ...tab, count: rowsOfTab(tab.value).filter(matches).length }))
+        .filter((tab) => tab.count > 0)), [rowsOfTab, matches, filter, search]);
 
     const notyf = () => new Notyf({ position: { x: "right", y: "bottom" } });
 
@@ -250,15 +265,23 @@ export default function Tracking() {
                         <SegmentedControl
                             value={filter}
                             onChange={setFilter}
-                            data={[
-                                { label: "بانتظار قرارك", value: "mine" },
-                                { label: "عند الفريق", value: "team" },
-                                { label: "منتهية", value: "done" },
-                                { label: "الكل", value: "all" },
-                            ]}
+                            data={TABS}
                         />
                     </Group>
                 </Group>
+
+                {elsewhere.length > 0 && (
+                    <Alert color="blue" variant="light" mb="sm">
+                        <Group spacing="xs">
+                            <Text size="sm">{shown.length ? "ويطابق البحثَ في تبويبٍ آخر:" : "لا يطابق البحثَ هنا — وهو في تبويبٍ آخر:"}</Text>
+                            {elsewhere.map((tab) => (
+                                <Button key={tab.value} size="xs" variant="light" onClick={() => setFilter(tab.value)}>
+                                    {tab.label} ({tab.count})
+                                </Button>
+                            ))}
+                        </Group>
+                    </Alert>
+                )}
 
                 <DataState
                     loading={loading && !data}

@@ -93,20 +93,28 @@ export const openFlow = async ({
     stage = SUBMITTED, actor = "team", id_user = null, note = null,
     // طلبٌ يُفتح معتمداً بلا رسوم (استيراد النادي من Excel)، وبلا إشعارٍ لكل سطر.
     fee_waived = false, quiet = false,
+    // معاملة المستدعي (2026-12-29): الطلب وسجلّه يُكتبان معاً أو لا يُكتب شيء — كان عضوٌ يُكتب
+    // «بانتظار النادي» بلا طلبٍ يراه النادي. داخلها يرمي الخطأ (فتُلغى المعاملة) بدل أن يُبتلع،
+    // ولا تُولَّد الاستمارة: يولّدها المستدعي بعد الالتزام. وللطلب «المقدَّم» وحده.
+    transaction = null,
 }) => {
+    const inside = transaction ? { transaction } : undefined;
     try {
+        if (transaction && stage !== SUBMITTED) throw new Error("openFlow: a transaction opens a submitted flow only");
         if (!requestTypeInfo(request_type) || !entity_type || !entity_id) return null;
 
-        const existing = await RequestFlow.findOne({ where: { entity_type, entity_id } });
+        const existing = await RequestFlow.findOne({ where: { entity_type, entity_id }, ...inside });
         if (existing) return existing;
 
         const flow = await RequestFlow.create({
             request_type, entity_type, entity_id, stage, id_club, id_team, fee_waived: Boolean(fee_waived),
-        });
-        await addEvent(flow, { stage, note, actor, id_user });
+        }, inside);
+        if (transaction) await RequestFlowEvent.create({ id_flow: flow.id, stage, note, actor, id_user }, inside);
+        else await addEvent(flow, { stage, note, actor, id_user });
         // استمارات الطلب الموقّعة تُولَّد معه (eFormDocuments.mjs) — أفضل جهد لا يوقف شيئاً.
-        // opening: الطلب يُفتح الآن، فتُولَّد معها استمارة العضوية (لا أثر رجعي لها).
-        void syncFlowForms(flow, { opening: true });
+        // opening: الطلب يُفتح الآن، فتُولَّد معها استمارة العضوية (لا أثر رجعي لها). وداخل معاملة
+        // المستدعي يولّدها هو بعد الالتزام، بـ opening نفسه.
+        if (!transaction) void syncFlowForms(flow, { opening: true });
         // طلبٌ فتحه النادي بنفسه يبدأ «مقبولاً مبدئياً»، فسجلّه يتبعه من الآن،
         // ويُخبَر الفريق الذي سيسدّد — وبسعر النادي يُطالَب فوراً (autoBillAmount).
         if (stage !== SUBMITTED) {
@@ -120,8 +128,9 @@ export const openFlow = async ({
         }
         return flow;
     } catch (error) {
-        // الطلب أهمّ من خطّه: يُسجَّل الخطأ ويمضي الإنشاء.
+        // الطلب أهمّ من خطّه: يُسجَّل الخطأ ويمضي الإنشاء — إلا داخل معاملة المستدعي: تُلغى كلها.
         logger.error(`requestFlow.openFlow: ${error?.message || error}`);
+        if (transaction) throw error;
         return null;
     }
 };

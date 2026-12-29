@@ -12,6 +12,7 @@ import {
     memberReadProblem, ownershipFieldsFor,
 } from "../../Helpers/memberAccess.mjs";
 import { flowFor, openFlow } from "../../Helpers/requestFlowRunner.mjs";
+import { syncFlowForms } from "../../Helpers/eFormDocuments.mjs";
 import { isDone } from "../../Helpers/requestFlow.mjs";
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import {
@@ -76,15 +77,19 @@ const refuseMember = async (caller, id) => {
  * المرفقات الأخرى للعضو — في جدول المرفقات، كلٌّ باسمه (labels[i] للملف i).
  * ما لم يُسمَّ يُحفظ بلا اسم، فيُعرض «مرفق n» بترتيبه.
  */
-const saveExtras = async (uploads, idAssembly, labels = []) => {
+/** ملفات المرفقات الإضافية على القرص، بأسمائها — قبل أي كتابة في القاعدة. */
+const saveExtraFiles = async (uploads, labels = []) => {
     const pairs = ((await uploads) || [])
         .map((upload, index) => ({ upload, label: String(labels?.[index] ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_LABEL_LENGTH) || null }))
         .filter(({ upload }) => Boolean(upload));
     const names = await Promise.all(pairs.map(({ upload }) => saveDocument(upload)));
-    if (names.length) {
-        await Attachment.bulkCreate(names.map((content, index) => ({ content, label: pairs[index].label, id_assembly: idAssembly })));
-    }
-    return names;
+    return names.map((content, index) => ({ content, label: pairs[index].label }));
+};
+
+const saveExtras = async (uploads, idAssembly, labels = []) => {
+    const files = await saveExtraFiles(uploads, labels);
+    if (files.length) await Attachment.bulkCreate(files.map((file) => ({ ...file, id_assembly: idAssembly })));
+    return files.map((file) => file.content);
 };
 
 /** ما يُحذف من سجلّ العضو نفسه: صورتا البطاقة المدنية، ولم تعودا تُطلبان (2026-12-06). */
@@ -442,29 +447,41 @@ export const resolvers = {
                     saveDocument(content.membership_form), saveDocument(content.guardian_form),
                 ]);
 
-                const member = await Assembly.create({
-                    first_name: content.first_name, second_name: content.second_name,
-                    third_name: content.third_name || "", tribe: content.tribe,
-                    date_birth: content.date_birth, card_number: card,
-                    phone: normalizeCardNumber(content.phone), gender: content.gender || "male",
-                    type: content.type || null,
-                    personal_picture, membership_form, guardian_form,
-                    status: "waiting_club",
-                    id_team: idTeam, id_club: team.id_club,
-                });
-
-                await saveExtras(attachments, member.id, content.attachment_labels);
-
-                const flow = await openFlow({
-                    request_type: "member_registration", entity_type: "assembly", entity_id: member.id,
-                    id_club: team.id_club, id_team: idTeam, actor: "team", id_user: context.user?.id || null,
-                });
-                // عضوٌ بلا طلب ينتظر نادياً لن يراه أبداً: لا يُترك معلّقاً.
-                if (!flow) {
-                    await Attachment.destroy({ where: { id_assembly: member.id }, force: true });
-                    await member.destroy({ force: true });
+                // الملفات على القرص أولاً، ثم العضو ومرفقاته وطلبه في معاملةٍ واحدة (2026-12-29): كان العضو
+                // يُكتب «بانتظار النادي» ثم مرفقاته ثم طلبه، فإن تعثّر ما بينهما (مرفقٌ لم يُحفظ، أو خادمٌ
+                // أُعيد تشغيله وقت النشر) بقي العضو بلا طلب: يراه الفريق في العضوية ولا يراه النادي
+                // في «مسار الطلبات» أبداً، ولا يُعاد تسجيله لأن رقمه المدني محجوز.
+                const extras = await saveExtraFiles(attachments, content.attachment_labels);
+                let member = null;
+                let flow = null;
+                try {
+                    ({ member, flow } = await db.transaction(async (transaction) => {
+                        const row = await Assembly.create({
+                            first_name: content.first_name, second_name: content.second_name,
+                            third_name: content.third_name || "", tribe: content.tribe,
+                            date_birth: content.date_birth, card_number: card,
+                            phone: normalizeCardNumber(content.phone), gender: content.gender || "male",
+                            type: content.type || null,
+                            personal_picture, membership_form, guardian_form,
+                            status: "waiting_club",
+                            id_team: idTeam, id_club: team.id_club,
+                        }, { transaction });
+                        if (extras.length) {
+                            await Attachment.bulkCreate(extras.map((file) => ({ ...file, id_assembly: row.id })), { transaction });
+                        }
+                        const opened = await openFlow({
+                            request_type: "member_registration", entity_type: "assembly", entity_id: row.id,
+                            id_club: team.id_club, id_team: idTeam, actor: "team", id_user: context.user?.id || null, transaction,
+                        });
+                        if (!opened) throw new Error("FLOW_NOT_OPENED");
+                        return { member: row, flow: opened };
+                    }));
+                } catch (error) {
+                    logger.error(`Assembly.registerMember: ${error?.message || error}`);
                     return new ApolloError("تعذّر إرسال طلب التسجيل إلى النادي — لم يُسجَّل العضو، حاول مرة أخرى", "FLOW_FAILED");
                 }
+                // استمارات الطلب بعد الالتزام — ومعها استمارة العضوية (opening) — أفضل جهد لا يوقف شيئاً.
+                void syncFlowForms(flow, { opening: true });
                 const name = [content.first_name, content.second_name, content.tribe].filter(Boolean).join(" ");
                 void CreateDirectNotification({
                     id_club: team.id_club,

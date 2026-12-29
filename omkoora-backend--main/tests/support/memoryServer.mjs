@@ -43,11 +43,21 @@ export const memoryServer = async () => {
     const models = await load("src/Models/index.mjs");
     const { default: DB } = await load("src/Config/DBContact.mjs");
     DB.connectionManager.getConnection = async () => { throw new Error("NO_DATABASE_IN_TESTS"); };
-    // معاملة: بدالّةٍ تُنفَّذ فيها، أو تُعاد لتُغلق يدوياً (commit/rollback).
+    // معاملة: بدالّةٍ تُنفَّذ فيها، أو تُعاد لتُغلق يدوياً (commit/rollback). والدالّة التي ترمي تُلغي
+    // ما كتبته — كما تفعل القاعدة — فيُختبر «لا يُكتب شيء أو يُكتب كله» (2026-12-29).
     DB.transaction = async (a, b) => {
         const run = [a, b].find((one) => typeof one === "function");
         const transaction = { LOCK: { UPDATE: "UPDATE" }, finished: false, commit: async () => { transaction.finished = "commit"; }, rollback: async () => { transaction.finished = "rollback"; } };
-        return run ? run(transaction) : transaction;
+        if (!run) return transaction;
+        // سجلّ تراجعٍ لهذه المعاملة وحدها: ما كُتب بـ{ transaction } فيها — لا ما كتبه غيرها في أثنائها
+        // (استمارةٌ أو إشعارٌ يجري في الخلفية بمعاملته)، كما تعزل القاعدة المعاملات.
+        transaction.__undo = [];
+        try {
+            return await run(transaction);
+        } catch (error) {
+            for (const undo of transaction.__undo.reverse()) undo();
+            throw error;
+        }
     };
     const { default: schema } = await load("src/Graphql/index.mjs");
 
@@ -89,17 +99,37 @@ export const memoryServer = async () => {
     });
 
     const plain = (row) => Object.fromEntries(Object.entries(row).filter(([, value]) => typeof value !== "function"));
+    // كتابةٌ داخل معاملة: يُسجَّل كيف تُمحى إن أُلغيت المعاملة — الصف وأثره في سجلّ الكتابات.
+    const undoable = (options, entry, undo) => {
+        const log = options?.transaction?.__undo;
+        if (!log) return;
+        log.push(() => {
+            undo();
+            const at = writes.indexOf(entry);
+            if (at >= 0) writes.splice(at, 1);
+        });
+    };
+    const restore = (row, before) => { for (const key of Object.keys(row)) delete row[key]; Object.assign(row, before); };
     const instance = (name, row) => {
         const live = Object.create({
             get: (key) => (typeof key === "string" ? live[key] : plain(live)),
             toJSON: () => plain(live),
-            update: async (patch) => {
-                writes.push([`${name}.update`, { ...patch }, [row.id]]);
+            update: async (patch, options) => {
+                const entry = [`${name}.update`, { ...patch }, [row.id]];
+                writes.push(entry);
+                const before = { ...row };
+                undoable(options, entry, () => restore(row, before));
                 Object.assign(row, patch); Object.assign(live, patch);
                 return live;
             },
-            save: async () => live.update(plain(live)),
-            destroy: async () => { writes.push([`${name}.destroy`, null, [row.id]]); row.deletedAt = new Date(); },
+            save: async (options) => live.update(plain(live), options),
+            destroy: async (options) => {
+                const entry = [`${name}.destroy`, null, [row.id]];
+                writes.push(entry);
+                const before = row.deletedAt;
+                undoable(options, entry, () => { row.deletedAt = before; });
+                row.deletedAt = new Date();
+            },
         });
         Object.assign(live, row);
         Object.defineProperty(live, "dataValues", { get: () => plain(live) });
@@ -121,20 +151,35 @@ export const memoryServer = async () => {
             findOne: async (options) => rows(options).map((row) => instance(name, row))[0] || null,
             findAll: async (options) => rows(options).map((row) => instance(name, row)),
             count: async (options) => rows(options).length,
-            create: async (data) => { writes.push([`${name}.create`, { ...data }]); return instance(name, add(data)); },
-            bulkCreate: async (list) => list.map((data) => {
-                writes.push([`${name}.create`, { ...data }]);
-                return instance(name, add(data));
+            create: async (data, options) => {
+                const entry = [`${name}.create`, { ...data }];
+                writes.push(entry);
+                const row = add(data);
+                undoable(options, entry, () => { tables[name] = (tables[name] || []).filter((one) => one !== row); });
+                return instance(name, row);
+            },
+            bulkCreate: async (list, options) => list.map((data) => {
+                const entry = [`${name}.create`, { ...data }];
+                writes.push(entry);
+                const row = add(data);
+                undoable(options, entry, () => { tables[name] = (tables[name] || []).filter((one) => one !== row); });
+                return instance(name, row);
             }),
             update: async (patch, options) => {
                 const hit = rows(options);
-                writes.push([`${name}.update`, { ...patch }, hit.map((row) => row.id)]);
+                const entry = [`${name}.update`, { ...patch }, hit.map((row) => row.id)];
+                writes.push(entry);
+                const before = hit.map((row) => ({ ...row }));
+                undoable(options, entry, () => hit.forEach((row, index) => restore(row, before[index])));
                 hit.forEach((row) => Object.assign(row, patch));
                 return [hit.length];
             },
             destroy: async (options) => {
                 const hit = rows(options);
-                writes.push([`${name}.destroy`, null, hit.map((row) => row.id)]);
+                const entry = [`${name}.destroy`, null, hit.map((row) => row.id)];
+                writes.push(entry);
+                const before = hit.map((row) => row.deletedAt);
+                undoable(options, entry, () => hit.forEach((row, index) => { row.deletedAt = before[index]; }));
                 hit.forEach((row) => { row.deletedAt = new Date(); });
                 return hit.length;
             },

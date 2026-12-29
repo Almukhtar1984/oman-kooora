@@ -4,6 +4,7 @@ import {cleanUp as cleanUpExpiredSanctions} from "./sanctionCleanup.mjs"
 import {cleanUp as stopTeamsWhoseRegistrationEnded} from "./teamRegistrationExpiry.mjs"
 import { sendDueReminders as remindUpcomingMeetings } from "./meetingReminders.mjs"
 import { sendDecisionNotices as remindDecisionOwners } from "./decisionReminders.mjs"
+import { openMissingMemberFlows } from "./memberFlowRepair.mjs"
 
 // A stand-by instance (started during a zero-downtime deploy) must not run the
 // nightly clean-up as well, or expired loans/sanctions get processed twice.
@@ -20,6 +21,8 @@ if (process.env.DISABLE_CRON === "true") {
     cron.schedule('5 0 * * *', () => {
         stopTeamsWhoseRegistrationEnded();
     }, { timezone: 'Asia/Muscat' });
+    // عضوٌ «بانتظار النادي» بلا طلب (2026-12-29): يُفتح طلبه مرةً بعد قيام الخادم، حين تستقرّ القاعدة.
+    setTimeout(() => { void openMissingMemberFlows(); }, 60 * 1000);
     // تذكير الاجتماعات القادمة خلال 24 ساعة — مرةً لكل اجتماع.
     cron.schedule('*/15 * * * *', () => {
         remindUpcomingMeetings();
