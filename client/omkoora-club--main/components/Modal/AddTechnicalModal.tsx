@@ -9,6 +9,8 @@ import useStore from "../../store/useStore";
 import {DateInput} from "@mantine/dates";
 import { useForm } from "@mantine/form";
 import dayjs from "dayjs";
+// الفارغ يُرسَل null، لا «Invalid Date» ولا تاريخ اليوم (lib/helpers/date: dateForSave).
+import { dateForSave } from "../../lib/helpers/date";
 import {Notyf} from "notyf";
 
 type Props = {
@@ -50,13 +52,13 @@ export const AddTechnicalModal = ({ id, ...props }: Props) => {
                 content: {
                     occupation,
                     classification,
-                    membership_date: dayjs(membership_date).format("YYYY-MM-DD"),
+                    membership_date: dateForSave(membership_date),
                     membership_date_end: membership_date_end ? dayjs(membership_date_end).format("YYYY-MM-DD") : undefined,
                     paid: paid,
                     testimony_experience: testimonyExperience,
                     person: {
                         ...person,
-                        date_birth: dayjs(person?.date_birth).format("YYYY-MM-DD")
+                        date_birth: dateForSave(person?.date_birth)
                     },
                     id_team: id
                 }

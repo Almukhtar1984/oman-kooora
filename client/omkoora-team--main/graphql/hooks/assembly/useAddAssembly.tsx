@@ -11,7 +11,7 @@ interface VariableProps {
         second_name:        string;
         third_name:         string;
         tribe:              string;
-        date_birth:         string;
+        date_birth:         string | null;
         card_number:        string;
         phone:              string;
         type:               string;
@@ -21,7 +21,7 @@ interface VariableProps {
         oldNationalID?:      string | null;
         oldNationalIDBack?:      string | null;
 
-        membership_date:    string;
+        membership_date:    string | null;
         gender:             string;
         subscription_date:  string;
 

@@ -6,8 +6,8 @@ interface VariableProps {
     content: {
         occupation: string;
         classification: string;
-        membership_date: string;
-        membership_date_end: string;
+        membership_date: string | null;
+        membership_date_end: string | null;
         paid: boolean;
 
         testimony_experience: any;
@@ -18,7 +18,7 @@ interface VariableProps {
             tribe: string;
             phone: string;
             card_number: string;
-            date_birth: string;
+            date_birth: string | null;
         }
         id_team?: string;
     };

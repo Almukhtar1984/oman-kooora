@@ -20,8 +20,8 @@ interface VariableProps {
         password: string;
         occupation?: string;
         classification?: string;
-        membership_date?: string;
-        membership_date_end?: string;
+        membership_date?: string | null;
+        membership_date_end?: string | null;
         person: {
             first_name: string;
             second_name: string;
@@ -29,7 +29,7 @@ interface VariableProps {
             tribe: string;
             phone: string;
             card_number: string;
-            date_birth: string;
+            date_birth: string | null;
         };
     };
 }

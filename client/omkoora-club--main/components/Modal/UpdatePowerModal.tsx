@@ -11,15 +11,16 @@ import {DateInput, DatePicker} from "@mantine/dates";
 import { useForm } from '@mantine/form';
 import dayjs from "dayjs";
 import { Notyf } from "notyf";
-import { parseDate } from "../../lib/helpers/date";
+import { dateForSave, parseDate } from "../../lib/helpers/date";
 
 type Props = {
     id: string;
 } & ModalProps;
 
 const init = {
-    membership_date: new Date(),
-    membership_date_end: new Date(),
+    // قبل أن يصل السجلّ: فارغ، لا تاريخ اليوم.
+    membership_date: null as Date | null,
+    membership_date_end: null as Date | null,
     person: {
         first_name: "",
         second_name: "",
@@ -76,9 +77,9 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
         if (dataClubManagement && "clubManagement" in dataClubManagement && dataClubManagement.clubManagement !== null) {
             const clubManagement = dataClubManagement.clubManagement
             form.setValues({
-                membership_date: new Date(clubManagement?.membership_date) || null,
+                membership_date: parseDate(clubManagement?.membership_date),
 
-                membership_date_end: new Date(clubManagement?.membership_date_end) || null,
+                membership_date_end: parseDate(clubManagement?.membership_date_end),
                 person: {
                     first_name: clubManagement?.person?.first_name,
                     second_name: clubManagement?.person?.second_name,
@@ -133,8 +134,9 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
                 idPerson: idPerson,
 
                 content: {
-                    membership_date: dayjs(membership_date).format("YYYY-MM-DD"),
-                    membership_date_end: dayjs(membership_date_end).format("YYYY-MM-DD"),
+                    // الفارغ يبقى فارغاً، وما لم يُلمس يبقى كما هو (lib/helpers/date: dateForSave).
+                    membership_date: dateForSave(membership_date, dataClubManagement?.clubManagement?.membership_date),
+                    membership_date_end: dateForSave(membership_date_end, dataClubManagement?.clubManagement?.membership_date_end),
 
                     user: {
                         email:      user.email,
@@ -142,7 +144,7 @@ export const UpdatePowerModal = ({id, opened, ...props}: Props) => {
 
                         person: {
                             ...person,
-                            date_birth: dayjs(person?.date_birth).format("YYYY-MM-DD")
+                            date_birth: dateForSave(person?.date_birth, dataClubManagement?.clubManagement?.person?.date_birth)
                         },
                     }
                 }

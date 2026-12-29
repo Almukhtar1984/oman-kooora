@@ -3,6 +3,7 @@ import sequelize from 'sequelize';
 import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
+import { personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
 
 import {Club, ClubManagement, Members, Person, User} from '../../Models/index.mjs';
 import {alreadyExistUser, hashPassword} from "../../Helpers/index.mjs";
@@ -94,7 +95,7 @@ export const resolvers = {
                     return new ApolloError(alreadyExist.message, alreadyExist.code)
                 }
 
-                let person = await Person.create(content.user.person)
+                let person = await Person.create(personCreateDates(content.user.person))
 
                 let result = null
                 if (person) {
@@ -138,7 +139,7 @@ export const resolvers = {
             try {
                 let person = null
                 if (wanted.person) {
-                    person = await Person.update({...wanted.person}, { where: { id: idPerson } })
+                    person = await Person.update(personPatchDates({...wanted.person}), { where: { id: idPerson } })
                 }
 
                 let result = await ClubManagement.update({membership_date: content.membership_date, membership_date_end: content.membership_date_end}, { where: { id } })

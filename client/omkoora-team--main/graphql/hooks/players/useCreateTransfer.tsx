@@ -13,9 +13,8 @@ interface VariableProps {
         id_technical_apparatus?: string;
 
         transition_type?: string;
-        date_end?: string;
-
-        date_start?: string;
+        date_end?: string | null;
+        date_start?: string | null;
     };
 }
 

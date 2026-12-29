@@ -9,7 +9,7 @@ import {DateInput, DatePicker} from "@mantine/dates";
 import { useForm } from '@mantine/form';
 import dayjs from "dayjs";
 import { Notyf } from "notyf";
-import { parseDate } from "../../lib/helpers/date";
+import { dateForSave, parseDate } from "../../lib/helpers/date";
 
 type Props = {
     id: string;
@@ -19,8 +19,9 @@ type Props = {
 const init = {
     occupation: "",
     classification: "",
-    membership_date: new Date(),
-    membership_date_end: new Date(),
+    // قبل أن يصل السجلّ: فارغ، لا تاريخ اليوم.
+    membership_date: null as Date | null,
+    membership_date_end: null as Date | null,
     paid: false,
     person: {
         first_name: "",
@@ -56,9 +57,9 @@ export const UpdateMemberModal = ({id, opened, ...props}: Props) => {
         if (dataMember && "member" in dataMember) {
             form.setValues({
                 classification: dataMember?.member?.classification,
-                membership_date: new Date(dataMember?.member?.membership_date) || null,
+                membership_date: parseDate(dataMember?.member?.membership_date),
 
-                membership_date_end: new Date(dataMember?.member?.membership_date_end) || null,
+                membership_date_end: parseDate(dataMember?.member?.membership_date_end),
                 paid: dataMember?.member?.paid,
                 occupation: dataMember?.member?.occupation,
                 person: {
@@ -86,12 +87,13 @@ export const UpdateMemberModal = ({id, opened, ...props}: Props) => {
                 content: {
                     occupation,
                     classification,
-                    membership_date: dayjs(membership_date).format("YYYY-MM-DD"),
-                    membership_date_end: dayjs(membership_date_end).format("YYYY-MM-DD"),
+                    // الفارغ يبقى فارغاً، وما لم يُلمس يبقى كما هو (lib/helpers/date: dateForSave).
+                    membership_date: dateForSave(membership_date, dataMember?.member?.membership_date),
+                    membership_date_end: dateForSave(membership_date_end, dataMember?.member?.membership_date_end),
                     paid,
                     person: {
                         ...person,
-                        date_birth: dayjs(person?.date_birth).format("YYYY-MM-DD")
+                        date_birth: dateForSave(person?.date_birth, dataMember?.member?.person?.date_birth)
                     }
                 }
             },

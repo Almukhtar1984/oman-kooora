@@ -9,9 +9,8 @@ interface VariableProps {
     content: {
         occupation: string;
         classification: string;
-        membership_date: string;
-        membership_date_end: string;
-
+        membership_date: string | null;
+        membership_date_end: string | null;
         user: {
             email:          string;
             password:       string;
@@ -23,7 +22,7 @@ interface VariableProps {
                 tribe: string;
                 phone: string;
                 card_number: string;
-                date_birth: string;
+                date_birth: string | null;
             }
         }
     };

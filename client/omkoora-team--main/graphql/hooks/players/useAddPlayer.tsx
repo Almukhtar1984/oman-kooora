@@ -21,7 +21,7 @@ interface VariableProps {
             tribe: string;
             phone: string;
             card_number: string;
-            date_birth: string;
+            date_birth: string | null;
         }
         id_team?: string;
     };

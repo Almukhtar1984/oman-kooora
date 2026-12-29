@@ -12,10 +12,8 @@ interface VariableProps {
         id_player: string;
 
         transition_type?: string;
-        date_end?: string;
-
-        date_start?: string;
-
+        date_end?: string | null;
+        date_start?: string | null;
         // رسوم النادي المُرسِل حين يُخرج لاعبه بنفسه إلى نادٍ آخر (اختيارية).
         fee?: number;
     };

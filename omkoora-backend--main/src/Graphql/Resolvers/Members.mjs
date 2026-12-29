@@ -3,6 +3,7 @@ import sequelize, {where} from 'sequelize';
 import dotenv from 'dotenv';
 
 import logger from "../../Config/logger.mjs";
+import { personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
 import db from "../../Config/DBContact.mjs";
 
 import {Assembly, Members, Person, Players, Team, User, TechnicalApparatus, Permission} from '../../Models/index.mjs';
@@ -221,7 +222,7 @@ export const resolvers = {
                     }
                 }
 
-                let person = await Person.create(content.person)
+                let person = await Person.create(personCreateDates(content.person))
 
                 let result = null
                 if (person) {
@@ -281,7 +282,7 @@ export const resolvers = {
             // leave orphan Person/Member rows the caller can never log into.
             try {
                 return await db.transaction(async (t) => {
-                    const person = await Person.create(content.user.person, { transaction: t });
+                    const person = await Person.create(personCreateDates(content.user.person), { transaction: t });
 
                     const memberPayload = { ...content };
                     delete memberPayload.user;
@@ -356,7 +357,7 @@ export const resolvers = {
             try {
                 let personResult = null
                 if (content.user && content.user.person) {
-                    const personPatch = {...content.user.person};
+                    const personPatch = personPatchDates({...content.user.person});
                     if (!personPatch.personal_picture) delete personPatch.personal_picture;
                     personResult = await Person.update(personPatch, { where: { id: idPerson } })
                 }
@@ -406,7 +407,7 @@ export const resolvers = {
 
                 let person = null
                 if (content.person) {
-                    const personPatch = {...content.person};
+                    const personPatch = personPatchDates({...content.person});
                     if (!personPatch.personal_picture) delete personPatch.personal_picture;
                     person = await Person.update(personPatch, { where: { id: idPerson } })
                 }

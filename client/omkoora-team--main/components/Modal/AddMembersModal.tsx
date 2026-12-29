@@ -9,7 +9,7 @@ import {DateInput, DatePicker} from "@mantine/dates";
 import { useForm } from '@mantine/form';
 import dayjs from "dayjs";
 import {Notyf} from "notyf";
-import { parseDate } from "../../lib/helpers/date";
+import { dateForSave, parseDate } from "../../lib/helpers/date";
 
 type Props = {
     data?: any;
@@ -86,12 +86,12 @@ export const AddMembersModal = (props: Props) => {
                 content: {
                     occupation,
                     classification,
-                    membership_date: dayjs(membership_date).format("YYYY-MM-DD"),
-                    membership_date_end: dayjs(membership_date_end).format("YYYY-MM-DD"),
+                    membership_date: dateForSave(membership_date),
+                    membership_date_end: dateForSave(membership_date_end),
                     paid,
                     person: {
                         ...person,
-                        date_birth: dayjs(person?.date_birth).format("YYYY-MM-DD")
+                        date_birth: dateForSave(person?.date_birth)
                     },
                     id_team: userData?.person?.member?.team?.id
                 }

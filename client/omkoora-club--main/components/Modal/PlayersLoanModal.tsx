@@ -8,6 +8,8 @@ import { SendingFeeInput } from "../RequestTrack/SendingFeeInput";
 import {DateInput, DatePicker} from "@mantine/dates";
 import { useForm } from '@mantine/form';
 import dayjs from "dayjs";
+// الفارغ يُرسَل null، لا «Invalid Date» ولا تاريخ اليوم (lib/helpers/date: dateForSave).
+import { dateForSave } from "../../lib/helpers/date";
 import { Notyf } from "notyf";
 
 type Props = {
@@ -118,8 +120,8 @@ export const PlayersLoanModal = ({data, opened, ...props}: Props) => {
                     id_club_to: type ? clubSelected : null ,
                     transition_type: "loan",
                     ...(type && Number(fee) > 0 ? { fee: Number(fee) } : {}),
-                    date_end: dayjs(date_end).format("YYYY-MM-DD"),
-                    date_start: dayjs(date_start).format("YYYY-MM-DD"),
+                    date_end: dateForSave(date_end),
+                    date_start: dateForSave(date_start),
                 }
             },
             refetchQueries: [AllPlayers, AllPlayersClubLoan, AllPlayersClubTransferred],

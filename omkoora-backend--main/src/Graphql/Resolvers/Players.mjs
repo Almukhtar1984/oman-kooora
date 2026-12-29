@@ -3,6 +3,7 @@ import sequelize from 'sequelize';
 import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
+import { personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
 
 import {AttachmentPerson, Club, Members, Person, TechnicalApparatus,Players, Team, Transfer,Sanction,ParticipatingPlayers,ParticipatingTeams,League,ScorerMatch,ParticipatingPlayersMatch} from '../../Models/index.mjs';
 import { removeFile, savePrivateUpload } from "../../Helpers/privateFiles.mjs";
@@ -634,7 +635,7 @@ export const resolvers = {
         
                 // Reuse the person we already know instead of creating a second
                 // record for the same human being.
-                let person = verdict ? onePerson : await Person.create(content.person);
+                let person = verdict ? onePerson : await Person.create(personCreateDates(content.person));
         
                 if (content.nationalID) delete content.nationalID;
                 if (content.nationalIDBack) delete content.nationalIDBack;
@@ -828,7 +829,7 @@ export const resolvers = {
                     // an empty/undefined value here, dropping it prevents the saved
                     // image from being silently nulled (e.g. after a transfer/loan
                     // when the receiving team edits the player).
-                    const personPatch = { ...content.person };
+                    const personPatch = personPatchDates({ ...content.person });
                     if (!personPatch.personal_picture) {
                         delete personPatch.personal_picture;
                     }

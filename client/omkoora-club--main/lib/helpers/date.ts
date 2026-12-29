@@ -79,3 +79,23 @@ export const formatDay = (value: unknown, fallback = "—"): string => {
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
+
+/**
+ * التاريخ كما يُحفظ من نافذة إضافةٍ أو تعديل (2026-12-29). original: ما في السجلّ قبل فتحها.
+ *
+ * كانت النوافذ تكتب للتاريخ الفارغ قيمةً خاطئة عند أي حفظ: new Date(null) يوم 1970-01-01،
+ * وdayjs(null).format() النصّ «Invalid Date»، وdayjs(undefined).format() تاريخ اليوم. فصار:
+ *   - تاريخٌ مختار: YYYY-MM-DD — وإن كان يوم المحفوظ نفسه أُعيد المحفوظ كما هو، فلا يتغيّر نصّه.
+ *   - فارغ: null — إلا أن يكون المحفوظ ما لا يُقرأ فظهر فارغاً، فيُعاد كما هو: لم يُلمس.
+ * فالفتح ثم الحفظ دون لمس التاريخ لا يغيّر فارغاً ولا موجوداً.
+ */
+export const dateForSave = (value: unknown, original: unknown = null): string | null => {
+    const chosen = parseDate(value);
+    const stored = original === undefined || original === null || original === "" ? null : original;
+    const storedDay = stored === null ? null : parseDate(stored);
+    if (chosen) {
+        const day = formatDay(chosen, "");
+        return storedDay && typeof stored === "string" && formatDay(storedDay, "") === day ? stored : day;
+    }
+    return stored !== null && !storedDay ? String(stored) : null;
+};

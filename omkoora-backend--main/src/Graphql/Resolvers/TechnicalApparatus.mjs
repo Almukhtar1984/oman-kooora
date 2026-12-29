@@ -3,6 +3,7 @@ import sequelize from 'sequelize';
 import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
+import { personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
 
 import {Members, Person, Players, Team, TechnicalApparatus, AttachmentPerson} from '../../Models/index.mjs';
 import {
@@ -115,7 +116,7 @@ export const resolvers = {
                     }
                 }
 
-                let person = await Person.create(content.person)
+                let person = await Person.create(personCreateDates(content.person))
 
                 let result = null
                 if (person) {
@@ -156,7 +157,7 @@ export const resolvers = {
 
                 let person = null
                 if (content.person) {
-                    const personPatch = {...content.person};
+                    const personPatch = personPatchDates({...content.person});
                     if (!personPatch.personal_picture) delete personPatch.personal_picture;
                     person = await Person.update(personPatch, { where: { id: idPerson } })
                 }

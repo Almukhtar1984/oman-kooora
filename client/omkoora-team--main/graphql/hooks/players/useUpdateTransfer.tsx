@@ -5,7 +5,7 @@ import {UpdateTransfer, } from "../../"
 interface VariableProps {
     id?:          string;
     content: {
-        date_end?:        string;
+        date_end?:        string | null;
         status?: string;
         id_team_from?: string;
         id_team_to?: string;

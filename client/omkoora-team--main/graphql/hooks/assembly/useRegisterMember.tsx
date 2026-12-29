@@ -7,7 +7,7 @@ interface VariableProps {
         second_name:      string;
         third_name?:      string;
         tribe:            string;
-        date_birth:       string;
+        date_birth:       string | null;
         card_number:      string;
         phone:            string;
         gender?:          string | null;
