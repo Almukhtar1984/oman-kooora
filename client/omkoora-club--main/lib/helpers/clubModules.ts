@@ -30,7 +30,7 @@ const PAGES: Record<App, Record<string, ModuleKey>> = {
     club: {
         "/team": "teams", "/players": "teams", "/technicalApparatus": "teams",
         "/requests": "teams", "/tracking": "teams", "/players_transfer": "teams", "/players_loan": "teams",
-        "/releases": "teams", "/payments": "teams", "/fees": "teams", "/certificates": "teams",
+        "/releases": "teams", "/payments": "teams", "/payment_statement": "teams", "/fees": "teams", "/certificates": "teams",
         "/online-payment": "teams",
         "/members": "members", "/membership": "members", "/member_accounts": "members", "/assembly": "members",
         "/member_requirements": "members",

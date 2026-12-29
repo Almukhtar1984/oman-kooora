@@ -2,7 +2,7 @@ import {
     Alert, Anchor, Badge, Box, Button, Checkbox, Container, Group, MultiSelect, NumberInput, Paper, PasswordInput,
     SegmentedControl, Select, Stack, Text, Textarea, TextInput, Title,
 } from "@mantine/core";
-import { AlertCircle, AlertTriangle, Certificate, Check, Coin, FileText, Plus, Search, Trash, X } from "tabler-icons-react";
+import { AlertCircle, AlertTriangle, BuildingBank, Certificate, Check, Coin, FileText, Plus, Search, Trash, X } from "tabler-icons-react";
 import Head from "next/head";
 import Link from "next/link";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -285,6 +285,9 @@ export default function Payments() {
                     <Group spacing="xs">
                         <Link href="/fees" style={{ textDecoration: "none" }}>
                             <Button variant="outline">أسعار الرسوم</Button>
+                        </Link>
+                        <Link href="/payment_statement" style={{ textDecoration: "none" }}>
+                            <Button variant="outline" leftIcon={<BuildingBank size={16} />}>كشف الدفع الإلكتروني</Button>
                         </Link>
                         <Button leftIcon={<Plus size={16} />} onClick={() => setBilling(true)}>
                             مطالبة فريق برسوم

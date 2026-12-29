@@ -223,6 +223,8 @@ const HorizontalNavbar = () => {
                 { path: '/players_loan', label: 'الإعارات', show: hasPermission("loanPlayers", "1") },
                 { path: '/releases', label: 'إخلاء الطرف', show: hasPermission("transferPlayers", "1") },
                 { path: '/payments', label: 'المدفوعات' },
+                // ما دفعته الفرق إلكترونياً في حساب المنصة، وما حوّلته المنصة للنادي (2026-12-25).
+                { path: '/payment_statement', label: 'كشف الدفع الإلكتروني' },
                 // شهادة انتساب الفريق (العميل، 2026-12-20).
                 { path: '/certificates', label: 'شهادات الانتساب' },
                 { path: '/fees', label: 'أسعار الرسوم' },

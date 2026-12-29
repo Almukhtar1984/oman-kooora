@@ -18,6 +18,8 @@ describe("أقسام النادي", () => {
         expect(moduleOfPage("club", "/regulations")).toBe("forms");
         expect(moduleOfPage("team", "/regulations")).toBe("forms");
         expect(closedModule("team", "/regulations", ["forms"])).toBe("forms");
+        // «كشف الدفع الإلكتروني» مع المدفوعات: يُغلق معها.
+        expect(moduleOfPage("club", "/payment_statement")).toBe("teams");
         // الرئيسية والصلاحيات لا تتبع قسماً، فلا تُغلق أبداً.
         expect(moduleOfPage("club", "/")).toBeNull();
         expect(moduleOfPage("team", "/powers")).toBeNull();

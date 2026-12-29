@@ -8,3 +8,4 @@ export * from "./useDecidePayment";
 
 export * from "./useClubMemberAccounts";
 export * from "./useUpdateRequestPaymentAmount";
+export * from "./usePaymentStatement";

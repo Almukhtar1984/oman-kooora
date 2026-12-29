@@ -228,6 +228,21 @@ const Sidebar = ({hidden, toggleSideBar, language}: Props) => {
                         <IconBuildingBank color={theme.colors.cyan[5]} />
                     </a>
                 </Tooltip>
+                {/* ما تحصّل لكل نادٍ من رسومه في حساب المنصة، وما حُوّل إليه (2026-12-25). */}
+                <Tooltip withArrow label={"أرصدة الأندية"} position={"left"} zIndex={100}>
+                    <a
+                        className={cx(classes.link, { [classes.linkActive]: "/club-balances" === router.pathname })}
+                        href={"/club-balances"}
+                        key={"أرصدة الأندية"}
+                        onClick={(event) => {
+                            event.preventDefault()
+                            router.push("/club-balances")
+                            toggleSideBar()
+                        }}
+                    >
+                        <IconBuildingBank color={theme.colors.cyan[5]} />
+                    </a>
+                </Tooltip>
 
                 <Tooltip withArrow label={"الذكاء الاصطناعي"} position={"left"} zIndex={100}>
                     <a

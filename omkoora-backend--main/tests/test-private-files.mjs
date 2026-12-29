@@ -168,7 +168,7 @@ for (const def of docs.flatMap((doc) => doc.definitions)) {
 }
 await check("حقول المستندات كلها موسومة @privateFile", () => assert.deepEqual(marked.sort(), [
     "Assembly.guardian_form", "Assembly.membership_form", "Assembly.nationalID", "Assembly.nationalIDBack",
-    "Attachment.content", "AttachmentPlayer.content", "AttachmentTechnical.content",
+    "Attachment.content", "AttachmentPlayer.content", "AttachmentTechnical.content", "ClubPayout.attachment",
     "ClubRegulation.file", "ClubRegulationVersion.file",
     "Expense.attachment", "Form.file", "Message.logo", "Person.card_image",
     "Player.nationalID", "Player.nationalIDBack", "Player.parentApproval", "PlayerRelease.letter",

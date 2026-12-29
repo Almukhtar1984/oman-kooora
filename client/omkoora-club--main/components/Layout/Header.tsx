@@ -167,6 +167,7 @@ const Header = (props: Props) => {
                 { path: '/players_loan', label: 'الإعارات' },
                 { path: '/releases', label: 'إخلاء الطرف' },
                 { path: '/payments', label: 'المدفوعات' },
+                { path: '/payment_statement', label: 'كشف الدفع الإلكتروني' },
                 { path: '/certificates', label: 'شهادات الانتساب' },
                 { path: '/fees', label: 'أسعار الرسوم' },
                 // وحين يُفعَّل مفتاح ربط حساب الجهة (2026-12-29).
