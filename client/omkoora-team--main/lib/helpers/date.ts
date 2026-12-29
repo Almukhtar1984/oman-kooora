@@ -127,3 +127,21 @@ export const loanDatesError = (
     if (!accepted && to < today) return LOAN_END_PASSED;
     return null;
 };
+
+/**
+ * «تجديد العقد» في الفريق (2026-12-29): نهايةٌ جديدة بعد النهاية الحالية، وبداية الإعارة المحفوظة
+ * كما هي — ثم قواعد التاريخين نفسها (loanDatesError).
+ */
+export const LOAN_RENEW_END_REQUIRED = "اختر تاريخ نهاية الإعارة الجديد";
+export const LOAN_RENEW_AFTER_END = "تاريخ النهاية الجديد يجب أن يكون بعد نهاية الإعارة الحالية";
+export const loanRenewError = (
+    loan: { date_start?: unknown; date_end?: unknown; status?: string | null } | null | undefined,
+    newEnd: unknown,
+    options: { today?: string } = {},
+): string | null => {
+    const end = formatDay(newEnd, "");
+    if (!end) return LOAN_RENEW_END_REQUIRED;
+    const current = formatDay(loan?.date_end, "");
+    if (current && end <= current) return LOAN_RENEW_AFTER_END;
+    return loanDatesError(loan?.date_start, end, { accepted: loan?.status === "accepted", ...options });
+};

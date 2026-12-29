@@ -60,6 +60,13 @@ export const memoryServer = async () => {
     const equal = (value, wanted) => (wanted === null || wanted === undefined
         ? value === null || value === undefined
         : typeof value === "boolean" || typeof wanted === "boolean" ? Boolean(value) === Boolean(wanted) : String(value) === String(wanted));
+    // الترتيب كما في القاعدة: عمود DATEONLY ('2027-01-22') يُقارن بلحظةٍ (new Date()) زمناً، لا نصّاً
+    // (والنص أمام Date في JS لا يكون أصغر ولا أكبر أبداً). وما لا يُقرأ أو الغائب لا يطابق شيئاً.
+    const order = (value, wanted) => {
+        if (value === null || value === undefined || wanted === null || wanted === undefined) return NaN;
+        if (value instanceof Date || wanted instanceof Date) return new Date(value).getTime() - new Date(wanted).getTime();
+        return value > wanted ? 1 : value < wanted ? -1 : 0;
+    };
     const holds = (value, wanted) => {
         if (Array.isArray(wanted)) return wanted.some((one) => equal(value, one));
         if (wanted && typeof wanted === "object" && !(wanted instanceof Date)) {
@@ -67,8 +74,8 @@ export const memoryServer = async () => {
                 [Op.eq]: () => equal(value, wanted[op]), [Op.ne]: () => !equal(value, wanted[op]),
                 [Op.in]: () => holds(value, wanted[op]), [Op.notIn]: () => !holds(value, wanted[op]),
                 [Op.like]: () => like(value, wanted[op]), [Op.not]: () => !equal(value, wanted[op]),
-                [Op.gt]: () => value > wanted[op], [Op.gte]: () => value >= wanted[op],
-                [Op.lt]: () => value < wanted[op], [Op.lte]: () => value <= wanted[op],
+                [Op.gt]: () => order(value, wanted[op]) > 0, [Op.gte]: () => order(value, wanted[op]) >= 0,
+                [Op.lt]: () => order(value, wanted[op]) < 0, [Op.lte]: () => order(value, wanted[op]) <= 0,
             }[op] || (() => { throw new Error(`شرطٌ لا تعرفه الذاكرة: ${String(op)}`); }))());
         }
         // كما في القاعدة: مقارنة البريد لا تفرّق بين الحروف الكبيرة والصغيرة.

@@ -5,6 +5,7 @@ export * from "./useAllPlayers";
 export * from "./usePlayer";
 export * from "./useCreateTransfer";
 export * from "./useUpdateTransfer";
+export * from "./useUpdateLoan";
 export * from "./useChangeStatusPlayer";
 export * from "./useAddAttachmentPlayer";
 export * from "./useDeleteAttachmentPlayer";

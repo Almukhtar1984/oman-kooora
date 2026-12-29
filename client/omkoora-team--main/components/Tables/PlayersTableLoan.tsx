@@ -102,7 +102,10 @@ export const PlayersTableLoan = ({ list, search, setOpenEditModal, setSelectedRo
 
                             {new Date(item?.date_end) > new Date() && item?.status == "accepted"
                                 ? <>
-                                    <Menu.Item icon={<Calendar size={14} />} onClick={() => openModelRenew(item)} >تجديد العقد</Menu.Item>
+                                    {/* اللاعب لاعب الفريق الأصلي (team_from): هو يمدّد إعارته، لا المستعير وحده. */}
+                                    {item?.team_from?.id === idTeam
+                                        ? <Menu.Item icon={<Calendar size={14} />} onClick={() => openModelRenew(item)} >تجديد العقد</Menu.Item>
+                                        : null}
                                     <Menu.Item icon={<ArrowBack size={14} />} onClick={() => openModelReturning(item)} >رجوع الى النادي القديم</Menu.Item>
                                 </>
                                 : null

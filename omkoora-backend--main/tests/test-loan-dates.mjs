@@ -6,6 +6,7 @@
 //      تأخذ نهايةً مضت (بتوقيت عُمان) — قبل أي كتابة. والمقبولة تُصحَّح كما شاء طرفاها.
 //   2) الاعتماد النهائي لا يمرّ بإعارةٍ بلا نهاية أو نهايتها مضت، والدفع أو الإعفاء المسجّل يبقى.
 //   3) الاستمارة الموقّعة تحمل التاريخين: تعديلهما بعد التوقيع يلغيها ويصدر إصداراً جديداً — الآن.
+//   4) «تجديد العقد» في الفريق يُحفظ (updateLoan)، والجولة الليلية (loanCleanup) تعمل على النهاية الجديدة.
 //
 //   node tests/test-loan-dates.mjs
 
@@ -146,6 +147,43 @@ title("3) الاستمارة الموقّعة بعد تعديل التاريخي
 
     await ask("manager-b", UPDATE, { id: "tr-x", date_start: "2027-01-01", date_end: "2027-07-31" });
     check("وتعديلٌ لا يغيّر التاريخين لا يصدر شيئاً", forms("fl-x").length, 2);
+}
+
+// ══ 4) «تجديد العقد» في الفريق، ثم الجولة الليلية ══
+title("4) التجديد يُحفظ، وloanCleanup يعمل على النهاية الجديدة");
+{
+    const { cleanUp } = await import("../src/Schedule/loanCleanup.mjs");
+    // loan-live: إعارةٌ مقبولة من الفريق أ1 إلى ب1، ولاعبها pl-b1 عند المستعير.
+    const running = (date_end) => {
+        const rows = seed();
+        rows.Transfer = rows.Transfer.map((row) => (row.id === "loan-live" ? { ...row, date_start: day(-60), date_end } : row));
+        server.load(rows);
+    };
+    const returned = () => [Boolean(server.row("Transfer", "loan-live").deletedAt), server.row("Players", "pl-b1").id_team];
+
+    running(day(-1));
+    await cleanUp();
+    check("بلا تجديد: مضت نهايتها، فيعود اللاعب إلى فريقه الأصلي وتُغلق الإعارة", returned(), [true, "a1"]);
+
+    // ما كانت ترسله «تجديد العقد»: updateTransfer بالنهاية وحدها، بلا قرار — لا يُحفظ شيء.
+    running(day(-1));
+    const OLD = "mutation ($id: ID!, $content: contentTransfer!) { updateTransfer(id: $id, content: $content) { status } }";
+    let r = await ask("coach-a1", OLD, { id: "loan-live", content: { date_end: day(60) } });
+    await cleanUp();
+    check("قبل الإصلاح: «تجديد العقد» لا يحفظ النهاية، فيعود اللاعب في موعده القديم",
+        [r.data?.updateTransfer?.status, ...returned()], [false, true, "a1"]);
+
+    running(day(-1));
+    r = await ask("coach-a1", UPDATE, { id: "loan-live", date_start: day(-60), date_end: day(60) });
+    check("الفريق الأصلي يجدّد: تُحفظ النهاية الجديدة وبدايتها كما هي",
+        [r.error, r.data?.updateLoan?.status, server.row("Transfer", "loan-live").date_start, server.row("Transfer", "loan-live").date_end],
+        [null, "true", day(-60), day(60)]);
+    await cleanUp();
+    check("والجولة الليلية تقرأ النهاية الجديدة: اللاعب باقٍ عند المستعير", returned(), [false, "b1"]);
+
+    r = await ask("manager-b", UPDATE, { id: "loan-live", date_start: day(-60), date_end: day(-1) });
+    await cleanUp();
+    check("وإن قُدّمت النهاية فمضت: يعود في الجولة التالية", [r.error, ...returned()], [null, true, "a1"]);
 }
 
 // ══ الباب ══

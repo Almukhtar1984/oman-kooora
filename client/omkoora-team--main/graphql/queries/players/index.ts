@@ -6,6 +6,7 @@ export * from "./Player";
 export * from "./CreateTransfer";
 export * from "./AllTransferTeam";
 export * from "./UpdateTransfer";
+export * from "./UpdateLoan";
 export * from "./ChangeStatusPlayer";
 export * from "./AddAttachmentPlayer";
 export * from "./DeleteAttachmentPlayer";
