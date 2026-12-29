@@ -72,6 +72,26 @@ check("ومن لا حدث اعتماد له يُرتَّب بتاريخ تسجي
 const stray = planRenumber({ ...base, members: [...members, row("stray-deleted", 10070, { deletedAt: "2026-10-01 10:00:00" })] });
 check("ورقمٌ بعد العضو الأول لا يُعرف مكانه في الدفتر يوقفها", [stray.ok, stray.problems.length], [false, 1]);
 
+// ——— أرقامٌ مثبّتة من إيصالات النادي تسبق الترتيب ———
+const pinnedPlan = planRenumber({ ...base, pins: [{ id: "road-0", number: 10022 }, { id: "early", number: 10023 }] });
+check("المثبّتون يأخذون أرقام إيصالاتهم، والباقون بترتيب الاعتماد متخطّين المثبّت",
+    [pinnedPlan.ok, pinnedPlan.list.slice(0, 4).map((item) => `${item.id}:${item.new}:${item.how}`)],
+    [true, ["road-0:10022:pinned", "early:10023:pinned", "road-2:10024:order", "road-3:10025:order"]]);
+check("ومن ثُبّت رقمه لا يُخرَج من الدفتر، والعدّاد بعد آخرهم",
+    [pinnedPlan.displaced.some((item) => item.id === "early"), pinnedPlan.displaced.length, pinnedPlan.counter.new], [false, 30, 10032]);
+check("ولا يحمل رقمٌ واحد عضوين", planRenumber({ ...base, pins: [{ id: "road-0", number: 10022 }, { id: "early", number: 10022 }] }).problems,
+    ["الرقم 10022 مثبّتٌ لعضوين"]);
+check("ولا يُثبَّت عضوٌ مرتين", planRenumber({ ...base, pins: [{ id: "road-0", number: 10022 }, { id: "road-0", number: 10030 }] }).ok, false);
+const keep21 = planRenumber({ ...base, pins: [{ id: "early", number: 10021 }] });
+check("ورقمٌ مثبّت يحمله عضوٌ باقٍ يوقفها ويقول كيف يُحرَّر",
+    [keep21.ok, keep21.problems.some((p) => /--displace-from=10021/.test(p))], [false, true]);
+const free21 = planRenumber({ ...base, displaceFrom: 10021, pins: [{ id: "early", number: 10021 }] });
+check("وبإخراج صاحبه يُقبل", [free21.ok, free21.displaced.some((item) => item.old === "10021")], [true, true]);
+check("ومن ليس عضواً أو لم يُعتمد لا يُثبَّت", [planRenumber({ ...base, pins: [{ id: "nobody", number: 10022 }] }).ok,
+    planRenumber({ ...base, pins: [{ id: "pending", number: 10040 }] }).problems.some((p) => /لم يُعتمد/.test(p))], [false, true]);
+const fixedOdd = planRenumber({ ...base, approvals: new Map([...approvals, ["road-5", approved(5)]]), pins: [{ id: "road-5", number: 10040 }] });
+check("ومن اعتُمد قبل العضو الأول ورقمه بعده يُقبل إن ثُبّت رقمه", [fixedOdd.ok, fixedOdd.list.find((item) => item.id === "road-5").new], [true, "10040"]);
+
 // ——— «الرقم التالي» يُرفع ولا يُنزَل ———
 check("رفعٌ إلى ما بعد التالي يُقبل", counterRaiseProblem({ last: 10031, next: 10100, taken: [10031] }), null);
 check("والإنزال أو البقاء يُرفضان", [Boolean(counterRaiseProblem({ last: 10031, next: 10032 })), Boolean(counterRaiseProblem({ last: 10031, next: 10020 }))], [true, true]);
