@@ -7,7 +7,7 @@ interface VariableProps {
         occupation: string;
         classification: string;
         membership_date: string;
-        membership_date_end: string;
+        membership_date_end: string | null;
         paid?: boolean;
         person: {
             first_name: string;

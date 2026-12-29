@@ -101,7 +101,9 @@ export default function AddTechnicalModal (props: Props) {
                     occupation,
                     classification,
                     membership_date: dayjs().format("YYYY-MM-DD"),
-                    membership_date_end: dayjs().format("YYYY-MM-DD"),
+                    // لا نهاية للعضوية عند التسجيل (2026-12-29): كانت تُكتب يوم التسجيل نفسه، فيقرأ النادي
+                    // والفريق «تاريخ نهاية العضوية» يوم تسجيله. يحدّدها النادي أو الفريق إن شاء.
+                    membership_date_end: null,
                     testimony_experience: file?.[0],
                     person: {
                         ...person,
