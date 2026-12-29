@@ -15,6 +15,11 @@ import { graphql } from "graphql";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import dateDirective from "../src/Graphql/Directives/FormatDate.mjs";
+import logger from "../src/Config/logger.mjs";
+
+// ما يكتبه @date في السجلّ يُلتقط هنا، فلا يُكتب في logs/.
+const warned = [];
+logger.warn = (message) => { warned.push(String(message)); return logger; };
 
 const { dateDirectiveTypeDefs, dateDirectiveTransformer } = dateDirective("date");
 
@@ -27,7 +32,9 @@ const typeDefs = `
         slashed: Date @date(format: "dd/MM/yyyy HH:mm:ss")
         worded: Date @date(format: "d MMM yyyy HH:mm")
     }
-    type Query { row(day: String, stamp: String): Row moment(at: Float): Row }
+    type Query { row(day: String, stamp: String): Row moment(at: Float): Row rows(days: [String]): [Row] strict(day: String): Strict }
+    # حقلٌ لا يقبل الفراغ: null فيه يُسقط أباه كله، فالتاريخ غير الصالح فيه نصٌّ فارغ.
+    type Strict { day: Date! @date(format: "yyyy-MM-dd") other: String }
 `;
 
 const schema = dateDirectiveTransformer(makeExecutableSchema({
@@ -36,6 +43,9 @@ const schema = dateDirectiveTransformer(makeExecutableSchema({
         row: (_, args) => args,
         // What Sequelize hands over for a DATETIME column: a Date.
         moment: (_, { at }) => { const d = new Date(at); return { day: d, stamp: d, slashed: d, worded: d }; },
+        // ما يعيده Sequelize لعمود DATETIME فيه «0000-00-00 00:00:00»: كائن Date غير صالح.
+        rows: (_, { days }) => days.map((day) => ({ day: day === "INVALID_DATE_OBJECT" ? new Date(NaN) : day, stamp: "2026-12-29 16:32:00" })),
+        strict: (_, { day }) => ({ day, other: "باقٍ" }),
     } },
 }));
 
@@ -104,8 +114,19 @@ const run = async () => {
     check("وبإزاحة صريحة", (await ask({ day: null, stamp: "2026-12-13 15:45:49 +02:00" })).stamp, "2026-12-13 17:45:49");
     check("والنص الأمريكي القديم يبقى يومه", (await ask({ day: "12-14-2026", stamp: null })).day, "2026-12-14");
 
-    const broken = await ask({ day: "ليس تاريخاً", stamp: null }).then(() => null, (e) => e);
-    check("وما ليس تاريخاً يُرفض كما كان", broken instanceof Error, true);
+    // تاريخٌ غير صالح (2026-12-29): كان @date يرمي «Invalid time value» فيسقط الحقل ويُكتب في سجل الخادم
+    // (75 مرة يوم 2026-12-26). صار null، والصفّ وباقي الصفوف سليمة، وسطرٌ في السجل يسمّي النوع والحقل.
+    const bad = ["ليس تاريخاً", "0000-00-00", "0000-00-00 00:00:00", "2026-00-15", "13/1/2005", "٢٠٠٥-٠١-٠١", "INVALID_DATE_OBJECT"];
+    const listed = await graphql({ schema, source: `query ($days: [String]) { rows(days: $days) { day stamp } }`, variableValues: { days: ["2026-12-29", ...bad] } });
+    check("تاريخٌ غير صالح لا يُرجع خطأ", listed.errors?.map((e) => e.message) ?? null, null);
+    check("بل null، والصالح بجانبه كما هو", JSON.stringify(listed.data?.rows?.map((r) => r.day)), JSON.stringify(["2026-12-29", ...bad.map(() => null)]));
+    check("وحقول الصفّ الأخرى سليمة", listed.data?.rows?.every((r) => r.stamp === "2026-12-29 16:32:00"), true);
+    check("ويُكتب في السجل النوع والحقل", warned.some((line) => line.includes("Row.day")), true);
+    check("بلا القيمة نفسها (تاريخ ميلادٍ مثلاً) — شكلها وحده", warned.some((line) => /13\/1\/2005|٢٠٠٥|ليس تاريخاً/.test(line)), false);
+    check("وسطرٌ واحد للحقل الواحد في الساعة، بعدده", warned.filter((line) => line.includes("Row.day")).length, 1);
+
+    const strict = await graphql({ schema, source: `query ($day: String) { strict(day: $day) { day other } }`, variableValues: { day: "0000-00-00" } });
+    check("وحقلٌ لا يقبل الفراغ (Date!): نصٌّ فارغ، فلا يسقط أبوه", JSON.stringify([strict.errors?.length ?? 0, strict.data?.strict]), JSON.stringify([0, { day: "", other: "باقٍ" }]));
 
     if (!process.env.DATE_DIRECTIVE_CHILD) {
         for (const TZ of ["Europe/Berlin", "UTC", "Asia/Muscat", "America/New_York"]) {

@@ -1,8 +1,9 @@
 import { format as formatDate } from 'date-fns'
 
-import {defaultFieldResolver } from 'graphql'
+import {defaultFieldResolver, isNonNullType } from 'graphql'
 import { mapSchema, getDirective, MapperKind } from '@graphql-tools/utils'
 import { muscatClock } from '../../Helpers/omanTime.mjs'
+import logger from '../../Config/logger.mjs'
 
 const pad2 = (n) => (n < 10 ? "0" + n : "" + n)
 const pad4 = (n) => (n < 10 ? "000" + n : n < 100 ? "00" + n : n < 1000 ? "0" + n : "" + n)
@@ -96,12 +97,32 @@ const wallClock = (value) => {
     ))
 }
 
+// تاريخٌ غير صالح (2026-12-29): «0000-00-00» في عمود DATE/DATEONLY، أو Date غير صالح يعيده Sequelize لـ
+// «0000-00-00 00:00:00»، أو نصٌّ ليس تاريخاً. كان يمرّ إلى date-fns فيرمي «Invalid time value»، فيسقط الحقل
+// ويُكتب في سجل الخادم بلا اسم الحقل (75 مرة يوم 2026-12-26). صار فراغاً، وسطرٌ في السجل يسمّي النوع والحقل
+// وشكل القيمة (أرقامها 9 وحروفها x) لا القيمة: قد تكون تاريخ ميلاد. سطرٌ للحقل الواحد في الساعة، بعدده.
+const WARN_EVERY_MS = 60 * 60 * 1000
+const invalidSeen = new Map()
+const shapeOf = (value) => (value instanceof Date ? "Invalid Date"
+    : String(value).replace(/[0-9٠-٩]/g, "9").replace(/[^\s9\-/:.,+TZ]/g, "x").slice(0, 24))
+const noteInvalid = (where, value) => {
+    const now = Date.now()
+    const seen = invalidSeen.get(where) || { at: 0, count: 0 }
+    seen.count += 1
+    if (now - seen.at >= WARN_EVERY_MS) {
+        logger.warn(`@date: تاريخ غير صالح في ${where} — يعود فارغاً (${seen.count} مرة، الشكل «${shapeOf(value)}»)`)
+        seen.at = now
+        seen.count = 0
+    }
+    invalidSeen.set(where, seen)
+}
+
 export default function dateDirective(directiveName) {
     return {
         dateDirectiveTypeDefs: `directive @${directiveName}(format: String = "dd/mm/yyyy HH:MM:ss") on FIELD_DEFINITION`,
 
         dateDirectiveTransformer: (schema) => mapSchema(schema, {
-            [MapperKind.OBJECT_FIELD]: fieldConfig => {
+            [MapperKind.OBJECT_FIELD]: (fieldConfig, fieldName, typeName) => {
                 let dateDirective = getDirective(schema, fieldConfig, directiveName)
                 if (dateDirective)  dateDirective = dateDirective[0]
 
@@ -109,6 +130,9 @@ export default function dateDirective(directiveName) {
                     const { resolve = defaultFieldResolver } = fieldConfig
                     const { format } = dateDirective
                     const fastFormat = makeFormatter(format)
+                    const where = `${typeName}.${fieldName}`
+                    // حقلٌ لا يقبل الفراغ (Date!): null فيه يُسقط أباه كله، فالتاريخ غير الصالح فيه نصٌّ فارغ.
+                    const invalid = isNonNullType(fieldConfig.type) ? "" : null
 
                     const apply = (value) => {
                         // No date is not a date: new Date(null) is the epoch, so
@@ -117,9 +141,10 @@ export default function dateDirective(directiveName) {
                         if (value === null || value === undefined || value === "") return null
 
                         const date = wallClock(value)
-                        // Invalid dates go through date-fns so the thrown error
-                        // stays identical to what callers saw before.
-                        if (Number.isNaN(date.getTime())) return formatDate(date, format)
+                        if (Number.isNaN(date.getTime())) {
+                            noteInvalid(where, value)
+                            return invalid
+                        }
                         return fastFormat(date)
                     }
 
