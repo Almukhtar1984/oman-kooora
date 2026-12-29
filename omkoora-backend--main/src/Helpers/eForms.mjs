@@ -281,8 +281,9 @@ const formsList = (forms) => forms.map((form) => `${FORM_LABELS[form.form_type] 
 // إشعارٌ واحد للجهة في المزامنة الواحدة: طلب عضوٍ دون 18 يفتح استمارتين معاً، فلا جرسان.
 const formsCount = (count) => (count === 2 ? "استمارتان" : `${count} استمارات`);
 
+// والحقول بأسمائها لا بنشر النسخة: نسخة Sequelize تحمل حقولها في مُحصِّلات لا ينسخها {...form}.
 export const awaitingNoticeOf = (forms, subject) => (forms.length === 1
-    ? awaitingNotice({ ...forms[0], subject })
+    ? awaitingNotice({ form_type: forms[0].form_type, serial: forms[0].serial, subject })
     : `${formsCount(forms.length)}${subject ? ` — ${subject}` : ""} بانتظار توقيع المفوَّض من جهتكم: ${formsList(forms)}`.slice(0, 255));
 
 export const reissuedNoticeOf = (forms) => (forms.length === 1

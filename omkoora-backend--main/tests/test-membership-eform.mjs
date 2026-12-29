@@ -69,6 +69,11 @@ check("استمارة العضوية: الفريق عند التقديم، وا�
 check("ولا أثر رجعي: أول إصدارٍ منها حين يُفتح الطلب وحده — وغيرها كما نُشر",
     [E.mayIssueFirst("membership"), E.mayIssueFirst("membership", { opening: true }), E.mayIssueFirst("guardian")], [false, true, true]);
 check("وقالبها باسمه، يُبدَّل حين يصل نموذج العميل المعتمد", [E.templateOf("membership"), E.templateOf("guardian")], ["v1", "v1"]);
+// نسخة Sequelize: حقولها مُحصِّلاتٌ على النموذج لا خصائص يُنشر بها الكائن.
+const modelLike = (fields) => Object.create(fields);
+check("وجرس الاستمارة الواحدة يسمّيها من نسخةٍ كنسخة القاعدة", E.awaitingNoticeOf([modelLike({ form_type: "membership", serial: "EF-1" })], "عضو"),
+    "استمارة طلب العضوية EF-1 — عضو: بانتظار توقيع المفوَّض من جهتكم");
+check("ورسالة الإصدار الجديد كذلك", E.reissuedNoticeOf([modelLike({ form_type: "membership", serial: "EF-1", version: 2 })]).startsWith("استمارة طلب العضوية EF-1"), true);
 check("جرسٌ واحد لاستمارتين، بالمثنّى",
     E.awaitingNoticeOf([{ form_type: "membership", serial: "EF-1" }, { form_type: "guardian", serial: "EF-2" }], "عضو").startsWith("استمارتان — عضو"), true);
 const signedSnap = JSON.stringify({ player: { person: { first_name: "س" } }, member: { gender: "male" }, date: "2026-12-29" });

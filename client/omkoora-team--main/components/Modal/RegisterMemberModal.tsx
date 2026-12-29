@@ -193,8 +193,12 @@ export const RegisterMemberModal = ({idTeam, onRegistered, ...props}: Props) => 
                 <Alert color="blue" icon={<InfoCircle size={16} />} mb="md">
                     يدخل العضو «العضوية» مباشرة ويُرسل طلبه إلى النادي مع رسوم العضوية السنوية.
                     بعد اعتماد النادي اختر تصنيفه — لاعب أو جهاز فني أو مجلس إدارة — من بطاقته.
-                    ويُرفق مع الطلب: استمارة طلب العضوية، وتعهد ولي الأمر لمن هو دون {GUARDIAN_AGE} سنة
-                    {requirements.length ? "، وما يطلبه النادي أدناه." : "."}
+                    {eformAccepted
+                        ? <>ويُرفق مع الطلب تعهد ولي الأمر لمن هو دون {GUARDIAN_AGE} سنة
+                            {requirements.length ? "، وما يطلبه النادي أدناه" : ""}. واستمارة طلب العضوية تصدر إلكترونياً
+                            مع الطلب — يقبلها النادي بدل الورقة.</>
+                        : <>ويُرفق مع الطلب: استمارة طلب العضوية، وتعهد ولي الأمر لمن هو دون {GUARDIAN_AGE} سنة
+                            {requirements.length ? "، وما يطلبه النادي أدناه." : "."}</>}
                 </Alert>
                 <form onSubmit={form.onSubmit(onSubmit, () => checkDocuments())} id="register_member_form">
                     <Grid gutter={16}>
