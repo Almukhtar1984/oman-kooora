@@ -48,6 +48,8 @@ export const RequestPayments = gql`
             entity_type
             subject
             subject_card
+            subject_birth
+            subject_age
             paid_at
             decided_at
             createdAt

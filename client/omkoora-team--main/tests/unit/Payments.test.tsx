@@ -325,3 +325,26 @@ describe("صفحة المدفوعات (الفريق)", () => {
         expect(screen.queryByText(/والإيصال الذي يقلّ عن المبلغ يُرفض/)).not.toBeInTheDocument();
     });
 });
+
+describe("صاحب المطالبة على كل سطرٍ وفي نافذتَي الإيصال (2026-12-29)", () => {
+    const twins = [
+        payment({ id: "pay-m1", fee_type: "member_registration_under18", label: "رسوم العضوية تحت 18 سنة", amount: 5,
+            subject: "عضو أول الاختبار", subject_card: "70000001", subject_age: 16, subject_birth: "2010-03-01" }),
+        payment({ id: "pay-m2", fee_type: "member_registration", label: "رسوم العضوية", amount: 5,
+            subject: "عضو ثان الاختبار", subject_card: "70000002", subject_age: 36, subject_birth: "1990-05-05" }),
+    ];
+
+    it("الاسم والرقم المدني والعمر على كل مطالبة", async () => {
+        h.paymentsResult = { data: { requestPayments: twins }, loading: false };
+        renderPage();
+        expect(await screen.findByText("— عضو أول الاختبار · الرقم المدني 70000001 · العمر 16")).toBeInTheDocument();
+        expect(screen.getByText("— عضو ثان الاختبار · الرقم المدني 70000002 · العمر 36")).toBeInTheDocument();
+    });
+
+    it("ونافذة «رفع إيصال الدفع» تقول عمّن", async () => {
+        h.paymentsResult = { data: { requestPayments: [twins[0]] }, loading: false };
+        renderPage();
+        await openDialog();
+        expect(await screen.findByText("عن: عضو أول الاختبار · الرقم المدني 70000001 · العمر 16")).toBeInTheDocument();
+    });
+});

@@ -667,3 +667,35 @@ describe("تعديل المبلغ", () => {
         expect(input.value).toBe("5.00");
     });
 });
+
+describe("صاحب المطالبة على كل سطرٍ وفي «تعديل المبلغ» (2026-12-29)", () => {
+    // مطالبتا عضوية للفريق نفسه بالتاريخ والرقم المرجعي نفسيهما: يُعرف أيّهما لمن.
+    const twins = [
+        payment({ id: "pay-m1", fee_type: "member_registration_under18", label: "رسوم العضوية تحت 18 سنة", amount: 5, reference_number: "REF-1",
+            subject: "عضو أول الاختبار", subject_card: "70000001", subject_age: 16, subject_birth: "2010-03-01" }),
+        payment({ id: "pay-m2", fee_type: "member_registration", label: "رسوم العضوية", amount: 5, reference_number: "REF-1",
+            subject: "عضو ثان الاختبار", subject_card: "70000002", subject_age: 36, subject_birth: "1990-05-05" }),
+    ];
+
+    it("الاسم والرقم المدني والعمر على كل مطالبة", async () => {
+        h.paymentsResult = { data: { requestPayments: twins }, loading: false };
+        renderPage();
+        expect(await screen.findByText("— عضو أول الاختبار · الرقم المدني 70000001 · العمر 16")).toBeInTheDocument();
+        expect(screen.getByText("— عضو ثان الاختبار · الرقم المدني 70000002 · العمر 36")).toBeInTheDocument();
+    });
+
+    it("والبحث بالرقم المدني يجد مطالبته وحدها", async () => {
+        h.paymentsResult = { data: { requestPayments: twins }, loading: false };
+        renderPage();
+        fireEvent.change(await screen.findByPlaceholderText(/بحث/), { target: { value: "70000002" } });
+        await waitFor(() => expect(screen.queryByText(/عضو أول الاختبار/)).not.toBeInTheDocument());
+        expect(screen.getByText(/عضو ثان الاختبار/)).toBeInTheDocument();
+    });
+
+    it("ونافذة «تعديل المبلغ» تقول لمن المطالبة", async () => {
+        h.paymentsResult = { data: { requestPayments: [twins[0]] }, loading: false };
+        renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: "تعديل المبلغ" }));
+        expect(await screen.findByText("عن: عضو أول الاختبار · الرقم المدني 70000001 · العمر 16")).toBeInTheDocument();
+    });
+});

@@ -11,7 +11,7 @@ import { Notyf } from "notyf";
 import { useRequestPayments, useSubmitPaymentReceipt, useSubmitPaymentsReceipt } from "../graphql";
 import { getImageUrl } from "../lib/helpers/image";
 import { isGatewayPayment, isPaidOnline } from "../lib/helpers/onlinePayment";
-import { matchesPayment } from "../lib/helpers/paymentSearch";
+import { matchesPayment, paymentSubject } from "../lib/helpers/paymentSearch";
 import { PaidOnline } from "../components/OnlinePayment/PaidOnline";
 import { PayOnlineButton } from "../components/OnlinePayment/PayOnlineButton";
 import DataState from "../components/Loading/DataState";
@@ -183,7 +183,7 @@ export default function Payments() {
                                     <Box sx={{ flex: 1 }}>
                                         <Group spacing={8} mb={4}>
                                             <Text weight={600} color="gray.8">{row.label || row.fee_type}</Text>
-                                            {row.subject && <Text color="gray.7">— {row.subject}{row.subject_card ? ` (${row.subject_card})` : ""}</Text>}
+                                            {row.subject && <Text color="gray.7">— {paymentSubject(row)}</Text>}
                                             <Badge color="blue" variant="light">
                                                 {Number(row.amount).toLocaleString("en-US")} ر.ع
                                             </Badge>
@@ -260,6 +260,8 @@ export default function Payments() {
                         المطلوب: <strong>{Number(paying?.amount || 0).toLocaleString("en-US")} ر.ع</strong> عن{" "}
                         {paying?.label || "الطلب"} — الدفع كامل، والإيصال الذي يقلّ عن المبلغ يُرفض.
                         {paying?.note ? ` (${paying.note})` : ""}
+                        {/* لمن هذه المطالبة: مطالبتا عضوية للفريق نفسه تتشابهان بغيره. */}
+                        {paying?.subject && <Text size="sm" weight={600} mt={4}>عن: {paymentSubject(paying)}</Text>}
                     </Alert>
                     {/* «ادفع الآن» في الرئيسية يفتح هذه النافذة: الدفع بالبطاقة قبل رفع الإيصال. */}
                     {paying?.status === "waiting" && (
@@ -323,7 +325,7 @@ export default function Payments() {
                     <Stack spacing={4} mb="md">
                         {pickedRows.map((row: any) => (
                             <Group key={row.id} position="apart">
-                                <Text size="sm" color="gray.8">{row.label}{row.subject ? ` — ${row.subject}` : isFine(row) && row.note ? ` — ${row.note}` : ""}</Text>
+                                <Text size="sm" color="gray.8">{row.label}{row.subject ? ` — ${paymentSubject(row)}` : isFine(row) && row.note ? ` — ${row.note}` : ""}</Text>
                                 <Text size="sm" weight={600}>{Number(row.amount).toLocaleString("en-US")} ر.ع</Text>
                             </Group>
                         ))}

@@ -88,9 +88,12 @@ export const typeDefs = gql`
         amount:            Float
         entity_type:       String
         entity_id:         ID
-        # اللاعب الذي تسدّد عنه المطالبة، ورقمه المدني.
+        # الشخص الذي تسدّد عنه المطالبة (لاعب، جهاز فني، عضو): اسمه الكامل، ورقمه المدني وتاريخ ميلاده
+        # وعمره — والثلاثة بنطاق البيانات الشخصية (@pii) على سجلّه.
         subject:           String
         subject_card:      String
+        subject_birth:     String
+        subject_age:       Int
         status:            String
         reference_number:  String
         receipt:           String @privateFile

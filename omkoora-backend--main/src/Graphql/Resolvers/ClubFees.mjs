@@ -4,15 +4,16 @@ import DB from "../../Config/DBContact.mjs";
 import logger from "../../Config/logger.mjs";
 import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
 import {
-    ActionLog, Club, ClubFee, PaymentTransaction, Person, PlayerRelease, Players, RequestFlowEvent, RequestPayment, Team,
-    Transfer,
+    ActionLog, Assembly, Club, ClubFee, PaymentTransaction, Person, PlayerRelease, Players, RequestFlowEvent, RequestPayment, Team,
+    TechnicalApparatus, Transfer,
 } from '../../Models/index.mjs';
+import { canReadPii } from "../../Helpers/piiScope.mjs";
 import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { flowFor, onReceiptSubmitted, onReceiptRejected } from "../../Helpers/requestFlowRunner.mjs";
 import { drivesFlow } from "../../Helpers/requestFlow.mjs";
 import { CreateDirectNotification } from "../../Helpers/index.mjs";
 import {
-    FINE, PRICED_TYPES, claimName, claimNote, feeLabel, fineProblem, priceLabel, isFeeType, normalizeAmount,
+    ageOn, FINE, PRICED_TYPES, claimName, claimNote, feeLabel, fineProblem, priceLabel, isFeeType, normalizeAmount,
     canSubmitReceipt, canSubmitBatchReceipt, paymentDecision,
     OPEN_CLAIM_STATUSES, splitDuplicateClaims, billingSummary, withdrawVerdict, sameClaimPhrase,
     TEAM_REGISTRATION, claimYearOf, normalizeClaimYear, isPaidOnline, paidOnlineRefusal,
@@ -44,8 +45,7 @@ const storeReceipt = async (upload) => {
     return savePrivateUpload(upload, { allowed: RECEIPT_TYPES });
 };
 
-// اللاعب الذي تخصّه المطالبة — يُقرأ مرة لكل مطالبة في الطلب الواحد، وإن طُلب
-// اسمه ورقمه معاً.
+// الشخص الذي تخصّه المطالبة — يُقرأ مرة لكل مطالبة في الطلب الواحد، وإن طُلب اسمه ورقمه وعمره معاً.
 const paymentPerson = (payment, context) => {
     if (!payment?.entity_id) return Promise.resolve(null);
     const cache = context ? (context.__paymentPeople ||= new Map()) : new Map();
@@ -54,25 +54,55 @@ const paymentPerson = (payment, context) => {
     return cache.get(key);
 };
 
+const PERSON_FIELDS = ["id", "first_name", "second_name", "third_name", "tribe", "card_number", "date_birth"];
+
+/** شخص سجلٍّ يحمل id_person (لاعب، جهاز فني) — بلا include: كل صفٍّ بمعرّفه. */
+const personOf = async (Model, id) => {
+    if (!id) return null;
+    const row = await Model.findByPk(id, { attributes: ["id", "id_person"], paranoid: false });
+    return row?.id_person ? Person.findByPk(row.id_person, { attributes: PERSON_FIELDS }) : null;
+};
+
+/**
+ * { name, card, birth, type, record } — type وrecord السجلّ الذي يحمل البيانات (Person أو Assembly)،
+ * يُسأل عنه نطاق البيانات الشخصية (@pii) كما يُسأل حين يُقرأ مباشرة.
+ *
+ * كان لا يقرأ إلا اللاعب: مطالبة العضوية (assembly) والجهاز الفني في انتقالٍ أو إعارة تخرج بلا اسم ولا
+ * رقم، فتتشابه مطالبتان للفريق نفسه بالتاريخ والرقم المرجعي ولا يُعرف أيّهما لمن (موظف نادٍ، 2026-12-29).
+ */
 const readPaymentPerson = async ({ entity_type, entity_id }) => {
-    const person = { model: Person, as: "person", attributes: ["first_name", "second_name", "third_name", "tribe", "card_number"] };
-    let player = null;
+    let record = null;
+    let type = "Person";
     if (entity_type === "player") {
-        player = await Players.findByPk(entity_id, { include: [person] });
-    } else if (entity_type === "transfer" || entity_type === "player_release") {
-        const Model = entity_type === "transfer" ? Transfer : PlayerRelease;
-        const row = await Model.findByPk(entity_id, {
-            paranoid: false,
-            include: [{ model: Players, as: "player", include: [person] }],
-        });
-        player = row?.player || null;
+        record = await personOf(Players, entity_id);
+    } else if (entity_type === "transfer") {
+        const move = await Transfer.findByPk(entity_id, { paranoid: false });
+        record = move?.id_player
+            ? await personOf(Players, move.id_player)
+            : await personOf(TechnicalApparatus, move?.id_technical_apparatus);
+    } else if (entity_type === "player_release") {
+        const release = await PlayerRelease.findByPk(entity_id, { paranoid: false });
+        record = await personOf(Players, release?.id_player);
+    } else if (entity_type === "assembly") {
+        record = await Assembly.findByPk(entity_id, { paranoid: false });
+        type = "Assembly";
     }
-    const p = player?.person;
-    if (!p) return null;
+    if (!record) return null;
     return {
-        name: [p.first_name, p.second_name, p.third_name, p.tribe].filter(Boolean).join(" ").trim() || null,
-        card: p.card_number || null,
+        name: [record.first_name, record.second_name, record.third_name, record.tribe].filter(Boolean).join(" ").trim() || null,
+        card: record.card_number || null,
+        birth: record.date_birth || null,
+        type,
+        record,
     };
+};
+
+/** ما هو شخصيٌّ من صاحب المطالبة (رقمه وميلاده وعمره): لمن يقرأ سجلّه بنطاق @pii نفسه، وإلا null. */
+const paymentPii = async (payment, context, pick) => {
+    const person = await paymentPerson(payment, context);
+    if (!person) return null;
+    const allowed = await canReadPii(context, person.type, person.record);
+    return allowed ? pick(person) ?? null : null;
 };
 
 const withLabel = (payment) => ({ ...payment.get({ plain: true }), label: feeLabel(payment.fee_type) });
@@ -647,7 +677,10 @@ export const resolvers = {
         // مطالبات «إعارة لاعب» في إيصالٍ واحد، وهو عين ما قال العميل: «ما يعرف
         // هذا مال مين». والرقم المدني يُبحث به: «هل ممكن بالرقم المدني…».
         subject: async (payment, args, context) => (await paymentPerson(payment, context))?.name || null,
-        subject_card: async (payment, args, context) => (await paymentPerson(payment, context))?.card || null,
+        subject_card: (payment, args, context) => paymentPii(payment, context, (person) => person.card),
+        // والعمر وتاريخ الميلاد (2026-12-29): «عضوان للفريق نفسه بالتاريخ نفسه — أيّهما لمن؟».
+        subject_birth: (payment, args, context) => paymentPii(payment, context, (person) => (person.birth ? String(person.birth).slice(0, 10) : null)),
+        subject_age: (payment, args, context) => paymentPii(payment, context, (person) => ageOn(person.birth)),
         team: async ({ id_team }) => (id_team ? await Team.findByPk(id_team) : null),
         club: async ({ id_club }) => (id_club ? await Club.findByPk(id_club) : null),
         label: ({ fee_type, label }) => label || feeLabel(fee_type),

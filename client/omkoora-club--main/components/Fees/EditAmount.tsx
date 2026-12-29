@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 
 import { useUpdateRequestPaymentAmount } from "../../graphql";
 import { amountFieldProps, canEditAmount } from "../../lib/helpers/amountInput";
+import { paymentSubject } from "../../lib/helpers/paymentSearch";
 
 // «تعديل المبلغ» لمطالبةٍ خاطئة (موظف نادٍ، 2026-12-27): مبلغٌ جديد وسببٌ يراه الفريق.
 // في الانتظار رفعاً أو خفضاً، وبعد رفع الإيصال خفضاً فقط والإيصال يبقى. والخادم يتحقق.
@@ -44,6 +45,8 @@ export function EditAmount({ payment, onDone, onError }: Props) {
 
     return (
         <Stack spacing="xs" mt="sm">
+            {/* لمن المطالبة التي يُعدَّل مبلغها (2026-12-29). */}
+            {payment.subject && <Text size="sm" weight={600} color="gray.8">عن: {paymentSubject(payment)}</Text>}
             <NumberInput
                 label="المبلغ الصحيح"
                 description={afterReceipt

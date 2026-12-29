@@ -9,6 +9,8 @@ export const RequestPayments = gql`
             label
             subject
             subject_card
+            subject_birth
+            subject_age
             amount
             status
             reference_number

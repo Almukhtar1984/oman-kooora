@@ -16,7 +16,7 @@ import { getImageUrl } from "../lib/helpers/image";
 import { errorMessage, normalizePin, PIN_LENGTH } from "../lib/helpers/signaturePin";
 import { claimYearOptions, defaultClaimYear } from "../lib/helpers/teamCertificate";
 import { isGatewayPayment, isPaidOnline, isTestPayment } from "../lib/helpers/onlinePayment";
-import { matchesPayment } from "../lib/helpers/paymentSearch";
+import { matchesPayment, paymentSubject } from "../lib/helpers/paymentSearch";
 import { isRegistrationOver, isTeamActive } from "../lib/helpers/teamRegistration";
 import DataState from "../components/Loading/DataState";
 import { PaidOnline } from "../components/OnlinePayment/PaidOnline";
@@ -328,9 +328,7 @@ export default function Payments() {
                                     <Box sx={{ flex: 1, minWidth: 240 }}>
                                         <Group spacing={8} mb={4}>
                                             <Text weight={600} color="gray.8">{row.label || row.fee_type}</Text>
-                                            {row.subject && (
-                                                <Text color="gray.7">— {row.subject}{row.subject_card ? ` (${row.subject_card})` : ""}</Text>
-                                            )}
+                                            {row.subject && <Text color="gray.7">— {paymentSubject(row)}</Text>}
                                             <Badge color="blue" variant="light">
                                                 {Number(row.amount).toLocaleString("en-US")} ر.ع
                                             </Badge>
