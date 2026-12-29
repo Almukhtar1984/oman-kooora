@@ -14,11 +14,15 @@ export const typeDefs = gql`
         myEForms(awaiting: Boolean): [EForm!] @auth(requires: user)
         # استمارةٌ واحدة للعرض والطباعة، بصورتي التوقيع والختم.
         eForm(id: ID!): EForm @auth(requires: user)
+        # هل يقبل النادي «استمارة طلب العضوية» الإلكترونية بدل الورقة؟ للنادي وفرقه (2026-12-29).
+        memberEFormAccepted(idClub: ID): Boolean! @auth(requires: user)
     }
 
     extend type Mutation {
         # يوقّعها مفوَّض جهة المستدعي برمزه، في خانة جهته — ومعه ختمها إن خُوِّله.
         signEForm(id: ID!, pin: String!): EForm @auth(requires: user)
+        # خيار النادي في «مرفقات تسجيل العضو»: يقبل الإلكترونية الموقّعة بدل الورقة المرفوعة.
+        setMemberEFormAccepted(accepted: Boolean!, idClub: ID): Boolean @auth(requires: user)
     }
 
     type EForm {

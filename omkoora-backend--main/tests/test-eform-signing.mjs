@@ -20,9 +20,11 @@ const E = await import("../src/Helpers/eForms.mjs");
 
 // ══ القرارات ══
 title("القرارات");
-check("لكل طلبٍ استمارته", ["transfer", "loan", "player_release", "player_registration", "team_registration"].map((type) => E.formTypeFor(type)),
-    ["transfer", "loan", "resignation", null, null]);
-check("وولي الأمر لمن دون 18 وحده", [E.formTypeFor("member_registration", { birth: MINOR_BIRTH }), E.formTypeFor("member_registration", { birth: "1990-01-01" })], ["guardian", null]);
+check("لكل طلبٍ استمارته", ["transfer", "loan", "player_release", "player_registration", "team_registration"].map((type) => E.formTypesFor(type)),
+    [["transfer"], ["loan"], ["resignation"], [], []]);
+check("وتسجيل العضو: استمارة العضوية بأي عمر، ومعها ولي الأمر لمن دون 18",
+    [E.formTypesFor("member_registration", { birth: MINOR_BIRTH }), E.formTypesFor("member_registration", { birth: "1990-01-01" })],
+    [["membership", "guardian"], ["membership"]]);
 check("الانتقال الداخلي: نادٍ واحد يعتمد", E.slotsOf({ form_type: "transfer", id_team_from: "a1", id_team_to: "a2", id_club_from: A, id_club: A }).map((s) => s.key), ["team_from", "team_to", "club"]);
 check("وبين ناديين: خانةٌ للنادي المُرسِل", E.slotsOf({ form_type: "loan", id_team_from: "a1", id_team_to: "b1", id_club_from: A, id_club: B }).map((s) => [s.key, s.opens]),
     [["team_from", "submitted"], ["team_to", "agreed"], ["club_from", "agreed"], ["club", "approved"]]);

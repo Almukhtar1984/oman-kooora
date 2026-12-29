@@ -11,6 +11,8 @@
 //                  الاعتماد النهائي.
 //   استقالة       الفريق عند التقديم، والنادي عند الاعتماد النهائي.
 //   ولي الأمر     في «تسجيل عضو جديد» لمن دون 18 سنة: الفريق ثم النادي كذلك.
+//   طلب العضوية   في كل «تسجيل عضو جديد» بأي عمر (المالك، 2026-12-29): الفريق ثم النادي كذلك.
+//                  فللطلب الواحد أكثر من استمارة: كلّ نوعٍ مستندٌ برقمه وإصداراته.
 //
 // واللاعب وولي الأمر يوقّعان باليد على الورقة المطبوعة. والتوقيع لا يُلزم أحداً: طلبٌ لا
 // مفوَّض توقيعٍ عند جهته يمضي كما هو، والاستمارة «بانتظار التوقيع» حتى يوقّعها المفوَّض.
@@ -49,6 +51,12 @@ export const CANCEL_REASONS = {
 };
 export const closedReason = (stage) => (stage === REJECTED_FINAL ? CANCEL_REASONS.rejected : CANCEL_REASONS.cancelled);
 export const TEMPLATE = "v1";
+
+// قالب النص لكل نوع — الاسم الذي تُقرأ به اللقطة في الواجهة (lib/helpers/eForms.ts: EFORM_TEMPLATES).
+// نصّ «استمارة طلب العضوية» مؤقّت حتى يصل نموذج العميل المعتمد: يُكتب قالباً جديداً في الواجهة
+// (EFORM_TEMPLATES.v2)، ثم membership: "v2" هنا سطراً واحداً — فالجديدة به، وما وُقّع يبقى بقالبه.
+export const TEMPLATE_OF = { membership: "v1" };
+export const templateOf = (formType) => TEMPLATE_OF[formType] || TEMPLATE;
 export const ACTIVE = "active";
 export const CANCELLED_FORM = "cancelled";
 
@@ -57,16 +65,33 @@ export const FORM_LABELS = {
     loan: "استمارة إعارة",
     resignation: "استمارة استقالة",
     guardian: "موافقة ولي الأمر",
+    membership: "استمارة طلب العضوية",
 };
 
-/** الاستمارة التي يحملها هذا الطلب — أو null. ولي الأمر لمن دون 18 وحده. */
-export const formTypeFor = (requestType, { birth = null, now = new Date() } = {}) => {
-    if (requestType === "transfer") return "transfer";
-    if (requestType === "loan") return "loan";
-    if (requestType === "player_release") return "resignation";
-    if (requestType === "member_registration") return needsGuardian(birth, now) ? "guardian" : null;
-    return null;
+// ترتيب الاستمارات في الطلب الواحد: استمارة العضوية أولاً ثم موافقة ولي الأمر.
+export const FORM_ORDER = ["membership", "guardian", "transfer", "loan", "resignation"];
+export const byFormOrder = (a, b) => FORM_ORDER.indexOf(a) - FORM_ORDER.indexOf(b);
+
+/**
+ * الاستمارات التي يحملها هذا الطلب، بترتيبها — وقد لا يحمل شيئاً.
+ * «تسجيل عضو جديد»: استمارة طلب العضوية بأي عمر، ومعها موافقة ولي الأمر لمن دون 18.
+ */
+export const formTypesFor = (requestType, { birth = null, now = new Date() } = {}) => {
+    if (requestType === "transfer") return ["transfer"];
+    if (requestType === "loan") return ["loan"];
+    if (requestType === "player_release") return ["resignation"];
+    if (requestType === "member_registration") return needsGuardian(birth, now) ? ["membership", "guardian"] : ["membership"];
+    return [];
 };
+
+// لا أثر رجعي (المالك، 2026-12-29): استمارة العضوية لا تُولَّد لطلبٍ قائم قبلها ولا تُرسل له
+// إشعارات — تُولَّد حين يُفتح الطلب (openFlow، وعضويةٌ جديدة بعد العودة بانتقالٍ دائم)، ثم تُتابَع
+// إصداراتها كغيرها لأن للطلب منها إصداراً. والأنواع الأولى تُولَّد للطلب المفتوح عند أول انتقالٍ له
+// (قرار 2026-12-27، كما نُشرت).
+export const OPENING_ONLY = ["membership"];
+
+/** هل يُولَّد أول إصدارٍ من هذا النوع لطلبٍ لا إصدار له منه؟ */
+export const mayIssueFirst = (formType, { opening = false } = {}) => opening || !OPENING_ONLY.includes(formType);
 
 // ——— الخانات ———
 
@@ -85,6 +110,7 @@ const SLOT_LABELS = {
     loan: { team_from: "رئيس الفريق المُعير", team_to: "رئيس الفريق المستعير", club_from: "اعتماد النادي المُعير", club: "اعتماد النادي والختم" },
     resignation: { team_from: "رئيس الفريق", club: "اعتماد النادي والختم" },
     guardian: { team_from: "رئيس الفريق", club: "اعتماد النادي والختم" },
+    membership: { team_from: "رئيس الفريق", club: "اعتماد النادي والختم" },
 };
 
 const same = (a, b) => Boolean(a) && Boolean(b) && String(a) === String(b);
@@ -195,10 +221,12 @@ export const parseSnapshot = (text) => {
 };
 
 // ما يظهر في الاستمارة من بيانات الطلب نفسه: الشخص (الاسم والرقم المدني وتاريخ الميلاد
-// والهاتف)، ومدة الإعارة، وسبب الاستقالة، وتاريخ الطلب. والفريقان والناديان بمعرّفاتهم لا
-// بأسمائهم: تغيّرُ اسم فريقٍ أو نادٍ أو شعاره في ملفه ليس تغيّراً في الطلب.
+// والهاتف)، وما تزيده استمارة العضوية (الجنس — member)، ومدة الإعارة، وسبب الاستقالة، وتاريخ
+// الطلب. والفريقان والناديان بمعرّفاتهم لا بأسمائهم: تغيّرُ اسم فريقٍ أو نادٍ أو شعاره في ملفه
+// ليس تغيّراً في الطلب. ولقطةٌ بلا member (ما قبل 2026-12-29) تساوي حيّةً بلا member.
 const substanceOf = (snapshot = {}) => ({
     person: snapshot?.player?.person || null,
+    member: snapshot?.member ?? null,
     startDate: snapshot?.startDate ?? null,
     endDate: snapshot?.endDate ?? null,
     reason: snapshot?.reason ?? null,
@@ -247,5 +275,19 @@ export const awaitingNotice = ({ form_type, serial, subject }) =>
 export const reissuedNotice = ({ form_type, serial, version }) =>
     `${FORM_LABELS[form_type] || "استمارة"} ${serial}: تغيّرت بيانات الطلب بعد توقيعكم — صدر الإصدار ${version} بانتظار التوقيع من جديد`
         .slice(0, 255);
+
+const formsList = (forms) => forms.map((form) => `${FORM_LABELS[form.form_type] || "استمارة"} ${form.serial}`).join("، ");
+
+// إشعارٌ واحد للجهة في المزامنة الواحدة: طلب عضوٍ دون 18 يفتح استمارتين معاً، فلا جرسان.
+const formsCount = (count) => (count === 2 ? "استمارتان" : `${count} استمارات`);
+
+export const awaitingNoticeOf = (forms, subject) => (forms.length === 1
+    ? awaitingNotice({ ...forms[0], subject })
+    : `${formsCount(forms.length)}${subject ? ` — ${subject}` : ""} بانتظار توقيع المفوَّض من جهتكم: ${formsList(forms)}`.slice(0, 255));
+
+export const reissuedNoticeOf = (forms) => (forms.length === 1
+    ? reissuedNotice(forms[0])
+    : `تغيّرت بيانات الطلب بعد توقيعكم — صدرت إصداراتٌ جديدة بانتظار التوقيع من جديد: ${forms
+        .map((form) => `${FORM_LABELS[form.form_type] || "استمارة"} ${form.serial} (الإصدار ${form.version})`).join("، ")}`.slice(0, 255));
 
 export const parseNotified = (text) => String(text || "").split(",").map((key) => key.trim()).filter(Boolean);

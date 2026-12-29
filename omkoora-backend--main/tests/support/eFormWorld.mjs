@@ -17,7 +17,10 @@ export const eFormWorld = async () => {
     const server = await memoryServer();
     const { hashPin } = await import("../../src/Helpers/signaturePin.mjs");
     const { default: DB } = await import("../../src/Config/DBContact.mjs");
-    const { syncFlowForms } = await import("../../src/Helpers/eFormDocuments.mjs");
+    const { syncFlowForms: syncAll } = await import("../../src/Helpers/eFormDocuments.mjs");
+    // syncFlowForms يعيد نسخةً لكلّ نوعٍ في الطلب (2026-12-29). وأكثر الاختبارات عن طلبٍ له
+    // استمارةٌ واحدة: الأولى تكفيها، وsyncAll للقائمة.
+    const syncFlowForms = async (...args) => (await syncAll(...args))[0] || null;
     const { openFlow } = await import("../../src/Helpers/requestFlowRunner.mjs");
 
     // الرقم التسلسلي من meeting_counters — عدّادٌ في الذاكرة.
@@ -94,7 +97,7 @@ export const eFormWorld = async () => {
     const notices = () => server.rows("Notification").map((row) => row.id_team || row.id_club);
 
     return {
-        server, DB, hashPin, syncFlowForms, openFlow, seed, context, as, door, WHO, check, title, done, ask, forms,
+        server, DB, hashPin, syncFlowForms, syncAll, openFlow, seed, context, as, door, WHO, check, title, done, ask, forms,
         signaturesOf, notices, stage, PIN, NOW, MINOR_BIRTH, A, B, tick,
     };
 };

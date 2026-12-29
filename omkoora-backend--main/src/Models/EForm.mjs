@@ -13,7 +13,9 @@ export default (db, types) => {
         id_flow: { type: types.UUID, allowNull: false },
         form_type: {
             type: types.ENUM,
-            values: ["transfer", "loan", "resignation", "guardian"],
+            // membership: «استمارة طلب العضوية» (2026-12-29) — والإصدار يُعدّ لكل نوعٍ في الطلب
+            // (uq_e_forms_type_version).
+            values: ["transfer", "loan", "resignation", "guardian", "membership"],
             allowNull: false
         },
         template: { type: types.STRING(16), allowNull: false, defaultValue: "v1" },

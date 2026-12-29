@@ -109,7 +109,7 @@ const extraLabel = (extra, index) =>
  * وتُعرض لطلبٍ قديم أُرفقت فيه. والمرفقات بأسمائها، وما طلبه النادي (requirements)
  * ولم يُرفق له ملفٌ باسمه يُذكر ناقصاً.
  */
-export const memberFile = (member, { extras = [], requirements = [], today = new Date() } = {}) => {
+export const memberFile = (member, { extras = [], requirements = [], eformAccepted = false, today = new Date() } = {}) => {
     const age = ageOn(member?.date_birth, today);
     const labels = extras.map(extraLabel);
     const attached = new Set(labels);
@@ -129,7 +129,8 @@ export const memberFile = (member, { extras = [], requirements = [], today = new
             ["البطاقة المدنية — الوجه الأمامي", member?.nationalID, false, null, "nationalID"],
             ["البطاقة المدنية — الوجه الخلفي", member?.nationalIDBack, false, null, "nationalIDBack"],
             ["الصورة الشخصية", member?.personal_picture, true],
-            ["استمارة طلب العضوية", member?.membership_form, true],
+            // والنادي الذي يقبل الإلكترونية بدلها لا ينتظر الورقة: الإلكترونية في «الاستمارة» بالدرج.
+            ["استمارة طلب العضوية", member?.membership_form, !eformAccepted],
             ["تعهد ولي الأمر", member?.guardian_form, age !== null && age < 18],
             ...extras.map((extra, index) => [labels[index], extraFile(extra), false, extraId(extra)]),
         ],

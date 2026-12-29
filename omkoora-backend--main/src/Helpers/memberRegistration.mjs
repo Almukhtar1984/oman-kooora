@@ -109,13 +109,14 @@ export const needsGuardian = (birth, today = new Date()) => {
  * ما ينقص مستندات التسجيل، أو null حين تكتمل.
  * يكفي أن يكون الملف موجوداً: نوعه يُفحص حين يُحفظ.
  * requirements: بنود النادي، وlabels: أسماء المرفقات بترتيبها.
+ * eformAccepted: النادي يقبل «استمارة طلب العضوية» الإلكترونية (تصدر مع الطلب) بدل الورقة.
  */
 export const documentsProblem = (
-    { date_birth, membership_form, guardian_form, attachments = [], labels = [], requirements = [] } = {},
+    { date_birth, membership_form, guardian_form, attachments = [], labels = [], requirements = [], eformAccepted = false } = {},
     today = new Date(),
 ) => {
     const missing = [];
-    if (!membership_form) missing.push("استمارة طلب العضوية");
+    if (!membership_form && !eformAccepted) missing.push("استمارة طلب العضوية");
     if (needsGuardian(date_birth, today) && !guardian_form) missing.push(`تعهد ولي الأمر (العضو دون ${GUARDIAN_AGE} سنة)`);
     const files = attachments || [];
     const named = attachmentLabels(files.length, labels);

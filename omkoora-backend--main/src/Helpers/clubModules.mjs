@@ -127,6 +127,8 @@ export const MODULE_MUTATIONS = {
         "createAssembly", "registerMember", "updateAssembly", "deleteMemberAttachment", "removeMemberDocument", "deleteAssembly", "addClubPeopleToAssembly",
         "uploadAssemblySheet", "createMemberPayment", "deleteMemberPayment", "attachMemberToTeam", "openTransferMembership",
         "setMemberAttachmentRequirements",
+        // «يقبل استمارة العضوية الإلكترونية بدل الورقة» (2026-12-29) — من «مرفقات تسجيل العضو».
+        "setMemberEFormAccepted",
     ],
     messages: [
         "createMessage", "updateMessage", "deleteMessage", "createComment", "updateComment", "deleteComment",

@@ -45,6 +45,13 @@ export default (db, types) => {
             type: types.TEXT,
             allowNull: true
         },
+        // «مرفقات تسجيل العضو» (2026-12-29): يقبل النادي «استمارة طلب العضوية» الإلكترونية
+        // الموقّعة بدل الورقة المرفوعة. لا افتراضاً: الورقة مطلوبة كما كانت.
+        member_eform: {
+            type: types.BOOLEAN,
+            allowNull: false,
+            defaultValue: false
+        },
         // بيانات شهادة الانتساب (العميل، 2026-12-20) — Helpers/teamCertificate.mjs.
         // قرار الإشهار الوزاري: «218 / 2022م».
         decree_number: {

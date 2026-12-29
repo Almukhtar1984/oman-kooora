@@ -287,11 +287,12 @@ const fileOf = async ({ entity_type, entity_id }) => {
             Attachment.findAll({
                 where: { id_assembly: row.id }, attributes: ["id", "content", "label"], order: [["createdAt", "ASC"]],
             }),
-            row.id_club ? Club.findByPk(row.id_club, { attributes: ["id", "member_attachments"] }) : null,
+            row.id_club ? Club.findByPk(row.id_club, { attributes: ["id", "member_attachments", "member_eform"] }) : null,
         ]);
         return memberFile(row.get({ plain: true }), {
             extras: extras.map((item) => ({ id: item.id, content: item.content, label: item.label })),
             requirements: parseRequirements(club?.member_attachments),
+            eformAccepted: Boolean(club?.member_eform),
         });
     }
     if (entity_type === "player") {

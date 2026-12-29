@@ -104,8 +104,9 @@ export const openFlow = async ({
             request_type, entity_type, entity_id, stage, id_club, id_team, fee_waived: Boolean(fee_waived),
         });
         await addEvent(flow, { stage, note, actor, id_user });
-        // استمارة الطلب الموقّعة تُولَّد معه (eFormDocuments.mjs) — أفضل جهد لا يوقف شيئاً.
-        void syncFlowForms(flow);
+        // استمارات الطلب الموقّعة تُولَّد معه (eFormDocuments.mjs) — أفضل جهد لا يوقف شيئاً.
+        // opening: الطلب يُفتح الآن، فتُولَّد معها استمارة العضوية (لا أثر رجعي لها).
+        void syncFlowForms(flow, { opening: true });
         // طلبٌ فتحه النادي بنفسه يبدأ «مقبولاً مبدئياً»، فسجلّه يتبعه من الآن،
         // ويُخبَر الفريق الذي سيسدّد — وبسعر النادي يُطالَب فوراً (autoBillAmount).
         if (stage !== SUBMITTED) {

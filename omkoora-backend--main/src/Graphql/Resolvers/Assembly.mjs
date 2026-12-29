@@ -414,8 +414,10 @@ export const resolvers = {
                 const problem = registrationProblem(content);
                 if (problem) return new ApolloError(problem, "INVALID_MEMBER");
                 const attachments = (await content.attachments) || [];
-                const club = await Club.findByPk(team.id_club, { attributes: ["id", "member_attachments"] });
+                const club = await Club.findByPk(team.id_club, { attributes: ["id", "member_attachments", "member_eform"] });
                 const missingDocuments = documentsProblem({
+                    // النادي يقبل استمارة العضوية الإلكترونية بدل الورقة (2026-12-29).
+                    eformAccepted: Boolean(club?.member_eform),
                     date_birth: content.date_birth,
                     membership_form: content.membership_form,
                     guardian_form: content.guardian_form,

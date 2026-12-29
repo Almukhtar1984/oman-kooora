@@ -13,7 +13,7 @@ import DB from "../../Config/DBContact.mjs";
 import logger from "../../Config/logger.mjs";
 import { Club, DocumentSignature, EForm, RequestFlow, SignatureAsset, Team } from "../../Models/index.mjs";
 import { actingClubId, callerRole, forbid, SUPER_ADMIN } from "../../Helpers/accessScope.mjs";
-import { callerTeamId } from "../../Helpers/clubScope.mjs";
+import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import {
     ACTIVE, DOC_TYPE, FORM_LABELS, formHash, mayReadForm, mayTouchFlow, opensLabel, parseSnapshot, signatureOf, signProblem,
     slotFor, slotOpen, slotsOf, statusOf,
@@ -136,6 +136,11 @@ const unexpected = (where, error) => {
     return new ApolloError("تعذّر إتمام العملية — حاول مرة أخرى", "EFORM_ERROR");
 };
 
+// نادي خيار «الاستمارة الإلكترونية بدل الورقة»: السوبر أدمن يسمّيه، والنادي وفرقه ناديهم
+// (كمرفقات تسجيل العضو — Assembly.mjs: requirementsClubId).
+const optionClubId = async (context, idClub) =>
+    (callerRole(context) === SUPER_ADMIN ? idClub || null : callerClubId(context));
+
 const imageOf = async (idAsset) => {
     if (!idAsset) return null;
     const asset = await SignatureAsset.findByPk(idAsset, { paranoid: false });
@@ -181,6 +186,17 @@ export const resolvers = {
             }
         },
 
+        memberEFormAccepted: async (obj, { idClub }, context) => {
+            const id = await optionClubId(context, idClub);
+            if (!id) return false;
+            try {
+                const club = await Club.findByPk(id, { attributes: ["id", "member_eform"] });
+                return Boolean(club?.member_eform);
+            } catch (error) {
+                throw unexpected("memberEFormAccepted", error);
+            }
+        },
+
         eForm: async (obj, { id }, context) => {
             const found = await EForm.findByPk(id);
             if (!found || !(await readable(found, context))) forbid("الاستمارة غير موجودة أو ليست لجهتك", "NOT_FOUND");
@@ -202,6 +218,23 @@ export const resolvers = {
     },
 
     Mutation: {
+        // «يقبل الاستمارة الإلكترونية بدل الورقة» (المالك، 2026-12-29): أحد الأندية رفض طلباً لأن
+        // توقيع رئيس الفريق كان صورةً لا بالقلم — فلا يُفرض الإلكتروني على من لا يريده: النادي يختار.
+        setMemberEFormAccepted: async (obj, { accepted, idClub }, context) => {
+            const role = callerRole(context);
+            if (role !== SUPER_ADMIN && role !== "2") forbid("النادي وحده يختار ما يقبله من استمارة العضوية", "FORBIDDEN_ROLE");
+            const id = await optionClubId(context, idClub);
+            if (!id) forbid("لم يُعرف النادي", "CLUB_NOT_FOUND");
+            try {
+                const club = await Club.findByPk(id, { attributes: ["id", "member_eform"] });
+                if (!club) throw new ApolloError("لم يُعرف النادي", "CLUB_NOT_FOUND");
+                await club.update({ member_eform: Boolean(accepted) });
+                return Boolean(club.member_eform);
+            } catch (error) {
+                throw unexpected("setMemberEFormAccepted", error);
+            }
+        },
+
         signEForm: async (obj, { id, pin }, context) => {
             let form = await EForm.findByPk(id);
             if (!form || !(await readable(form, context))) forbid("الاستمارة غير موجودة أو ليست لجهتك", "NOT_FOUND");
@@ -217,7 +250,8 @@ export const resolvers = {
             const signer = await prepareDocumentSign(context, { pin });
 
             // اللقطة على بيانات الطلب الآن قبل أن تُجمَّد بالتوقيع.
-            const current = await syncFlowForms(flow);
+            // وللطلب أكثر من استمارة: نسخة النوع نفسه هي التي تُقارَن.
+            const current = (await syncFlowForms(flow)).find((row) => row.form_type === form.form_type);
             if (current && String(current.id) !== String(form.id)) {
                 throw new ApolloError("صدر إصدارٌ أحدث من هذه الاستمارة — حدّث الصفحة ووقّع الإصدار الجديد", "EFORM_CANCELLED");
             }

@@ -235,15 +235,19 @@ title("7) العائد إلى ناديه بانتقالٍ دائم");
     check("عاد إلى طلبه القديم نفسه «مقدّماً»", [opened.ok, opened.reactivated, server.row("RequestFlow", "fl-minor").stage], [true, true, "submitted"]);
     check("والاستمارة الموقّعة من الطرفين لعضويته الأولى تُلغى بسببها، وتبقى بتوقيعَيها",
         [before, old.status, old.cancel_reason, signaturesOf(first.id).length], [2, "cancelled", E.CANCEL_REASONS.rejoined, 2]);
-    const [next] = live("fl-minor");
-    check("ويصدر إصدارٌ جديد بلا توقيعات، بالرقم نفسه", [next?.form_type, next?.version, next?.serial === first.serial, signaturesOf(next?.id).length],
-        ["guardian", 2, true, 0]);
+    const next = live("fl-minor").find((row) => row.form_type === "guardian");
+    check("ويصدر إصدارٌ جديد بلا توقيعات، بالرقم نفسه", [next?.version, next?.serial === first.serial, signaturesOf(next?.id).length],
+        [2, true, 0]);
+    // عضويةٌ جديدة: تُفتح لها استمارة طلب العضوية كطلبٍ يُفتح الآن (2026-12-29).
+    check("ومعها استمارة طلب العضوية للعضوية الجديدة، بلا توقيعات", live("fl-minor").map((row) => [row.form_type, row.version, signaturesOf(row.id).length])
+        .sort(), [["guardian", 2, 0], ["membership", 1, 0]]);
     check("والسبب لا يحمل رقماً مدنياً", String(old.cancel_reason || "").includes(CARD), false);
 
     const adult = await rejoin({ adultOnReturn: true });
-    check("ومن بلغ 18 حين عاد: تُلغى القديمة ولا يصدر شيء",
-        [adult.opened.ok, adult.old.status, adult.old.cancel_reason, live("fl-minor").length, forms("fl-minor").length],
-        [true, "cancelled", E.CANCEL_REASONS.rejoined, 0, 1]);
+    check("ومن بلغ 18 حين عاد: تُلغى موافقة ولي الأمر ولا يصدر منها شيء — وتصدر استمارة العضوية وحدها",
+        [adult.opened.ok, adult.old.status, adult.old.cancel_reason, live("fl-minor").map((row) => row.form_type),
+            forms("fl-minor").filter((row) => row.form_type === "guardian").length],
+        [true, "cancelled", E.CANCEL_REASONS.rejoined, ["membership"], 1]);
 }
 
 done();
