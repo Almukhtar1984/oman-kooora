@@ -13,6 +13,11 @@ vi.mock("@mantine/hooks", async (original) => ({
     useMediaQuery: () => h.mobile,
 }));
 vi.mock("../../lib/helpers/openPrint", () => ({ openPrint: vi.fn() }));
+vi.mock("../../graphql", async (original) => ({
+    ...(await original<any>()),
+    useAccepteParticipatingTeams: () => [vi.fn(), { loading: false }],
+    useRejecteParticipatingTeams: () => [vi.fn(), { loading: false }],
+}));
 
 import { LeaguesTabel } from "../../components/Tables";
 
@@ -49,8 +54,6 @@ const renderTable = (data: any[], idTeam: any = "tomoh") => render(
             setOpenAddMatchModal={noop}
             setOpenAddParticipatingPlayersModal={noop}
             setOpenAddParticipatingTechnicalStaffModal={noop}
-            setOpenTeamParticipationAccptedModal={noop}
-            setSelectedParticipationTeam={noop}
         />
     </MantineProvider>
 );
@@ -73,17 +76,19 @@ describe("«المسابقات» وفريقٌ محذوف في الدورة", () 
         expect(screen.getByText("دورة بلا قائمة")).toBeInTheDocument();
     });
 
-    it("دورة ناديه التي لم يُضَف إليها تقول ذلك بدل N/A", () => {
-        // تصل الفريقَ لأنها من ناديه (العميل، 2026-12-27).
+    it("دورة ناديه التي لم يُدعَ إليها تقول إن الدعوة من النادي، بدل N/A", () => {
+        // تصل الفريقَ لأنها من ناديه (العميل، 2026-12-27)، ولا انضمام من الفريق.
         const own = { ...league, id: "l4", name: "بطولة النادي للناشئين", participatingTeams: [] };
         h.mobile = false;
         renderTable([own]);
-        expect(screen.getByText("دورة ناديك").closest("[title]")).toHaveAttribute("title", "دورة ناديك — لم يُضَف فريقك بعد");
+        expect(screen.getByText("دورة ناديك").closest("[title]")).toHaveAttribute("title", "دورة ناديك — الدعوة من النادي، ولم يُدعَ فريقك بعد");
+        expect(screen.queryByRole("button", { name: /مشارك في/ })).not.toBeInTheDocument();
         expect(screen.queryByText("N/A")).not.toBeInTheDocument();
         cleanup();
         h.mobile = true;
         renderTable([own]);
-        expect(screen.getByText("دورة ناديك — لم يُضَف فريقك بعد")).toBeInTheDocument();
+        expect(screen.getByText("دورة ناديك — الدعوة من النادي، ولم يُدعَ فريقك بعد")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /مشارك في/ })).not.toBeInTheDocument();
     });
 
     it("على الجوال أيضاً", () => {

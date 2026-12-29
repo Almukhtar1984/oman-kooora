@@ -1,4 +1,4 @@
-import {ActionIcon, Divider, Group, Menu, Tooltip, Badge, Button} from '@mantine/core';
+import {ActionIcon, Divider, Group, Menu, Tooltip, Button} from '@mantine/core';
 import {
     IconDotsVertical,
     IconEdit,
@@ -11,10 +11,9 @@ import dayjs from "dayjs";
 import { GiSoccerBall } from "react-icons/gi";
 import isInscriptionActive from "../../lib/helpers/isInscriptionActive"
 import { openPrint } from "../../lib/helpers/openPrint"
-import {CLUB_LEAGUE_LABEL, LeagueCard} from "../Card/LeagueCard"
-import { canAnswerInvitation } from "../../lib/helpers/leagueInvitation"
+import { LeagueCard } from "../Card/LeagueCard"
+import { InvitationAnswer } from "../League/InvitationAnswer"
 import { useMediaQuery } from "@mantine/hooks";
-//TeamParticipationAccptedModal
 const customStyles: TableStyles = {
     headCells: {
         style: {
@@ -47,13 +46,9 @@ type Props = {
     setOpenAddParticipatingTechnicalStaffModal: (status: boolean) => void;
     idTeam: (id: string) => void;
     data?: any;
-
-    setOpenTeamParticipationAccptedModal: (status: boolean) => void;// Add this function to props for accepting a team
-    setSelectedParticipationTeam : any;
-
 };
 
-export const LeaguesTabel = ({data, setSelectedData, setOpenShowGroupsModal, setOpenShowMatchsModal, setOpenAddParticipatingPlayersModal, setOpenAddParticipatingTechnicalStaffModal, idTeam, setOpenTeamParticipationAccptedModal,setSelectedParticipationTeam}: Props) => {
+export const LeaguesTabel = ({data, setSelectedData, setOpenShowGroupsModal, setOpenShowMatchsModal, setOpenAddParticipatingPlayersModal, setOpenAddParticipatingTechnicalStaffModal, idTeam}: Props) => {
     const isMobile = useMediaQuery("(max-width: 768px)");
     const columns = [
         {name: 'اسم الدورة', selector: (row: any, index: number) => row.name, width: "120px" },
@@ -79,25 +74,10 @@ export const LeaguesTabel = ({data, setSelectedData, setOpenShowGroupsModal, set
         {name: 'تاريخ البداية', selector: (row: any) => row.startDate, width: "120px" },
         {name: 'تاريخ النهاية', selector: (row: any) => row.expiryDate, width: "120px" },
         {
-            name: 'الحالة',
-            selector: (row: any) => {
-                const team = (row.participatingTeams ?? []).find((t: any) => t?.team?.id === idTeam);
-                if (team) {
-                    switch (team.status) {
-                        case 'accepted':
-                            return <Badge fw={500} color="teal">مشارك</Badge>;
-                        case 'waiting':
-                            return <Badge fw={500} color="yellow">قيد الانتظار</Badge>;
-                        case 'rejected':
-                            return <Badge fw={500} color="red">رافض</Badge>;
-                        default:
-                            return 'N/A';
-                    }
-                } else {
-                    // دورةٌ لم يُضَف إليها الفريق لا تصل إلا من ناديه (allLeaguesTeam).
-                    return <Badge fw={500} color="blue" variant="light" title={CLUB_LEAGUE_LABEL}>دورة ناديك</Badge>;
-                }
-            },
+            // ردّ الفريق ظاهراً: «مشارك» و«غير مشارك» لدعوةٍ تنتظر، ثم حالته بعد الردّ.
+            // ودورةٌ لم يُدعَ إليها الفريق تصل من ناديه (allLeaguesTeam): الدعوة عند النادي.
+            name: 'المشاركة',
+            cell: (row: any) => <InvitationAnswer league={row} idTeam={idTeam} layout="table" />,
             width: "120px"
         },
         {
@@ -144,22 +124,6 @@ export const LeaguesTabel = ({data, setSelectedData, setOpenShowGroupsModal, set
                             </Menu.Target>
 
                             <Menu.Dropdown>
-                                {canAnswerInvitation(row, idTeam) && (
-                                   
-                                    <Menu.Item
-                                        onClick={() => {
-                                            setOpenTeamParticipationAccptedModal(team.id);
-                                            setSelectedParticipationTeam(team)
-                                        }}
-                                        
-                                        //disabled={  daysLeft > 0?false:true}
-                                    >
-                                     المشاركة
-                                    </Menu.Item>
-                                )
-                                
-                                }
-                             
 
                                 {row.participatingTeams && row.participatingTeams.length > 0
                                     ? <Menu.Item
@@ -245,8 +209,6 @@ export const LeaguesTabel = ({data, setSelectedData, setOpenShowGroupsModal, set
                     setSelectedData = {setSelectedData}
                     setOpenGenerateMatchModal={()=>{}}
                     hasPermission={(permission: string) => true /* Adjust permission logic */}
-                    setOpenTeamParticipationAccptedModal={setOpenTeamParticipationAccptedModal}
-                    setSelectedParticipationTeam={setSelectedParticipationTeam}
                     setOpenAddParticipatingTechnicalStaffModal={setOpenAddParticipatingTechnicalStaffModal}
                     setOpenAddParticipatingPlayersModal={setOpenAddParticipatingPlayersModal}
                 />

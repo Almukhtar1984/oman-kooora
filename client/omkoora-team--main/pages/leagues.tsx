@@ -18,7 +18,6 @@ import {
     UpdateParticipating,
     AddParticipatingTechnicalStaff,
     ShowParticipatingTechnicalStaff,
-    TeamParticipationAccptedModal,
     AddParticipatingPlayersMatch,
     ShowPlayerListModal
 } from "../components/Modal";
@@ -43,8 +42,6 @@ export default function Leagues() {
     const [openEditManOfMatchModal, setOpenEditManOfMatchModal] = useState(false);
     const [openAddScorerModal, setOpenAddScorerModal] = useState(false);
     const [openUpdateScorerModal, setOpenUpdateScorerModal] = useState(false);
-    const [openTeamParticipationAccptedModal,setOpenTeamParticipationAccptedModal ] = useState(false) 
-    const [SelectedParticipationTeam,setSelectedParticipationTeam] = useState<any>([]);
     const [openAddParticipatingPlayersModal, setOpenAddParticipatingPlayersModal] = useState(false);
     const [openEditParticipatingPlayersModal, setOpenEditParticipatingPlayersModal] = useState(false);
     const [openShowParticipatingPlayersModal, setOpenShowParticipatingPlayersModal] = useState(false);
@@ -166,9 +163,6 @@ export default function Leagues() {
                     setOpenAddParticipatingPlayersModal={setOpenAddParticipatingPlayersModal}
                     setOpenAddParticipatingTechnicalStaffModal={setOpenAddParticipatingTechnicalStaffModal}
                     idTeam={userData?.person?.member?.team?.id}
-                    setOpenTeamParticipationAccptedModal = {setOpenTeamParticipationAccptedModal}
-                    setSelectedParticipationTeam  ={setSelectedParticipationTeam}
-                    
                 />
             </Container>
 
@@ -227,7 +221,6 @@ export default function Leagues() {
                 setSelectedData={setSelectedPlayer}
             />
             
-            <TeamParticipationAccptedModal title="الانضمام الى البطولة" opened={openTeamParticipationAccptedModal} onClose={() => setOpenTeamParticipationAccptedModal(false) } SelectedParticipationTeam={SelectedParticipationTeam}/>
             <ShowPlayerListModal title="قائمة اللاعبين" dataMatch={selectedMatch}  opened={openShowPlayerListModal} onClose={() => setopenShowPlayerListModal(false)}/>
         </Box>
     );

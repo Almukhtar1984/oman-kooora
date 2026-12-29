@@ -7,7 +7,6 @@ import {
     Menu,
     Text,
     Tooltip,
-    Badge,
     Space,
 } from "@mantine/core";
 import {
@@ -19,13 +18,12 @@ import {
     IconPrinter
 } from '@tabler/icons-react';
 import { openPrint } from "../../lib/helpers/openPrint";
-import { canAnswerInvitation } from "../../lib/helpers/leagueInvitation";
 import React, { useState } from "react";
 import dayjs from "dayjs";
+import { InvitationAnswer } from "../League/InvitationAnswer";
 
-
-// دورةٌ من نادي الفريق لم يُضَف إليها بعد — تصله لأنها من ناديه (العميل، 2026-12-27).
-export const CLUB_LEAGUE_LABEL = "دورة ناديك — لم يُضَف فريقك بعد";
+// دورةٌ من نادي الفريق لم يُدعَ إليها — تصله لأنها من ناديه (العميل، 2026-12-27)، والدعوة من النادي.
+export { CLUB_LEAGUE_LABEL } from "../League/InvitationAnswer";
 
 type Props = {
     data: any;
@@ -38,8 +36,6 @@ type Props = {
     onAddMatchModal: (data:any) => void;
     onAddTeamModal: (data:any) => void;
     hasPermission: (permission: string) => boolean;
-    setOpenTeamParticipationAccptedModal: (data:any) => void;
-    setSelectedParticipationTeam: (data:any) => void;
     setSelectedData: (id: string) => void;
     
     setOpenGenerateMatchModal: (data:any) => void;
@@ -60,8 +56,6 @@ export const LeagueCard = ({
     hasPermission,
     setSelectedData,
     setOpenGenerateMatchModal,
-    setOpenTeamParticipationAccptedModal,
-    setSelectedParticipationTeam,
     setOpenAddParticipatingTechnicalStaffModal,
     setOpenAddParticipatingPlayersModal
 }: Props) => {
@@ -102,22 +96,6 @@ export const LeagueCard = ({
                                     {dayjs(data?.inscriptionExpiryDate).isAfter(dayjs()) ? "مفتوح" : "متوقف"}
                                 </Text>
                             </Text>
-                            {!team && (
-                                <Badge size="xs" radius="sm" color="blue" variant="light" style={{ marginTop: 4, width: "fit-content" }}>
-                                    {CLUB_LEAGUE_LABEL}
-                                </Badge>
-                            )}
-                            {team?.status && team.status !== "waiting" && (
-                                <Badge
-                                    size="xs"
-                                    radius="sm"
-                                    color={team.status === "accepted" ? "green" : "red"}
-                                    variant="filled"
-                                    style={{ marginTop: 4, width: "fit-content" }}
-                                >
-                                    {team.status === "accepted" ? "مشاركة مقبولة" : "تم رفض الانضمام"}
-                                </Badge>
-                            )}
                         </Flex>
                     </Flex>
                     <Menu
@@ -174,24 +152,6 @@ export const LeagueCard = ({
                             )}
 
                             
-                            {canAnswerInvitation(data, idTeam) && (
-                                <>
-                                   <Divider />
-                                   <Menu.Item
-                                       onClick={() => {
-                                           // سطر مشاركة الفريق لا الدورة: به يقبل الخادم الدعوة أو يرفضها.
-                                           setOpenTeamParticipationAccptedModal(team.id);
-                                           setSelectedParticipationTeam(team)
-                                       }}
-                                       
-                                       //disabled={  daysLeft > 0?false:true}
-                                   >
-                                    المشاركة
-                                   </Menu.Item>
-                                   </>
-                               )
-                               
-                               }
                             {team?.status === "accepted" && dayjs(data?.inscriptionExpiryDate).diff(dayjs(), "day") > 0 && (
                                             <>
                                             <Divider />
@@ -217,6 +177,11 @@ export const LeagueCard = ({
                         </Menu.Dropdown>
                     </Menu>
                 </Flex>
+
+                {/* ردّ الفريق على الدعوة، ظاهراً لا داخل ⋮ */}
+                <Box mt={12}>
+                    <InvitationAnswer league={data} idTeam={idTeam} layout="card" />
+                </Box>
 
                 {/* Center Section */}
                 {data?.participatingTeams?.length > 0 && (

@@ -83,7 +83,6 @@ export * from "./AddParticipatingTechnicalStaff"
 export * from "./ShowParticipatingTechnicalStaff"
 
 
-export * from "./TeamParticipationAccpted"
 
 export * from "./ShowStatPlayer"
 

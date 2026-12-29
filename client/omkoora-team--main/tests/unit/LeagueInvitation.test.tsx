@@ -1,11 +1,11 @@
-import React, { useState } from "react";
+import React from "react";
 import { MantineProvider } from "@mantine/core";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// «المشاركة» ← «الانضمام» من الجوال كانت تقول «فشل قبول الانضمام» (العميل، 2026-12-27):
-// البطاقة ترسل معرّف الدورة بدل معرّف سطر مشاركة الفريق، فيرفضه الخادم. والجدول على
-// الكمبيوتر كان يرسل السطر الصحيح. هنا يُضغط كما يضغط الفريق بمقاس جوال 375.
+// ردّ الفريق على دعوة المسابقة، ظاهراً: «المسابقة توصل للفريق، لكن ما يظهر له أيقونات
+// مشارك أو غير مشارك» (العميل، 2026-12-29). كان الردّ داخل ⋮ باسم «المشاركة».
+// ويُرسل معرّف سطر مشاركة الفريق لا معرّف الدورة (العميل، 2026-12-27، be0750e).
 
 const h = vi.hoisted(() => ({
     mobile: true,
@@ -26,13 +26,13 @@ vi.mock("../../graphql", async (original) => ({
 }));
 
 import { LeaguesTabel } from "../../components/Tables";
-import { TeamParticipationAccptedModal } from "../../components/Modal/TeamParticipationAccpted";
 
 const LEAGUE = "league-1";
 const ENTRY = "entry-mine";
-const league = (over: any = {}) => ({
+const NAME = "بطولة الشباب";
+const league = (mine: any = {}, over: any = {}) => ({
     id: LEAGUE,
-    name: "بطولة الشباب",
+    name: NAME,
     description: "",
     numberTeams: 8,
     numberGroups: 2,
@@ -42,58 +42,34 @@ const league = (over: any = {}) => ({
     matchs: [],
     participatingTeams: [
         { id: "entry-other", status: "waiting", team: { id: "other" } },
-        { id: ENTRY, status: "waiting", team: { id: "mine" } },
+        { id: ENTRY, status: "waiting", team: { id: "mine" }, ...mine },
     ],
     ...over,
 });
 
 const noop = () => {};
-// كما تربطهما صفحة «المسابقات» (pages/leagues.tsx).
-const Page = ({ data }: { data: any[] }) => {
-    const [opened, setOpened] = useState<any>(false);
-    const [selected, setSelected] = useState<any>([]);
-    return (
-        <>
-            <LeaguesTabel
-                data={data}
-                idTeam={"mine" as any}
-                setSelectedData={noop}
-                setOpenShowGroupsModal={noop}
-                setOpenShowMatchsModal={noop}
-                setOpenEditModal={noop}
-                setOpenDeleteModal={noop}
-                setOpenAddParticipatingModal={noop}
-                setOpenEditParticipatingModal={noop}
-                setOpenAddMatchModal={noop}
-                setOpenAddParticipatingPlayersModal={noop}
-                setOpenAddParticipatingTechnicalStaffModal={noop}
-                setOpenTeamParticipationAccptedModal={setOpened}
-                setSelectedParticipationTeam={setSelected}
-            />
-            <TeamParticipationAccptedModal
-                title="المشاركة في البطولة"
-                opened={Boolean(opened)}
-                SelectedParticipationTeam={selected}
-                onClose={() => setOpened(false)}
-            />
-        </>
-    );
-};
-
 const renderPage = (data = [league()]) => render(
     <MantineProvider theme={{ dir: "rtl" }}>
-        <Page data={data} />
+        <LeaguesTabel
+            data={data}
+            idTeam={"mine" as any}
+            setSelectedData={noop}
+            setOpenShowGroupsModal={noop}
+            setOpenShowMatchsModal={noop}
+            setOpenEditModal={noop}
+            setOpenDeleteModal={noop}
+            setOpenAddParticipatingModal={noop}
+            setOpenEditParticipatingModal={noop}
+            setOpenAddMatchModal={noop}
+            setOpenAddParticipatingPlayersModal={noop}
+            setOpenAddParticipatingTechnicalStaffModal={noop}
+        />
     </MantineProvider>
 );
 
-// ⋮ الدورة: زرّ القائمة (Mantine يعلّمه aria-haspopup).
-const openMenu = () => fireEvent.click(document.querySelector('[aria-haspopup="menu"]') as Element);
-
-const openInvitation = async () => {
-    openMenu();
-    fireEvent.click(await screen.findByText("المشاركة"));
-    expect(await screen.findByText("هل تريد الانضمام الى البطولة ؟")).toBeInTheDocument();
-};
+const yes = () => screen.getByRole("button", { name: `مشارك في ${NAME}` });
+const no = () => screen.getByRole("button", { name: `غير مشارك في ${NAME}` });
+const CONFIRM = "تأكيد: غير مشارك";
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -102,73 +78,93 @@ beforeEach(() => {
     Object.assign(window, { innerWidth: 375 });
 });
 
-describe("المشاركة في دورة من الجوال (375)", () => {
-    it("«الانضمام» يرسل معرّف سطر مشاركة الفريق لا الدورة", async () => {
+describe.each([["الجوال (375)", true], ["الحاسوب", false]])("دعوةٌ تنتظر — %s", (_label, mobile) => {
+    beforeEach(() => { h.mobile = mobile as boolean; });
+
+    it("«مشارك» و«غير مشارك» ظاهران بلا فتح قائمة", () => {
+        renderPage();
+        expect(yes()).toBeVisible();
+        expect(no()).toBeVisible();
+    });
+
+    it("«مشارك» يرسل معرّف سطر مشاركة الفريق لا الدورة", () => {
         h.accept.mockImplementation((options: any) => options.onCompleted({ accepteParticipatingTeams: { status: true } }));
         renderPage();
-        await openInvitation();
-        fireEvent.click(screen.getByRole("button", { name: "الانضمام" }));
-
+        fireEvent.click(yes());
         expect(h.accept).toHaveBeenCalledTimes(1);
         expect(h.accept.mock.calls[0][0].variables).toEqual({ id: ENTRY });
         expect(h.accept.mock.calls[0][0].variables.id).not.toBe(LEAGUE);
-        expect(h.notyfSuccess).toHaveBeenCalledWith("تم قبول الانضمام");
-        await waitFor(() => expect(screen.queryByText("هل تريد الانضمام الى البطولة ؟")).not.toBeInTheDocument());
+        expect(h.notyfSuccess).toHaveBeenCalledWith("سُجّلت مشاركة فريقك");
     });
 
-    it("و«الرفض» كذلك", async () => {
+    it("«غير مشارك» يسأل قبل أن يرفض، و«رجوع» لا يرسل شيئاً", async () => {
+        renderPage();
+        fireEvent.click(no());
+        expect(await screen.findByText("فريقك غير مشارك؟")).toBeInTheDocument();
+        expect(h.reject).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "رجوع" }));
+        await waitFor(() => expect(screen.queryByText("فريقك غير مشارك؟")).not.toBeInTheDocument());
+        expect(h.reject).not.toHaveBeenCalled();
+    });
+
+    it("وبالتأكيد يُرسل الرفض بسطر المشاركة نفسه", async () => {
         h.reject.mockImplementation((options: any) => options.onCompleted({ rejecteParticipatingTeams: { status: true } }));
         renderPage();
-        await openInvitation();
-        fireEvent.click(screen.getByRole("button", { name: "الرفض" }));
-
+        fireEvent.click(no());
+        fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
         expect(h.reject.mock.calls[0][0].variables).toEqual({ id: ENTRY });
-        expect(h.notyfSuccess).toHaveBeenCalledWith("تم رفض الانضمام");
+        expect(h.notyfSuccess).toHaveBeenCalledWith("سُجّل أن فريقك غير مشارك");
+    });
+});
+
+describe("بعد الردّ وما يحيط به", () => {
+    it("ولا «المشاركة» داخل ⋮ بعد اليوم: الردّ واحدٌ ظاهر", async () => {
+        renderPage();
+        fireEvent.click(document.querySelector('[aria-haspopup="menu"]') as Element);
+        await screen.findByText("طباعة لاعبين");
+        expect(screen.queryByText("المشاركة")).not.toBeInTheDocument();
     });
 
-    it("وسبب الخادم يُعرض بدل النص العام", async () => {
+    it("سبب الخادم يُعرض بدل النص العام", () => {
         h.accept.mockImplementation((options: any) => options.onError({ graphQLErrors: [{ message: "انتهت الدورة" }] }));
         renderPage();
-        await openInvitation();
-        fireEvent.click(screen.getByRole("button", { name: "الانضمام" }));
-
+        fireEvent.click(yes());
         expect(h.notyfError).toHaveBeenCalledWith("انتهت الدورة");
         expect(h.notyfSuccess).not.toHaveBeenCalled();
     });
 
-    it("و{status:false} فشلٌ لا نجاح، والنافذة تبقى", async () => {
+    it("و{status:false} فشلٌ لا نجاح", () => {
         h.accept.mockImplementation((options: any) => options.onCompleted({ accepteParticipatingTeams: { status: false } }));
         renderPage();
-        await openInvitation();
-        fireEvent.click(screen.getByRole("button", { name: "الانضمام" }));
-
-        expect(h.notyfError).toHaveBeenCalledWith("فشل قبول الانضمام");
+        fireEvent.click(yes());
+        expect(h.notyfError).toHaveBeenCalledWith("تعذّر تسجيل المشاركة");
         expect(h.notyfSuccess).not.toHaveBeenCalled();
-        expect(screen.getByText("هل تريد الانضمام الى البطولة ؟")).toBeInTheDocument();
     });
 
-    it("والأزرار معطّلة أثناء الإرسال", async () => {
+    it("والزرّان معطّلان أثناء الإرسال", async () => {
         h.accepting = true;
         renderPage();
-        await openInvitation();
-        expect(screen.getByRole("button", { name: "الرفض" })).toBeDisabled();
-        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "الرفض" })); });
-        expect(h.reject).not.toHaveBeenCalled();
+        expect(no()).toBeDisabled();
+        await act(async () => { fireEvent.click(no()); });
+        expect(screen.queryByText("فريقك غير مشارك؟")).not.toBeInTheDocument();
     });
 
-    it("ولا «المشاركة» بعد انتهاء الدورة: الخادم لا يقبل الردّ فيها", async () => {
-        renderPage([league({ expiryDate: "2020-02-01" })]);
-        openMenu();
-        await screen.findByText("عرض المباريات");
-        expect(screen.queryByText("المشاركة")).not.toBeInTheDocument();
+    it("بعد القبول: «مشارك» حالةً لا زرّاً", () => {
+        renderPage([league({ status: "accepted" })]);
+        expect(screen.getByText("مشارك")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: `مشارك في ${NAME}` })).not.toBeInTheDocument();
     });
 
-    it("والجدول على الكمبيوتر يرسل السطر نفسه", async () => {
+    it("وبعد الرفض: «غير مشارك» حالةً لا زرّاً", () => {
         h.mobile = false;
-        h.accept.mockImplementation((options: any) => options.onCompleted({ accepteParticipatingTeams: { status: true } }));
-        renderPage();
-        await openInvitation();
-        fireEvent.click(screen.getByRole("button", { name: "الانضمام" }));
-        expect(h.accept.mock.calls[0][0].variables).toEqual({ id: ENTRY });
+        renderPage([league({ status: "rejected" })]);
+        expect(screen.getByText("غير مشارك")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: `غير مشارك في ${NAME}` })).not.toBeInTheDocument();
+    });
+
+    it("ودعوةٌ في دورةٍ انتهت لا تُعرض لها أزرار: الخادم لا يقبل الردّ فيها", () => {
+        renderPage([league({}, { expiryDate: "2020-02-01" })]);
+        expect(screen.getByText("انتهت الدورة دون ردّ")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: `مشارك في ${NAME}` })).not.toBeInTheDocument();
     });
 });
