@@ -57,6 +57,8 @@ const content = async (card, extras = []) => ({
     attachments: await Promise.all(extras.map((name) => server.upload(name))),
     attachment_labels: extras.map(() => "شهادة"),
 });
+const formsOf = (id) => server.rows("EForm").filter((row) => flowsOf(id).some((flow) => flow.id === row.id_flow))
+    .map((row) => row.form_type).sort();
 const membershipForms = (id) => server.rows("EForm").filter((row) => row.form_type === "membership" && flowsOf(id).some((flow) => flow.id === row.id_flow));
 const teamBells = () => server.rows("Notification").filter((n) => n.id_team === "a1");
 const byCard = (card) => server.rows("Assembly").filter((row) => row.card_number === card && !row.deletedAt);
@@ -76,6 +78,24 @@ title("1) «تسجيل عضو جديد»: العضو ومرفقاته وطلبه
     ], [null, "waiting_club", 1, ["submitted"], 1]);
     await tick();
     check("و«استمارة طلب العضوية» تُولَّد بعد الالتزام (استمارة main 2026-12-29)", membershipForms(member?.id).map((row) => [row.version, row.status]), [[1, "active"]]);
+    check("الراشد: استمارة العضوية وحدها", formsOf(member?.id), ["membership"]);
+
+    // والقاصر: ومعها موافقة ولي الأمر — من registerMember نفسه، لا من openFlow.
+    const minor = `${new Date().getFullYear() - 12}-03-01`;
+    r = await server.ask(context("coach-a1"), REGISTER, {
+        c: { ...(await content("72990009")), date_birth: minor, guardian_form: await server.upload("guardian.pdf") },
+    });
+    const [child] = byCard("72990009");
+    await tick();
+    check("القاصر: استمارة العضوية وموافقة ولي الأمر معاً", [r.error, child?.status, formsOf(child?.id)], [null, "waiting_club", ["guardian", "membership"]]);
+
+    // ونادٍ اختار الإلكترونية بدل الورقة: يُسجَّل بلا استمارةٍ ورقية، وتصدر له الإلكترونية — وإلا بقي بلا استمارة.
+    const rows = seed();
+    server.load({ ...rows, Club: rows.Club.map((club) => (club.id === A ? { ...club, member_eform: true } : club)) });
+    r = await server.ask(context("coach-a1"), REGISTER, { c: { ...(await content("72990010")), membership_form: null } });
+    const [paperless] = byCard("72990010");
+    await tick();
+    check("نادي الاستمارة الإلكترونية: بلا ورقة، وتصدر الإلكترونية", [r.error, paperless?.membership_form ?? null, formsOf(paperless?.id)], [null, null, ["membership"]]);
 
     // حفظ المرفقات يتعثّر بعد كتابة العضو — كان العضو يبقى بلا طلب.
     server.load(seed());
