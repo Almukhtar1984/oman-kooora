@@ -117,12 +117,14 @@ const ClubBalances = () => {
     const [reason, setReason] = useState("");
 
     // Escape يغلق الكشف (2026-12-29): درج Mantine 5 لا يسمعه إلا والتركيز داخله، فيبقى مفتوحاً إن لم يكن.
-    // ونافذةٌ فوقه (تسجيل تحويل أو إلغاؤه) تُغلق هي أولاً بـ Escape، لا الكشف تحتها.
+    // ونافذةٌ فوقه (تسجيل تحويل أو إلغاؤه) تُغلق هي وحدها بـ Escape، لا الكشف تحتها. لذلك يُسمع في طور الالتقاط
+    // (capture): النافذة تُغلق بالضغطة نفسها فيُسجَّل هذا المستمع أثناءها، ومستمع الفقاعة على window كان يلتقطها
+    // بعد ذلك فيغلق الكشف معها (وُجد في تجربة المتصفح). ضغطةٌ بدأت والنافذة مفتوحة لا تصل إليه هكذا.
     useEffect(() => {
         if (!statementClub || payoutFor || cancelling) return undefined;
         const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setStatementClub(null); };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
     }, [statementClub, payoutFor, cancelling]);
     const [cancelPayout, { loading: cancellingNow }] = useCancelClubPayout();
 
@@ -355,7 +357,9 @@ const ClubBalances = () => {
                     </Group>
                 }
             >
-                <ScrollArea style={{ height: "calc(100vh - 90px)" }} offsetScrollbars>
+                {/* تمريرٌ عمودي عادي لا ScrollArea (2026-12-29): محتوى ScrollArea في Mantine 5 «display: table» فيتّسع لأعرض
+                    جدولٍ فيه، فكان الكشف كله يُمرَّر جانباً على الجوال وتخرج أرقام البطاقات من الشاشة. كل جدولٍ يُمرَّر وحده. */}
+                <Box sx={{ height: "calc(100vh - 90px)", overflowY: "auto", overflowX: "hidden" }}>
                     {statement.loading && !sheet ? (
                         <Group position="center" py={60}><Loader variant="dots" /></Group>
                     ) : !sheet ? (
@@ -516,147 +520,154 @@ const ClubBalances = () => {
                             </Tabs>
                         </Stack>
                     )}
-                </ScrollArea>
+                </Box>
             </Drawer>
 
             {/* تسجيل تحويل */}
-            <Modal
-                opened={Boolean(payoutFor)}
-                onClose={() => setPayoutFor(null)}
-                title={<Text weight={700} color="gray.8">تسجيل تحويل إلى {payoutFor?.club_name}</Text>}
-                size="lg"
-                centered
-                zIndex={500}
-            >
-                {payoutFor && (
-                    <Stack spacing="sm">
-                        <Paper p="sm" radius="md" bg="cyan.0">
-                            <Group position="apart">
-                                <Text size="sm" color="gray.7">المتبقي للنادي الآن{mode === "test" ? " (تجريبي)" : ""}</Text>
-                                <Text weight={700} color="cyan.8">{formatOmr(payoutFor.balance)}</Text>
+            {/* يُركَّب حين يُفتح وحده (2026-12-29): بوابته إن رُكّبت مع الصفحة أخفاها مصيدة تركيز الكشف (aria-hidden)
+                حين يُفتح الكشف، فتُفتح النافذة فوقه مخفيةً عن قارئ الشاشة. مركّبةً بعده تُخفي هي ما تحتها. */}
+            {Boolean(payoutFor) && (
+                <Modal
+                    opened={Boolean(payoutFor)}
+                    onClose={() => setPayoutFor(null)}
+                    title={<Text weight={700} color="gray.8">تسجيل تحويل إلى {payoutFor?.club_name}</Text>}
+                    size="lg"
+                    centered
+                    zIndex={500}
+                >
+                    {payoutFor && (
+                        <Stack spacing="sm">
+                            <Paper p="sm" radius="md" bg="cyan.0">
+                                <Group position="apart">
+                                    <Text size="sm" color="gray.7">المتبقي للنادي الآن{mode === "test" ? " (تجريبي)" : ""}</Text>
+                                    <Text weight={700} color="cyan.8">{formatOmr(payoutFor.balance)}</Text>
+                                </Group>
+                            </Paper>
+
+                            <Group grow align="flex-start">
+                                <NumberInput
+                                    label="المبلغ المحوَّل"
+                                    description="ما وصل حساب النادي"
+                                    precision={3} min={0} step={1} hideControls
+                                    value={amount}
+                                    onChange={(value) => setAmount(value)}
+                                    rightSection={<Text size="xs" color="gray.5" pr={8}>ر.ع</Text>}
+                                    rightSectionWidth={40}
+                                />
+                                <NumberInput
+                                    label="المخصوم"
+                                    description="عمولة البوابة أو رسوم البنك"
+                                    precision={3} min={0} step={0.5} hideControls
+                                    value={fees}
+                                    onChange={(value) => setFees(value)}
+                                    rightSection={<Text size="xs" color="gray.5" pr={8}>ر.ع</Text>}
+                                    rightSectionWidth={40}
+                                />
                             </Group>
-                        </Paper>
+                            <Group position="apart">
+                                <Button
+                                    size="xs" variant="light"
+                                    onClick={() => setAmount(wholeBalance(payoutFor.balance, fees))}
+                                >
+                                    المتبقي كله
+                                </Button>
+                                <Text size="xs" color={after < 0 ? "red.7" : "gray.6"}>
+                                    يبقى للنادي بعد هذا التحويل: {formatOmr(after)}
+                                </Text>
+                            </Group>
 
-                        <Group grow align="flex-start">
-                            <NumberInput
-                                label="المبلغ المحوَّل"
-                                description="ما وصل حساب النادي"
-                                precision={3} min={0} step={1} hideControls
-                                value={amount}
-                                onChange={(value) => setAmount(value)}
-                                rightSection={<Text size="xs" color="gray.5" pr={8}>ر.ع</Text>}
-                                rightSectionWidth={40}
+                            <TextInput
+                                label="تاريخ التحويل"
+                                description="بتوقيت عُمان — لا يكون بعد اليوم"
+                                type="date"
+                                value={day}
+                                max={today}
+                                onChange={(event) => setDay(event.currentTarget.value)}
+                                styles={{ input: { direction: "ltr", textAlign: "right" } }}
                             />
-                            <NumberInput
-                                label="المخصوم"
-                                description="عمولة البوابة أو رسوم البنك"
-                                precision={3} min={0} step={0.5} hideControls
-                                value={fees}
-                                onChange={(value) => setFees(value)}
-                                rightSection={<Text size="xs" color="gray.5" pr={8}>ر.ع</Text>}
-                                rightSectionWidth={40}
+                            <TextInput
+                                label="رقم الحوالة"
+                                placeholder="الرقم المرجعي في كشف البنك"
+                                maxLength={64}
+                                value={reference}
+                                onChange={(event) => setReference(event.currentTarget.value)}
                             />
-                        </Group>
-                        <Group position="apart">
-                            <Button
-                                size="xs" variant="light"
-                                onClick={() => setAmount(wholeBalance(payoutFor.balance, fees))}
-                            >
-                                المتبقي كله
-                            </Button>
-                            <Text size="xs" color={after < 0 ? "red.7" : "gray.6"}>
-                                يبقى للنادي بعد هذا التحويل: {formatOmr(after)}
+                            <Textarea
+                                label="ملاحظة"
+                                placeholder="مثال: تحويل مستحقات شهر ديسمبر"
+                                maxLength={255}
+                                minRows={2}
+                                value={note}
+                                onChange={(event) => setNote(event.currentTarget.value)}
+                            />
+                            <FileInput
+                                label="صورة الحوالة أو PDF"
+                                placeholder="اختر ملفاً (اختياري)"
+                                accept="image/png,image/jpeg,application/pdf"
+                                icon={<IconPaperclip size={16} />}
+                                clearable
+                                value={attachment}
+                                onChange={setAttachment}
+                            />
+
+                            {payoutError && (
+                                <Alert color="red" radius="md" icon={<IconAlertTriangle size={18} />}>{payoutError}</Alert>
+                            )}
+
+                            <Text size="xs" color="gray.6">
+                                يُبلَّغ النادي بالتحويل، ويظهر في «كشف الدفع الإلكتروني» عنده. والتحويل لا يُحذف: إن سُجّل خطأً أُلغي بسببه.
                             </Text>
-                        </Group>
 
-                        <TextInput
-                            label="تاريخ التحويل"
-                            description="بتوقيت عُمان — لا يكون بعد اليوم"
-                            type="date"
-                            value={day}
-                            max={today}
-                            onChange={(event) => setDay(event.currentTarget.value)}
-                            styles={{ input: { direction: "ltr", textAlign: "right" } }}
-                        />
-                        <TextInput
-                            label="رقم الحوالة"
-                            placeholder="الرقم المرجعي في كشف البنك"
-                            maxLength={64}
-                            value={reference}
-                            onChange={(event) => setReference(event.currentTarget.value)}
-                        />
-                        <Textarea
-                            label="ملاحظة"
-                            placeholder="مثال: تحويل مستحقات شهر ديسمبر"
-                            maxLength={255}
-                            minRows={2}
-                            value={note}
-                            onChange={(event) => setNote(event.currentTarget.value)}
-                        />
-                        <FileInput
-                            label="صورة الحوالة أو PDF"
-                            placeholder="اختر ملفاً (اختياري)"
-                            accept="image/png,image/jpeg,application/pdf"
-                            icon={<IconPaperclip size={16} />}
-                            clearable
-                            value={attachment}
-                            onChange={setAttachment}
-                        />
-
-                        {payoutError && (
-                            <Alert color="red" radius="md" icon={<IconAlertTriangle size={18} />}>{payoutError}</Alert>
-                        )}
-
-                        <Text size="xs" color="gray.6">
-                            يُبلَّغ النادي بالتحويل، ويظهر في «كشف الدفع الإلكتروني» عنده. والتحويل لا يُحذف: إن سُجّل خطأً أُلغي بسببه.
-                        </Text>
-
-                        <Group position="left" spacing="sm" mt="xs">
-                            <Button leftIcon={<IconArrowsExchange size={16} />} loading={adding} onClick={onSavePayout}>
-                                تسجيل التحويل
-                            </Button>
-                            <Button variant="default" onClick={() => setPayoutFor(null)}>إلغاء</Button>
-                        </Group>
-                    </Stack>
-                )}
-            </Modal>
+                            <Group position="left" spacing="sm" mt="xs">
+                                <Button leftIcon={<IconArrowsExchange size={16} />} loading={adding} onClick={onSavePayout}>
+                                    تسجيل التحويل
+                                </Button>
+                                <Button variant="default" onClick={() => setPayoutFor(null)}>إلغاء</Button>
+                            </Group>
+                        </Stack>
+                    )}
+                </Modal>
+            )}
 
             {/* إلغاء تحويل */}
-            <Modal
-                opened={Boolean(cancelling)}
-                onClose={() => setCancelling(null)}
-                title={<Text weight={700} color="gray.8">إلغاء تحويل</Text>}
-                centered
-                zIndex={500}
-            >
-                {cancelling && (
-                    <Stack spacing="sm">
-                        <Group spacing={8} noWrap align="flex-start">
-                            <IconAlertTriangle size={18} color="#e03131" style={{ flexShrink: 0 }} />
-                            <Text size="sm" color="gray.7">
-                                يُلغى تحويل {formatOmr(cancelling.amount)} بتاريخ {cancelling.transferred_at}
-                                {cancelling.bank_reference ? ` (رقم الحوالة ${cancelling.bank_reference})` : ""}، ويعود مبلغه ومخصومه إلى
-                                رصيد النادي. يبقى في السجلّ بسببه، ويُبلَّغ النادي.
-                            </Text>
-                        </Group>
-                        <Textarea
-                            label="سبب الإلغاء"
-                            placeholder="مثال: سُجّل مرتين"
-                            withAsterisk
-                            minRows={2}
-                            maxLength={255}
-                            value={reason}
-                            onChange={(event) => setReason(event.currentTarget.value)}
-                        />
-                        <Group position="left" spacing="sm" mt="xs">
-                            <Button color="red" leftIcon={<IconX size={16} />} loading={cancellingNow} onClick={onCancelPayout}>
-                                تأكيد الإلغاء
-                            </Button>
-                            <Button variant="default" onClick={() => setCancelling(null)}>رجوع</Button>
-                        </Group>
-                    </Stack>
-                )}
-            </Modal>
+            {/* يُركَّب حين يُفتح وحده: انظر نافذة التحويل. */}
+            {Boolean(cancelling) && (
+                <Modal
+                    opened={Boolean(cancelling)}
+                    onClose={() => setCancelling(null)}
+                    title={<Text weight={700} color="gray.8">إلغاء تحويل</Text>}
+                    centered
+                    zIndex={500}
+                >
+                    {cancelling && (
+                        <Stack spacing="sm">
+                            <Group spacing={8} noWrap align="flex-start">
+                                <IconAlertTriangle size={18} color="#e03131" style={{ flexShrink: 0 }} />
+                                <Text size="sm" color="gray.7">
+                                    يُلغى تحويل {formatOmr(cancelling.amount)} بتاريخ {cancelling.transferred_at}
+                                    {cancelling.bank_reference ? ` (رقم الحوالة ${cancelling.bank_reference})` : ""}، ويعود مبلغه ومخصومه إلى
+                                    رصيد النادي. يبقى في السجلّ بسببه، ويُبلَّغ النادي.
+                                </Text>
+                            </Group>
+                            <Textarea
+                                label="سبب الإلغاء"
+                                placeholder="مثال: سُجّل مرتين"
+                                withAsterisk
+                                minRows={2}
+                                maxLength={255}
+                                value={reason}
+                                onChange={(event) => setReason(event.currentTarget.value)}
+                            />
+                            <Group position="left" spacing="sm" mt="xs">
+                                <Button color="red" leftIcon={<IconX size={16} />} loading={cancellingNow} onClick={onCancelPayout}>
+                                    تأكيد الإلغاء
+                                </Button>
+                                <Button variant="default" onClick={() => setCancelling(null)}>رجوع</Button>
+                            </Group>
+                        </Stack>
+                    )}
+                </Modal>
+            )}
         </Box>
     );
 };
