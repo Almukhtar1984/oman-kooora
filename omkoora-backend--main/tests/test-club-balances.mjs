@@ -1,17 +1,24 @@
-// أرصدة الأندية من الدفع الإلكتروني (2026-12-25).
+// أرصدة الأندية من الدفع الإلكتروني (2026-12-25، وضُبطت 2026-12-29).
 //
 // الحساب المحض أولاً (بالبيسة، وما يُحتسب وما يُنظر فيه، وفحص التحويل)، ثم المخطط
 // الحقيقي بحرّاسه فوق قاعدةٍ في الذاكرة: من يقرأ الأرصدة والكشف، ومن يسجّل التحويل
-// ويلغيه، وأن الرصيد لا يُتجاوز ولا يختلط التجريبي بالحقيقي.
+// ويلغيه، وأن الرصيد لا يُتجاوز ولا يختلط التجريبي بالحقيقي. وآخر الملف: الرصيد ما وصل
+// حساب المنصة لرسوم النادي وحده، بحساب الدفعة وقت دفعها لا بالتوجيه الحالي ولا بالمفتاح، والترحيل.
 //
 //   node tests/test-club-balances.mjs
+
+import fs from "node:fs";
 
 import { memoryServer } from "./support/memoryServer.mjs";
 import { accessWorld } from "./support/accessWorld.mjs";
 
+process.env.AI_ENC_KEY = "club-balances-tests-only";
+
 const server = await memoryServer();
 const L = await import("../src/Helpers/clubLedger.mjs");
 const { muscatDate } = await import("../src/Helpers/omanTime.mjs");
+const PA = await import("../src/Helpers/paymentAccounts.mjs");
+const { encryptSecret } = await import("../src/Helpers/Secrets.mjs");
 
 const A = "club-a", B = "club-b";
 // إلى حساب المنصة بوضعه (2026-12-29: الرصيد ما وصل حساب المنصة لرسوم النادي وحده — آخر الملف).
@@ -235,6 +242,58 @@ title("ما في حساب المنصة لرسوم النادي وحده");
     check("استُرجعت 25.5 بعد احتسابها: المحصّل 2 والمتبقي 1", [after?.ledger.collected, after?.ledger.balance], [2, 1]);
     const r = await server.ask(world.context("owner"), ADD, { content: { id_club: A, amount: 5, transferred_at: today } });
     check("ولا يُسجَّل تحويلٌ أكبر من المتبقي بعد الاسترجاع", r.error?.code, "PAYOUT_EXCEEDS_BALANCE");
+}
+
+// مصدر الحساب payment_transactions.id_account — الحساب الذي بدأت عليه الدفعة — لا التوجيه الحالي ولا حالة
+// مفتاح «ربط حسابات الأندية». فتبديل المفتاح بعد الدفع لا ينقل مالاً بين الرصيد وحساب النادي.
+title("بحساب الدفعة وقت دفعها، لا بالتوجيه الحالي ولا بالمفتاح");
+{
+    const account = (id, mode, owner) => ({
+        id, provider: "paymob", mode, ...owner, secret_key: encryptSecret(`omn_sk_${mode}_SECRET${id}SECRET`),
+        public_key: `omn_pk_${mode}_PUBLIC${id}PUBLIC`, hmac_secret: encryptSecret(`HMAC${id}HMAC`), api_key: encryptSecret(`APIKEY${id}`),
+        integration_card: "4097558", integration_omannet: null, active: true, suspended: false, last_test_ok: true, last_tested_at: new Date(),
+    });
+    const PLATFORM_LIVE = PA.platformAccountId("live");
+    const CLUB_LIVE = PA.entityAccountId("club", A, "live");
+    const accounts = [
+        account(PLATFORM_LIVE, "live", { owner_type: "platform", id_club: null, id_team: null }),
+        account(CLUB_LIVE, "live", PA.ownerColumns("club", A)),
+    ];
+    const base = seed();
+    // دفعتان: الأولى إلى المنصة والمفتاح مطفأ، والثانية إلى حساب النادي والمفتاح مفعّل.
+    const transactions = [
+        ...base.PaymentTransaction,
+        tx({ id: "tx-then-platform", id_payment: "claim-1", amount: "6.000", amount_minor: 6000, id_account: PLATFORM_LIVE, attention: "second_charge", gateway_txn_id: "9201" }),
+        tx({ id: "tx-then-club", id_payment: "claim-1", amount: "8.000", amount_minor: 8000, id_account: CLUB_LIVE, attention: "second_charge", gateway_txn_id: "9202" }),
+    ];
+    const view = async (club) => {
+        server.load({
+            ...base, PaymentTransaction: transactions, PaymentGatewayAccount: accounts,
+            PaymentSetting: [{ id: "default", club_accounts_enabled: club, team_accounts_enabled: false }],
+        });
+        const routed = (await PA.accountForClub(A))?.id;
+        const ledger = (await server.ask(world.context("owner"), BALANCES, {})).data?.clubBalances?.clubs.find((c) => c.id_club === A)?.ledger;
+        const seen = (await server.ask(world.context("manager-a"), STATEMENT, {})).data?.clubStatement?.payments.map((p) => p.id) || [];
+        return { routed, ledger, platform: seen.includes("tx-then-platform"), club: seen.includes("tx-then-club") };
+    };
+    const off = await view(false), on = await view(true);
+    check("التوجيه الحالي يتبدّل بالمفتاح: مطفأً إلى المنصة، ومفعّلاً إلى حساب النادي", [off.routed, on.routed], [PLATFORM_LIVE, CLUB_LIVE]);
+    check("والرصيد لا يتبدّل: 27.5 + 6 ما دُفع إلى المنصة، ولا 8 حساب النادي — في الحالين",
+        [off.ledger?.collected, on.ledger?.collected, off.ledger?.balance, on.ledger?.balance], [33.5, 33.5, 32.5, 32.5]);
+    check("والكشف كذلك: ما دُفع إلى المنصة فيه، وما دُفع إلى حساب النادي ليس فيه — في الحالين",
+        [off.platform, on.platform, off.club, on.club], [true, true, false, false]);
+}
+
+title("الترحيل");
+{
+    const sql = fs.readFileSync(new URL("../deploy/sql/2026-12-29_club_payouts.sql", import.meta.url), "utf8").replace(/^--.*$/gm, "");
+    check("جدول التحويلات يُنشأ إن لم يوجد، بلا id_team، ولا صفّ يُكتب", [
+        /CREATE TABLE IF NOT EXISTS club_payouts/.test(sql), /\bid_team\b/.test(sql), /\b(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql),
+    ], [true, false, false]);
+    check("والفهرس على ناديها إن لم يوجد، ولا يُعاد اسم فهرسٍ قائم بأعمدةٍ أخرى", [
+        /INDEX_NAME = 'idx_payment_transactions_club'/.test(sql), /idx_payment_transactions_account/.test(sql),
+    ], [true, false]);
+    check("وملف 2026-12-25 الذي لم يُنشر لم يُنقل", fs.existsSync(new URL("../deploy/sql/2026-12-25_club_payouts.sql", import.meta.url)), false);
 }
 
 done();

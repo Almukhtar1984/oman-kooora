@@ -121,6 +121,9 @@ const PaymentGateway = () => {
         .sort((a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, "ar"));
     const savedClubId = account?.id_club ? String(account.id_club) : null;
     const savedClubName = clubs.find((club: { value: string }) => club.value === savedClubId)?.label;
+    // النادي المحصور به الوضع التجريبي — يدفع بالمال الحقيقي حين يُفعَّل الحقيقي (المفعّل واحد).
+    const trialClubId = gateway?.accounts?.find((item: any) => item.mode === "test")?.id_club;
+    const trialClubName = trialClubId ? clubs.find((club: { value: string }) => club.value === String(trialClubId))?.label : undefined;
     const [savingClub, setSavingClub] = useState(false);
 
     const run = async (work: () => Promise<string | undefined>, fallback: string) => {
@@ -407,11 +410,22 @@ const PaymentGateway = () => {
             >
                 <Stack spacing="sm">
                     {confirming?.kind === "live" ? (
-                        <Text size="sm">
-                            تُدفع إلى حساب المنصة في Paymob بالمال الحقيقي رسومُ الأندية
-                            {gateway?.club_accounts_enabled ? "، إلا نادياً ربط حسابه وفعّله" : ""}، ويتوقف الوضع التجريبي. ولا تُدفع إليه
-                            تحصيلات الفرق.
-                        </Text>
+                        <>
+                            <Text size="sm">
+                                تُدفع إلى حساب المنصة في Paymob بالمال الحقيقي رسومُ الأندية
+                                {gateway?.club_accounts_enabled ? "، إلا نادياً ربط حسابه وفعّله" : ""}، ويتوقف الوضع التجريبي. ولا تُدفع إليه
+                                تحصيلات الفرق.
+                            </Text>
+                            {/* المفعّل وضعٌ واحد: لا يبقى لنادي التجربة وضعٌ تجريبي (Helpers/paymentAccounts.platformAccountFor). */}
+                            <Alert icon={<IconAlertTriangle size={18} />} color="orange" radius="md" title="النادي التجريبي سيدفع بالمال الحقيقي كذلك">
+                                <Text size="sm">
+                                    {trialClubName
+                                        ? `فرق «${trialClubName}» التي تجرّب الآن تدفع رسومها بالمال الحقيقي مثل باقي الأندية، ولا يبقى دفعٌ تجريبي.`
+                                        : "من كان يجرّب الدفع يدفع الآن بالمال الحقيقي مثل باقي الأندية، ولا يبقى دفعٌ تجريبي."}
+                                    {" "}فلا تُكمل تجربةً بعد التفعيل إلا بمالٍ حقيقي.
+                                </Text>
+                            </Alert>
+                        </>
                     ) : confirming ? (
                         <Text size="sm">
                             {(() => {

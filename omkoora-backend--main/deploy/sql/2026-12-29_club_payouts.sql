@@ -2,8 +2,9 @@
 --
 -- رسوم الأندية تُدفع مبدئياً إلى حساب المنصة في Paymob (قرار صاحب المنصة 2026-12-29)، وتحوّل إدارة المنصة لكل
 -- نادٍ ما تحصّل له. هذا الجدول يحفظ كل تحويل: مبلغه، وما خُصم معه (عمولة البوابة أو رسوم البنك)، وتاريخه ورقم
--- الحوالة وصورتها. والرصيد يُحسب: ما دُفع إلى حساب المنصة لمطالبات النادي (payment_transactions، id_account
--- لحساب المنصة) ناقص المحوَّل والمخصوم. وللأندية وحدها: تحصيلات الفرق إلى حساب الفريق (شرط العميل 2026-12-24).
+-- الحوالة وصورتها. والرصيد يُحسب: ما دُفع إلى حساب المنصة لمطالبات النادي (payment_transactions.id_account —
+-- الحساب الذي بدأت عليه الدفعة، لا التوجيه الحالي ولا حالة المفتاح) ناقص المحوَّل والمخصوم. وللأندية وحدها:
+-- تحصيلات الفرق إلى حساب الفريق (شرط العميل 2026-12-24).
 --
 -- club_payouts — لا يُحذف منه صف: التحويل المسجَّل خطأً يُلغى بسببه ويبقى.
 --                mode يفصل تحويلات التجربة عن المال الحقيقي.
@@ -31,17 +32,11 @@ CREATE TABLE IF NOT EXISTS club_payouts (
     KEY idx_club_payouts_club (id_club, mode, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- الأرصدة تقرأ المعاملات المدفوعة بحسابها ووضعها، والكشف بناديها.
+-- الكشف يقرأ المعاملات المدفوعة بناديها ووضعها. والأرصدة بحساب المنصة يكفيها idx_payment_transactions_account
+-- (id_account, status, paid_at) من 2026-12-27_entity_payment_accounts.sql.
 SET @has_idx := (SELECT COUNT(*) FROM information_schema.STATISTICS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payment_transactions' AND INDEX_NAME = 'idx_payment_transactions_club');
 SET @sql := IF(@has_idx = 0,
     'ALTER TABLE payment_transactions ADD KEY idx_payment_transactions_club (id_club, mode, status)',
-    'SELECT 1');
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
-
-SET @has_idx := (SELECT COUNT(*) FROM information_schema.STATISTICS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payment_transactions' AND INDEX_NAME = 'idx_payment_transactions_account');
-SET @sql := IF(@has_idx = 0,
-    'ALTER TABLE payment_transactions ADD KEY idx_payment_transactions_account (id_account, mode, status)',
     'SELECT 1');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
