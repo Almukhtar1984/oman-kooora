@@ -9,7 +9,6 @@ import useStore from "../store/useStore";
 import { ExpenseTable } from "../components/Tables";
 import { UpdateExpenseModal, AddExpenseModal, DeleteExpenseModal, MemberAccountsModal } from "../components/Modal";
 import { useDisclosure } from "@mantine/hooks";
-import { PaymentHandler } from "../thawani/index";
 import {Filter,Calendar,Refresh} from "tabler-icons-react";
 import {DateInput} from "@mantine/dates";
 import dayjs from "dayjs";
@@ -147,18 +146,6 @@ export default function Expenses() {
         />
 
         <Group>
-            {/* Payment Handler */}
-            <PaymentHandler
-                Amount={22}
-                idTeam={userData?.person?.member?.team?.id}
-                clientReferenceId={"dsdsds"}
-                customerName={"paymentProps.customerName"}
-                productsName={"paymentProps.productsName"}
-                unitAmount={2}
-                quantity={2}
-                orderId={11}
-            />
-
             {/* التنزيل يأخذ ما في الجدول الآن — بعد البحث وتصفية التاريخ — ومعه ملخّصه. */}
             <Menu position="bottom-end" width={200}>
                 <Menu.Target>
