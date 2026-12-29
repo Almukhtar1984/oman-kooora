@@ -106,3 +106,16 @@ export const SignEFormMutation = gql`
         }
     }
 `;
+
+// «يقبل استمارة العضوية الإلكترونية بدل الورقة» — خيار النادي في «مرفقات تسجيل العضو» (2026-12-29).
+export const MemberEFormAcceptedQuery = gql`
+    query MemberEFormAccepted {
+        memberEFormAccepted
+    }
+`;
+
+export const SetMemberEFormAcceptedMutation = gql`
+    mutation SetMemberEFormAccepted($accepted: Boolean!) {
+        setMemberEFormAccepted(accepted: $accepted)
+    }
+`;

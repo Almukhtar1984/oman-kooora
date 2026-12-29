@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { buildEForm, buildSavedEForm, eFormHtml, savedWatermark, showsSlotSignature } from "../../lib/helpers/eForms";
+import { buildEForm, buildSavedEForm, byFormOrder, eFormHtml, savedWatermark, showsSlotSignature } from "../../lib/helpers/eForms";
+import { MEMBERSHIP_FORM_TEXT } from "../../lib/helpers/membershipFormText";
 
 // الاستمارة المحفوظة الموقّعة (العميل، 2026-12-20): القالب منفصلٌ عن التوقيع — الخانة تُعرف
 // بمفتاحها، فيُطبع توقيع كل جهةٍ في خانتها، وما لم يُوقَّع خطٌّ فارغ يُوقَّع باليد.
@@ -57,5 +58,33 @@ describe("الطباعة الموقّعة", () => {
         expect(savedWatermark("cancelled")).toBe("ملغاة");
         expect(savedWatermark("active")).toBeNull();
         expect(eFormHtml(saved.form, saved.data, {}, { watermark: "ملغاة" })).toContain('class="watermark">ملغاة');
+    });
+});
+
+// «استمارة طلب العضوية» (المالك، 2026-12-29): تُملأ من الطلب، ونصّها في مكانٍ واحد بإصداره.
+describe("استمارة طلب العضوية", () => {
+    const snapshot = JSON.stringify({
+        player: { person: { first_name: "أ", second_name: "ب", third_name: "ج", tribe: "د", card_number: "c-1", phone: "9", date_birth: "2001-02-03" } },
+        member: { gender: "female" }, club: { name: "النادي" }, team: { name: "الفريق" }, date: "2026-12-29",
+    });
+
+    it("تُقرأ بقالبها v1: الاسم مفصّلاً والجنس، وخانتا الفريق والنادي بعد توقيع مقدّم الطلب", () => {
+        const { form } = buildSavedEForm("v1", "membership", snapshot);
+        expect(form.title).toBe(MEMBERSHIP_FORM_TEXT.v1.title);
+        const rows = Object.fromEntries(form.sections[0].rows);
+        expect([rows["الاسم الأول"], rows["الاسم الثاني"], rows["القبيلة"], rows["الجنس"], rows["تاريخ الميلاد"]])
+            .toEqual(["أ", "ب", "د", "أنثى", "2001/02/03"]);
+        expect(form.slots.map((slot) => slot.key)).toEqual(["hand", "team_from", "club"]);
+        expect(form.paragraphs[0]).toContain("النادي");
+    });
+
+    it("ونصٌّ آخر يُمرَّر قالباً جديداً دون أن يمسّ غيرها", () => {
+        const v2 = { ...MEMBERSHIP_FORM_TEXT.v1, title: "نصٌّ معتمد" };
+        expect(buildEForm("membership", JSON.parse(snapshot), { membership: v2 }).title).toBe("نصٌّ معتمد");
+        expect(buildEForm("guardian", JSON.parse(snapshot), { membership: v2 }).title).toBe("موافقة ولي الأمر");
+    });
+
+    it("واستمارات الطلب الواحد: العضوية أولاً ثم ولي الأمر", () => {
+        expect(["guardian", "membership"].sort(byFormOrder)).toEqual(["membership", "guardian"]);
     });
 });

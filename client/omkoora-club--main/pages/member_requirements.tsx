@@ -1,11 +1,13 @@
-import {ActionIcon, Alert, Box, Button, Container, Group, Paper, Stack, Text, TextInput, Title} from "@mantine/core";
+import {ActionIcon, Alert, Box, Button, Container, Group, Paper, Stack, Switch, Text, TextInput, Title} from "@mantine/core";
 import {ArrowRight, InfoCircle, Paperclip, Plus, Trash} from "tabler-icons-react";
 import Head from "next/head";
 import Link from "next/link";
 import React, {useEffect, useState} from "react";
 import {Notyf} from "notyf";
 
-import {useMemberAttachmentRequirements, useSetMemberAttachmentRequirements} from "../graphql";
+import {
+    useMemberAttachmentRequirements, useMemberEFormAccepted, useSetMemberAttachmentRequirements, useSetMemberEFormAccepted,
+} from "../graphql";
 import DataState from "../components/Loading/DataState";
 import {
     MAX_REQUIREMENTS, MAX_REQUIREMENT_LENGTH, cleanRequirements, requirementsChanged,
@@ -20,6 +22,11 @@ import {
 export default function MemberRequirements() {
     const {data, loading} = useMemberAttachmentRequirements();
     const [save, {loading: saving}] = useSetMemberAttachmentRequirements();
+    // «يقبل الاستمارة الإلكترونية بدل الورقة» (المالك، 2026-12-29): خيارٌ لا يُفرض — أحد الأندية
+    // رفض طلباً لأن توقيع رئيس الفريق كان صورةً لا بالقلم.
+    const {data: eformData, loading: eformLoading} = useMemberEFormAccepted();
+    const [saveEForm, {loading: savingEForm}] = useSetMemberEFormAccepted();
+    const eformAccepted = Boolean(eformData?.memberEFormAccepted);
     const saved: string[] = data?.memberAttachmentRequirements || [];
     const [items, setItems] = useState<string[]>([]);
 
@@ -28,6 +35,14 @@ export default function MemberRequirements() {
     const clean = cleanRequirements(items);
     const changed = requirementsChanged(saved, items);
     const notyf = () => new Notyf({position: {x: "right", y: "bottom"}});
+
+    const onToggleEForm = (accepted: boolean) => {
+        saveEForm({variables: {accepted}})
+            .then(() => notyf().success(accepted
+                ? "تُقبل استمارة العضوية الإلكترونية الموقّعة بدل الورقة"
+                : "تُطلب الورقة المرفوعة كما كانت — والإلكترونية تصدر مع الطلب"))
+            .catch((e: any) => notyf().error({message: e?.graphQLErrors?.[0]?.message || "تعذّر الحفظ", duration: 8000}));
+    };
 
     const onSave = () => {
         save({variables: {items: clean}})
@@ -54,6 +69,23 @@ export default function MemberRequirements() {
                     يظهر كل بندٍ للفريق في نافذة التسجيل بحقلٍ مستقل، ولا يُرسل الطلب حتى يُرفق له ملف.
                     وتبقى للفريق «مرفقات أخرى» يكتب اسم كلٍّ منها.
                 </Alert>
+
+                <Paper withBorder radius="md" p="lg" mb="md">
+                    <Stack spacing={6}>
+                        <Switch
+                            checked={eformAccepted}
+                            disabled={(eformLoading && !eformData) || savingEForm}
+                            onChange={(event) => onToggleEForm(event.currentTarget.checked)}
+                            label="يقبل النادي «استمارة طلب العضوية» الإلكترونية بدل الورقة المرفوعة"
+                        />
+                        <Text size="xs" color="dimmed">
+                            كل طلب «تسجيل عضو جديد» تصدر معه استمارة طلب العضوية إلكترونياً، مملوءةً من بياناته، ويوقّعها
+                            مفوَّض الفريق ثم النادي من «الاستمارات». {eformAccepted
+                                ? "والورقة اختيارية للفريق: تكفي الإلكترونية الموقّعة."
+                                : "وتبقى الورقة المرفوعة مطلوبة من الفريق كما كانت — حتى تختار قبول الإلكترونية بدلها."}
+                        </Text>
+                    </Stack>
+                </Paper>
 
                 <DataState loading={loading && !data} empty={false} variant="rows" loadingLabel="جارٍ تحميل المرفقات المطلوبة">
                     <Paper withBorder radius="md" p="lg">

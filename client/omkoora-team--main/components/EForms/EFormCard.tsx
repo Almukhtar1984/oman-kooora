@@ -7,6 +7,7 @@ import { EFORM_STATUS_BADGES, EFORM_STATUS_COLORS } from "../../lib/helpers/eFor
 
 export type EFormCardView = {
     id: string;
+    form_type?: string | null;
     form_label?: string | null;
     serial?: string | null;
     version?: number | null;

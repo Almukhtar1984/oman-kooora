@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
     saved: [] as string[],
     save: vi.fn(),
+    eform: false,
+    saveEForm: vi.fn(),
     notyfSuccess: vi.fn(),
     notyfError: vi.fn(),
 }));
@@ -16,6 +18,8 @@ const h = vi.hoisted(() => ({
 vi.mock("../../graphql", () => ({
     useMemberAttachmentRequirements: () => ({ data: { memberAttachmentRequirements: h.saved }, loading: false }),
     useSetMemberAttachmentRequirements: () => [h.save, { loading: false }],
+    useMemberEFormAccepted: () => ({ data: { memberEFormAccepted: h.eform }, loading: false }),
+    useSetMemberEFormAccepted: () => [h.saveEForm, { loading: false }],
 }));
 
 vi.mock("notyf", () => ({
@@ -35,7 +39,28 @@ const renderPage = () => render(
 beforeEach(() => {
     vi.clearAllMocks();
     h.saved = [];
+    h.eform = false;
     h.save.mockResolvedValue({ data: { setMemberAttachmentRequirements: [] } });
+    h.saveEForm.mockResolvedValue({ data: { setMemberEFormAccepted: true } });
+});
+
+describe("الاستمارة الإلكترونية بدل الورقة (2026-12-29)", () => {
+    it("لا افتراضاً: الورقة مطلوبة، والخيار يُحفظ حين يُختار", async () => {
+        renderPage();
+        const toggle = screen.getByRole("switch", { name: /يقبل النادي «استمارة طلب العضوية» الإلكترونية/ });
+        expect(toggle).not.toBeChecked();
+        expect(screen.getByText(/وتبقى الورقة المرفوعة مطلوبة من الفريق/)).toBeInTheDocument();
+        fireEvent.click(toggle);
+        await waitFor(() => expect(h.saveEForm).toHaveBeenCalledWith({ variables: { accepted: true } }));
+        await waitFor(() => expect(h.notyfSuccess).toHaveBeenCalled());
+    });
+
+    it("وحين يقبلها النادي يقال للفريق إن الورقة اختيارية", () => {
+        h.eform = true;
+        renderPage();
+        expect(screen.getByRole("switch", { name: /يقبل النادي/ })).toBeChecked();
+        expect(screen.getByText(/والورقة اختيارية للفريق/)).toBeInTheDocument();
+    });
 });
 
 describe("مرفقات تسجيل العضو (النادي)", () => {

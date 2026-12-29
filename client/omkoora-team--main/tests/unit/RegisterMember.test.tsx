@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
     register: vi.fn(),
     requirements: [] as string[],
+    eform: false,
     notyfSuccess: vi.fn(),
     notyfError: vi.fn(),
 }));
@@ -17,6 +18,7 @@ vi.mock("../../graphql", () => ({
     AllAssembly: { kind: "Document", definitions: [] },
     useRegisterMember: () => [h.register, { loading: false }],
     useMemberAttachmentRequirements: () => ({ data: { memberAttachmentRequirements: h.requirements } }),
+    useMemberEFormAccepted: () => ({ data: { memberEFormAccepted: h.eform } }),
 }));
 
 vi.mock("notyf", () => ({
@@ -82,6 +84,7 @@ const send = () => fireEvent.click(screen.getByRole("button", { name: "إرسا�
 beforeEach(() => {
     vi.clearAllMocks();
     h.requirements = [];
+    h.eform = false;
     h.register.mockResolvedValue({ data: { registerMember: { id: "a1", status: "waiting_club" } } });
 });
 
@@ -125,6 +128,17 @@ describe("نافذة «تسجيل عضو جديد»", () => {
         send();
         expect(await screen.findByText("أرفق استمارة طلب العضوية")).toBeInTheDocument();
         expect(h.register).not.toHaveBeenCalled();
+    });
+
+    // النادي يقبل «استمارة طلب العضوية» الإلكترونية بدل الورقة (2026-12-29).
+    it("sends without the paper form when the club accepts the electronic one", async () => {
+        h.eform = true;
+        renderModal();
+        expect(screen.getByText(/اختيارية: يقبل النادي الإلكترونية/)).toBeInTheDocument();
+        fillMember();
+        send();
+        await waitFor(() => expect(h.register).toHaveBeenCalled());
+        expect(h.register.mock.calls[0][0].variables.content.membership_form).toBeNull();
     });
 
     it("asks an adult for no guardian's undertaking", () => {

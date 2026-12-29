@@ -5,6 +5,7 @@ import { Button, Stack, Text } from "@mantine/core";
 import { Notyf } from "notyf";
 
 import { useRequestEForms } from "../../graphql";
+import { byFormOrder } from "../../lib/helpers/eForms";
 import EFormCard, { EFormCardView } from "./EFormCard";
 import EFormViewModal from "./EFormViewModal";
 import SignEFormModal from "./SignEFormModal";
@@ -23,12 +24,13 @@ export const RequestEForms = ({ flow }: Props) => {
 
     const forms: EFormCardView[] = data?.requestEForms || [];
     if (!flow?.id || !forms.length) return null;
-    const live = forms.filter((form) => form.status !== "cancelled");
+    // وللطلب أكثر من استمارة (تسجيل العضو): الحيّة بترتيب نوعها، والملغاة الأحدث أولاً كما جاءت.
+    const live = forms.filter((form) => form.status !== "cancelled").sort((a, b) => byFormOrder(a.form_type, b.form_type));
     const old = forms.filter((form) => form.status === "cancelled");
 
     return (
         <Stack spacing="xs" data-testid="request-eforms">
-            <Text weight={600} size="sm">الاستمارة</Text>
+            <Text weight={600} size="sm">{live.length > 1 ? "الاستمارات" : "الاستمارة"}</Text>
             {live.map((form) => (
                 <EFormCard key={form.id} form={form} onView={(item) => setViewing(item.id)} onSign={setSigning} />
             ))}

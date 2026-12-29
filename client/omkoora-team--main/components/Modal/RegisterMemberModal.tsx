@@ -9,7 +9,7 @@ import {Notyf} from "notyf";
 import TextInput from "../Input/TextInput";
 import Modal, {Props as ModalProps} from "./Modal";
 import MemberAttachmentsFields from "./MemberAttachmentsFields";
-import {AllAssembly, useMemberAttachmentRequirements, useRegisterMember} from "../../graphql";
+import {AllAssembly, useMemberAttachmentRequirements, useMemberEFormAccepted, useRegisterMember} from "../../graphql";
 import {
     DOCUMENT_TYPES, GUARDIAN_AGE, MAX_FILE_MB, needsGuardian, tooBig,
 } from "../../lib/helpers/memberDocuments";
@@ -72,6 +72,9 @@ export const RegisterMemberModal = ({idTeam, onRegistered, ...props}: Props) => 
     const [registerMember, {loading}] = useRegisterMember();
     const {data: requirementsData} = useMemberAttachmentRequirements({skip: !props.opened});
     const requirements = cleanRequirements(requirementsData?.memberAttachmentRequirements || []);
+    // النادي يقبل «استمارة طلب العضوية» الإلكترونية بدل الورقة (2026-12-29): الورقة اختيارية.
+    const {data: eformData} = useMemberEFormAccepted({skip: !props.opened});
+    const eformAccepted = Boolean(eformData?.memberEFormAccepted);
 
     const closeModal = () => {
         form.reset();
@@ -90,7 +93,7 @@ export const RegisterMemberModal = ({idTeam, onRegistered, ...props}: Props) => 
         const big = `الملف أكبر من ${MAX_FILE_MB} ميغابايت`;
         const missing = new Set(missingRequired(requirements, requiredFiles));
         const errors: Record<string, string | null> = {
-            membership_form: !membershipForm ? "أرفق استمارة طلب العضوية" : tooBig(membershipForm) ? big : null,
+            membership_form: !membershipForm && !eformAccepted ? "أرفق استمارة طلب العضوية" : tooBig(membershipForm) ? big : null,
             guardian_form: minor && !guardianForm ? `العضو دون ${GUARDIAN_AGE} سنة — أرفق تعهد ولي الأمر`
                 : tooBig(guardianForm) ? big : null,
         };
@@ -241,8 +244,10 @@ export const RegisterMemberModal = ({idTeam, onRegistered, ...props}: Props) => 
                         <Col span={12} sm={minor ? 6 : 12}>
                             <FileInput
                                 label="استمارة طلب العضوية"
-                                description="PDF أو صورة أو Word"
-                                withAsterisk
+                                description={eformAccepted
+                                    ? "اختيارية: يقبل النادي الإلكترونية — تصدر مع الطلب ويوقّعها مفوَّض الفريق من «الاستمارات»"
+                                    : "PDF أو صورة أو Word"}
+                                withAsterisk={!eformAccepted}
                                 clearable
                                 icon={<Paperclip size={16} />}
                                 accept={DOCUMENT_TYPES}

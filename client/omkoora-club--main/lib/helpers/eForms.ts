@@ -16,7 +16,11 @@
 
 import dayjs from "dayjs";
 
-export type EFormType = "transfer" | "loan" | "resignation" | "guardian";
+import { MEMBERSHIP_FORM_TEXT, MembershipFormText } from "./membershipFormText";
+
+// membership: «استمارة طلب العضوية» (2026-12-29) — تُولَّد من طلب «تسجيل عضو جديد» وحده، فليست
+// في FORM_TYPES (منشئ الاستمارات للاعبين). ونصّها في membershipFormText.ts.
+export type EFormType = "transfer" | "loan" | "resignation" | "guardian" | "membership";
 
 export type EFormPerson = {
     first_name?: string | null;
@@ -45,6 +49,8 @@ export type EFormData = {
     guardianPhone?: string;
     guardianRelation?: string;
     season?: string;
+    // استمارة العضوية: ما تزيده على بيانات الشخص.
+    member?: { gender?: string | null } | null;
     // تاريخ الاستمارة
     date?: string | null;
 };
@@ -55,6 +61,11 @@ export const FORM_TYPES: { type: EFormType; label: string; hint: string }[] = [
     { type: "resignation", label: "استمارة استقالة", hint: "استقالة لاعب من عضوية فريقه" },
     { type: "guardian", label: "موافقة ولي الأمر", hint: "موافقة ولي أمر اللاعب القاصر" },
 ];
+
+// ترتيب استمارات الطلب الواحد: استمارة العضوية أولاً ثم موافقة ولي الأمر (Helpers/eForms.mjs: FORM_ORDER).
+export const FORM_ORDER: EFormType[] = ["membership", "guardian", "transfer", "loan", "resignation"];
+export const byFormOrder = (a?: string | null, b?: string | null) =>
+    FORM_ORDER.indexOf(a as EFormType) - FORM_ORDER.indexOf(b as EFormType);
 
 export const fullName = (person?: EFormPerson | null) =>
     [person?.first_name, person?.second_name, person?.third_name, person?.tribe]
@@ -84,8 +95,41 @@ export type EForm = {
 const withSlots = (form: Omit<EForm, "signatures">): EForm => ({ ...form, signatures: form.slots.map((slot) => slot.label) });
 const hand = (label: string): EFormSlot => ({ key: "hand", label });
 
-/** الاستمارة نصّاً وجداول — بلا صفحة بعد. */
-export const buildEForm = (type: EFormType, data: EFormData): EForm => {
+const GENDERS: Record<string, string> = { male: "ذكر", female: "أنثى" };
+
+/** «استمارة طلب العضوية» بنصٍّ من membershipFormText.ts. */
+const buildMembership = (data: EFormData, text: MembershipFormText): EForm => {
+    const person = data.player?.person;
+    const club = or(data.club?.name);
+    const team = or(data.team?.name || data.player?.team?.name);
+    const { fields } = text;
+    return withSlots({
+        title: text.title,
+        to: text.to(club),
+        subject: text.subject,
+        paragraphs: text.paragraphs({ club, team }),
+        sections: [{
+            title: text.section,
+            rows: [
+                [fields.first_name, or(person?.first_name)],
+                [fields.second_name, or(person?.second_name)],
+                [fields.third_name, or(person?.third_name)],
+                [fields.tribe, or(person?.tribe)],
+                [fields.card_number, or(person?.card_number)],
+                [fields.date_birth, day(person?.date_birth)],
+                [fields.gender, or(GENDERS[String(data.member?.gender || "")] || null)],
+                [fields.phone, or(person?.phone)],
+                [fields.team, team],
+            ],
+        }],
+        slots: [hand(text.hand), { key: "team_from", label: text.team_from }, { key: "club", label: text.club }],
+    });
+};
+
+/** الاستمارة نصّاً وجداول — بلا صفحة بعد. texts: نصوص القالب (v1 افتراضاً). */
+export const buildEForm = (
+    type: EFormType, data: EFormData, texts: { membership: MembershipFormText } = { membership: MEMBERSHIP_FORM_TEXT.v1 },
+): EForm => {
     const person = data.player?.person;
     const name = or(fullName(person));
     const club = or(data.club?.name);
@@ -100,6 +144,8 @@ export const buildEForm = (type: EFormType, data: EFormData): EForm => {
     ];
 
     switch (type) {
+        case "membership":
+            return buildMembership(data, texts.membership);
         case "transfer":
             return withSlots({
                 title: "استمارة انتقال لاعب",
@@ -252,8 +298,14 @@ export const EFORM_STATUS_BADGES: Record<string, string> = {
 /** ما يُكتب فوق نص الاستمارة المحفوظة: «ملغاة» وحدها — والناقصة تُطبع بخطوطها الفارغة. */
 export const savedWatermark = (status?: string | null) => (status === "cancelled" ? "ملغاة" : null);
 
-/** القوالب بأسمائها: v1 هذا الملف. وقالبٌ لا يُعرف يُقرأ بـ v1 — أقرب ما يكون. */
-export const EFORM_TEMPLATES: Record<string, (type: EFormType, data: EFormData) => EForm> = { v1: (type, data) => buildEForm(type, data) };
+/**
+ * القوالب بأسمائها: v1 هذا الملف. وقالبٌ لا يُعرف يُقرأ بـ v1 — أقرب ما يكون.
+ * نصّ استمارة العضوية الجديد حين يصل: v2: (type, data) => buildEForm(type, data, { membership: MEMBERSHIP_FORM_TEXT.v2 })
+ * (membershipFormText.ts يشرح الخطوات الثلاث).
+ */
+export const EFORM_TEMPLATES: Record<string, (type: EFormType, data: EFormData) => EForm> = {
+    v1: (type, data) => buildEForm(type, data, { membership: MEMBERSHIP_FORM_TEXT.v1 }),
+};
 
 /** الاستمارة المحفوظة نصّاً بقالبها من لقطتها. */
 export const buildSavedEForm = (template: string | null | undefined, type: EFormType, snapshot: string | null | undefined) => {
