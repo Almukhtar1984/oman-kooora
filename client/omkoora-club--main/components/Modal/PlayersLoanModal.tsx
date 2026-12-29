@@ -108,7 +108,16 @@ export const PlayersLoanModal = ({data, opened, ...props}: Props) => {
         const { id_team_to, date_end, date_start } = data
         const idTeam = dataPlayer?.player?.team?.id
         const idPlayer = dataPlayer?.player?.id
-       
+        // كما في نسخة الفريق: إعارةٌ بلا نهاية لا يعيد الخادم لاعبها أبداً، وكانت تُكتب بتاريخ اليوم.
+        if (!date_start || !date_end) {
+            notyf.error("حدد تاريخ بداية ونهاية الإعارة");
+            return;
+        }
+        if (dayjs(date_end).isBefore(dayjs(date_start), "day")) {
+            notyf.error("تاريخ النهاية يجب أن يكون بعد تاريخ البداية");
+            return;
+        }
+
         createTransfer({
             variables: {
                 content: {

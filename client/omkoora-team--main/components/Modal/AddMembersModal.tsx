@@ -9,7 +9,7 @@ import {DateInput, DatePicker} from "@mantine/dates";
 import { useForm } from '@mantine/form';
 import dayjs from "dayjs";
 import {Notyf} from "notyf";
-import { dateForSave, parseDate } from "../../lib/helpers/date";
+import { dateForSave, parseDate, membershipStartError } from "../../lib/helpers/date";
 
 type Props = {
     data?: any;
@@ -52,7 +52,9 @@ const init: FormValues = {
 export const AddMembersModal = (props: Props) => {
     const userData = useStore((state: any) => state.userData);
     const form = useForm<FormValues>({
-        initialValues: init
+        initialValues: init,
+        // تاريخ بداية العضوية إلزامي (العمود NOT NULL): يُتحقق منه قبل الإرسال.
+        validate: { membership_date: membershipStartError },
     });
     const [createMember] = useAddMember();
 

@@ -5,6 +5,7 @@ import path from "path";
 import { v4 as UUID } from 'uuid';
 
 import logger from "../../Config/logger.mjs";
+import { loanDatesProblem } from "../../Helpers/loanDates.mjs";
 
 import {Transfer, Players, Team, Club, TechnicalApparatus, RequestPayment, RequestFlowEvent} from '../../Models/index.mjs';
 import { normalizeAmount, PAYMENT_WAITING } from "../../Helpers/clubFees.mjs";
@@ -318,6 +319,12 @@ export const resolvers = {
     Mutation: {
         createTransfer: async (obj, {content}, context, info) =>  {
             await assertMayRequestTransfer(context, content);
+            // طلب الإعارة بتاريخَي بدايةٍ ونهاية، والنهاية بعد البداية — قبل أي كتابة: إعارةٌ بلا
+            // نهاية لا يعيد loanCleanup لاعبها أبداً (Helpers/loanDates.mjs).
+            if (content?.transition_type === "loan") {
+                const problem = loanDatesProblem(content);
+                if (problem) forbid(problem, "LOAN_DATES_INVALID");
+            }
 
             try {
                 const isLoan = content.transition_type === "loan"

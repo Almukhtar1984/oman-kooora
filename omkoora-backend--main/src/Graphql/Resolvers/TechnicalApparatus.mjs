@@ -3,7 +3,7 @@ import sequelize from 'sequelize';
 import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
-import { personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
+import { membershipStartProblem, personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
 
 import {Members, Person, Players, Team, TechnicalApparatus, AttachmentPerson} from '../../Models/index.mjs';
 import {
@@ -105,6 +105,9 @@ export const resolvers = {
         // عامّ: نموذج التسجيل في الموقع، وإضافة عضو جهازٍ فني من اللوحتين.
         createTechnicalApparatus: async (obj, {content}, context, info) =>  {
             await assertMayRegisterInto(context, content?.id_team);
+            // تاريخ بداية العضوية (العمود NOT NULL): يُرفض قبل أي كتابة، لا بعد حفظ الشخص.
+            const startProblem = membershipStartProblem(content, { creating: true });
+            if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
 
             try {
                 const onePerson = await Person.findOne({ where: {card_number: content.person.card_number, phone: content.person.phone} })
@@ -150,6 +153,9 @@ export const resolvers = {
         updateTechnicalApparatus: async (obj, {id, idPerson: asked, content}, context, info) =>  {
             const row = await TechnicalApparatus.findByPk(id);
             await assertRecordScope(context, row);
+            // تاريخ بداية العضوية (العمود NOT NULL): يُرفض قبل أي كتابة، لا بعد حفظ الشخص.
+            const startProblem = membershipStartProblem(content, { creating: false });
+            if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
             keepTeam(context, content, row);
             const idPerson = row ? row.id_person : asked;
 

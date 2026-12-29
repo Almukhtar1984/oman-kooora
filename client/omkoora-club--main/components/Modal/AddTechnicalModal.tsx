@@ -10,7 +10,7 @@ import {DateInput} from "@mantine/dates";
 import { useForm } from "@mantine/form";
 import dayjs from "dayjs";
 // الفارغ يُرسَل null، لا «Invalid Date» ولا تاريخ اليوم (lib/helpers/date: dateForSave).
-import { dateForSave } from "../../lib/helpers/date";
+import { dateForSave, membershipStartError } from "../../lib/helpers/date";
 import {Notyf} from "notyf";
 
 type Props = {
@@ -39,7 +39,9 @@ const init = {
 export const AddTechnicalModal = ({ id, ...props }: Props) => {
     const [testimonyExperience, setTestimonyExperience] = useState<File | null>(null);
     const form = useForm({
-        initialValues: init
+        initialValues: init,
+        // تاريخ بداية العضوية إلزامي (العمود NOT NULL): يُتحقق منه قبل الإرسال.
+        validate: { membership_date: membershipStartError },
     });
     const [createTechnical] = useAddTechnical();
 

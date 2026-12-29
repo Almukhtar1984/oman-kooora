@@ -1,6 +1,6 @@
 import React from "react";
 import { MantineProvider } from "@mantine/core";
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // التواريخ الفارغة في نوافذ الإضافة والتعديل (2026-12-29) — لوحة الفريق.
@@ -41,9 +41,11 @@ const person = (date_birth: string | null) => ({
     id: "p-1", first_name: "سالم", second_name: "بن", third_name: "علي", tribe: "التجريبي", phone: "90001111",
     card_number: "1234567", date_birth, personal_picture: null,
 });
-const EMPTY = { membership_date: null, membership_date_end: null, date_birth: "" };
+const EMPTY = { membership_date: null as string | null, membership_date_end: null as string | null, date_birth: "" };
 const FILLED = { membership_date: "2024-03-01", membership_date_end: "2027-12-31", date_birth: "15/03/2008" };
-type Dates = typeof EMPTY | typeof FILLED;
+// تاريخ البداية إلزامي للأعضاء والجهاز الفني (العمود NOT NULL)، والنهاية والميلاد قد يفرغان.
+const START_ONLY = { membership_date: "2024-03-01", membership_date_end: null as string | null, date_birth: "" };
+type Dates = typeof START_ONLY | typeof FILLED;
 
 const show = (node: React.ReactNode) => render(<MantineProvider theme={{ dir: "rtl" }}>{node}</MantineProvider>);
 const submit = async (formId: string) => {
@@ -61,8 +63,14 @@ beforeEach(() => {
     h.calls = {};
 });
 
+/** لم يُرسَل شيء، والرسالة ظاهرة. */
+const blocked = async (name: string, message: string) => {
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(h.calls[name]).toBeUndefined();
+};
+
 describe("نوافذ التعديل في الفريق: فتحٌ ثم حفظٌ دون لمس التواريخ لا يغيّرها", () => {
-    for (const [label, dates] of [["سجلٌّ بلا تواريخ", EMPTY], ["سجلٌّ له تواريخ", FILLED]] as const) {
+    for (const [label, dates] of [["بتاريخ بدايةٍ وحده", START_ONLY], ["سجلٌّ له تواريخ", FILLED]] as const) {
         it(`عضو مجلس الإدارة — ${label}`, async () => {
             h.data.member = { member: { id: "m-1", classification: "عضو", paid: false, occupation: "عضو", membership_date: dates.membership_date, membership_date_end: dates.membership_date_end, person: person(dates.date_birth) } };
             show(<UpdateMembersModal title="" opened onClose={() => {}} id="m-1" />);
@@ -83,18 +91,30 @@ describe("نوافذ التعديل في الفريق: فتحٌ ثم حفظٌ د
     }
 });
 
-describe("نوافذ الإضافة في الفريق: التاريخ المتروك فارغاً يُرسَل null", () => {
-    it("الجهاز الفني", async () => {
-        show(<AddTechnicalModal title="" opened onClose={() => {}} />);
+describe("تاريخ بداية العضوية إلزامي في الفريق: بدونه لا يُرسل شيء، وتظهر الرسالة", () => {
+    it("تعديل عضو مجلس الإدارة", async () => {
+        h.data.member = { member: { id: "m-1", classification: "عضو", paid: false, occupation: "عضو", ...EMPTY, person: person("") } };
+        show(<UpdateMembersModal title="" opened onClose={() => {}} id="m-1" />);
         await submit("submit_form");
-        const content = await sent("addTechnical");
-        expect([content.membership_date, content.membership_date_end, content.person.date_birth]).toEqual([null, null, null]);
+        await blocked("updateMember", "اختر تاريخ بداية العضوية");
     });
 
-    it("عضو مجلس الإدارة", async () => {
+    it("تعديل الجهاز الفني", async () => {
+        h.data.technical = { technicalApparatus: { id: "t-1", classification: "مدرب", paid: false, occupation: "مدرب", ...EMPTY, person: person("") } };
+        show(<UpdateTechnicalModal title="" opened onClose={() => {}} id="t-1" />);
+        await submit("submit_form");
+        await blocked("updateTechnical", "اختر تاريخ بداية العضوية");
+    });
+
+    it("إضافة الجهاز الفني", async () => {
+        show(<AddTechnicalModal title="" opened onClose={() => {}} />);
+        await submit("submit_form");
+        await blocked("addTechnical", "اختر تاريخ بداية العضوية");
+    });
+
+    it("إضافة عضو مجلس الإدارة", async () => {
         show(<AddMembersModal title="" opened onClose={() => {}} />);
         await submit("submit_form");
-        const content = await sent("addMember");
-        expect([content.membership_date, content.membership_date_end, content.person.date_birth]).toEqual([null, null, null]);
+        await blocked("addMember", "اختر تاريخ بداية العضوية");
     });
 });

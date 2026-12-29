@@ -100,7 +100,7 @@ await door("createPlayerRelease", release, async () => ({ c: { id_player: "pl-a1
 
 // ══ الأعضاء والجهاز الفني ══
 const createMember = "mutation ($c: contentMember!) { createMember(content: $c) { id status } }";
-const newMember = (id_team) => ({ c: { occupation: "عضو", classification: "عضو", id_team, person: { first_name: "جديد", card_number: "m-new", phone: "77777777" } } });
+const newMember = (id_team) => ({ c: { occupation: "عضو", classification: "عضو", id_team, membership_date: "2026-01-01", person: { first_name: "جديد", card_number: "m-new", phone: "77777777" } } });
 await door("createMember: في أ1 — ومنه نموذج الموقع بلا دخول", createMember, newMember("a1"), [...CLUB_A, ...TEAM_A1, "anonymous", "portal"]);
 await door("createMember: في فريقٍ غير موجود", createMember, newMember("nowhere"), ["owner"]);
 {
@@ -124,7 +124,7 @@ server.load(seed());
 await door("changeMemberClassification: من الجمعية العمومية", "mutation { changeMemberClassification(id: \"as-a1\", fromType: \"assembly\", toType: \"member\", classification: \"عضو\", occupation: \"عضو\") { id } }",
     {}, [...CLUB_A, ...TEAM_A1]);
 await door("createTechnicalApparatus: في أ1", "mutation ($c: contentTechnicalApparatus!) { createTechnicalApparatus(content: $c) { id } }",
-    { c: { occupation: "مدرب", id_team: "a1", person: { first_name: "جديد", card_number: "t-new", phone: "66666666" } } }, [...CLUB_A, ...TEAM_A1, "anonymous", "portal"]);
+    { c: { occupation: "مدرب", id_team: "a1", membership_date: "2026-01-01", person: { first_name: "جديد", card_number: "t-new", phone: "66666666" } } }, [...CLUB_A, ...TEAM_A1, "anonymous", "portal"]);
 await door("updateTechnicalApparatus: منتظر", "mutation ($c: contentTechnicalApparatus!) { updateTechnicalApparatus(id: \"te-w1\", idPerson: \"owner\", content: $c) { status } }", { c: { occupation: "س" } }, [...CLUB_A, ...TEAM_A1]);
 await door("updateTechnicalApparatus: معتمد", "mutation ($c: contentTechnicalApparatus!) { updateTechnicalApparatus(id: \"te-a1\", idPerson: \"owner\", content: $c) { status } }", { c: { occupation: "س" } }, CLUB_A);
 await door("changeStatusTechnicalApparatus: اعتماده", "mutation { changeStatusTechnicalApparatus(id: \"te-w1\", status: \"accepted\") { status } }", {}, CLUB_A);

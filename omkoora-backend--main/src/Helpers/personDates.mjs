@@ -39,3 +39,30 @@ export const personCreateDates = (person) => {
     if (out.date_birth === undefined || empty(out.date_birth) || isBrokenDate(out.date_birth)) out.date_birth = "";
     return out;
 };
+
+// ── تاريخ بداية العضوية للأعضاء والجهاز الفني (2026-12-29) ──
+//
+// members.membership_date وtechnical_apparatus.membership_date عمودان NOT NULL. فإضافة عضوٍ أو
+// فنيٍّ بلا تاريخ بداية، أو مسحه في التعديل، كانت تُسقط الحفظ — وفي التعديل بعد أن يُحفظ الشخص،
+// فيُحفظ نصف التعديل. يُرفض قبل أي كتابة برسالةٍ واضحة. (لإدارة النادي يقبل النموذج null.)
+
+export const MEMBERSHIP_START_MISSING = "اختر تاريخ بداية العضوية";
+
+const readableDate = (value) => {
+    if (value instanceof Date) return !Number.isNaN(value.getTime());
+    if (typeof value !== "string") return false;
+    const text = value.trim();
+    if (!text || isBrokenDate(text)) return false;
+    return !Number.isNaN(new Date(text).getTime());
+};
+
+/**
+ * لماذا لا يُكتب هذا العضو أو الفني بتاريخ بدايته — أو null. في الإنشاء مطلوب؛ وفي التعديل
+ * لا يُسأل عمّا لم يُرسَل (يبقى المحفوظ)، ويُرفض ما أُرسل فارغاً أو لا يُقرأ.
+ */
+export const membershipStartProblem = (content, { creating = false } = {}) => {
+    const sent = Boolean(content) && Object.prototype.hasOwnProperty.call(content, "membership_date")
+        && content.membership_date !== undefined;
+    if (!sent) return creating ? MEMBERSHIP_START_MISSING : null;
+    return readableDate(content.membership_date) ? null : MEMBERSHIP_START_MISSING;
+};

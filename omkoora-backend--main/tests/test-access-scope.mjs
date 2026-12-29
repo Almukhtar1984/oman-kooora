@@ -148,7 +148,7 @@ await door("updateAdminMember: مدير فريق أ1", updateAdmin,
 }
 
 const createAdmin = "mutation ($content: contentAdminMember!) { createAdminMember(content: $content) { id } }";
-const manager = (id_team, role = "3") => ({ content: { occupation: "مدير الفريق", id_team, user: { email: "new@x.test", password: "pw", role, person } } });
+const manager = (id_team, role = "3") => ({ content: { occupation: "مدير الفريق", id_team, membership_date: "2026-01-01", user: { email: "new@x.test", password: "pw", role, person } } });
 await door("createAdminMember: مدير لفريق أ1", createAdmin, manager("a1"), CLUB_A);
 await door("createAdminMember: مدير لفريق نادٍ آخر", createAdmin, manager("b1"), ["owner", "manager-b"]);
 await door("createAdminMember: بدور السوبر أدمن", createAdmin, manager("a1", "1"), []);
@@ -328,7 +328,7 @@ const createTransfer = "mutation ($content: contentTransfer!) { createTransfer(c
 const move = (extra) => ({ content: { status: "waiting", type: "internal", id_player: "pl-a1", id_team_from: "a1", id_team_to: "a2", transition_type: "transition", ...extra } });
 await door("createTransfer: لاعب أ1 إلى أ2", createTransfer, move(), [...CLUB_A, ...TEAM_A1]);
 await door("createTransfer: إعارته إلى نادٍ آخر", createTransfer, move({ transition_type: "loan", id_team_to: "b1", date_start: "2026-01-01", date_end: "2026-02-01" }), [...CLUB_A, ...TEAM_A1]);
-await door("createTransfer: عضو جهازٍ فني", createTransfer, move({ id_player: undefined, id_technical_apparatus: "te-a1", transition_type: "loan" }), [...CLUB_A, ...TEAM_A1]);
+await door("createTransfer: عضو جهازٍ فني", createTransfer, move({ id_player: undefined, id_technical_apparatus: "te-a1", transition_type: "loan", date_start: "2026-01-01", date_end: "2026-02-01" }), [...CLUB_A, ...TEAM_A1]);
 await door("createTransfer: لاعبٌ ليس في الفريق المذكور", createTransfer, move({ id_player: "pl-b1" }), []);
 await door("createTransfer: بلا لاعب", createTransfer, move({ id_player: undefined }), []);
 await door("createTransfer: نوعٌ غير معروف", createTransfer, move({ transition_type: "gift" }), []);

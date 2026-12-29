@@ -99,3 +99,10 @@ export const dateForSave = (value: unknown, original: unknown = null): string | 
     }
     return stored !== null && !storedDay ? String(stored) : null;
 };
+
+/**
+ * تاريخ بداية العضوية للأعضاء والجهاز الفني (2026-12-29): العمود NOT NULL، فالحفظ بدونه كان
+ * يسقط — وفي التعديل بعد أن يُحفظ الشخص. يُتحقق منه قبل الإرسال (قاعدة useForm)، والخادم يرفضه أيضاً.
+ */
+export const MEMBERSHIP_START_REQUIRED = "اختر تاريخ بداية العضوية";
+export const membershipStartError = (value: unknown): string | null => (parseDate(value) ? null : MEMBERSHIP_START_REQUIRED);

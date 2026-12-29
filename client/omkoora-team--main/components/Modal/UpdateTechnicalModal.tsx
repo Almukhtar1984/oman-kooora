@@ -11,7 +11,7 @@ import { useForm } from '@mantine/form';
 import dayjs from "dayjs";
 import {Dropzone} from "@mantine/dropzone";
 import {Notyf} from "notyf";
-import { dateForSave, parseDate } from "../../lib/helpers/date";
+import { dateForSave, parseDate, membershipStartError } from "../../lib/helpers/date";
 
 type Props = {
     id: string;
@@ -38,7 +38,9 @@ export const UpdateTechnicalModal = ({id, opened, ...props}: Props) => {
     const notyf = typeof window !== 'undefined' ? new Notyf({ position: { x: "right", y: "bottom" } }) : null;
     const userData = useStore((state: any) => state.userData);
     const form = useForm({
-        initialValues: init
+        initialValues: init,
+        // تاريخ بداية العضوية إلزامي (العمود NOT NULL): يُتحقق منه قبل الإرسال.
+        validate: { membership_date: membershipStartError },
     });
     const [idPerson, setIdPerson] = useState("");
     const [file, setFile] = useState<File[] | null>(null);

@@ -3,7 +3,7 @@ import sequelize, {where} from 'sequelize';
 import dotenv from 'dotenv';
 
 import logger from "../../Config/logger.mjs";
-import { personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
+import { membershipStartProblem, personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
 import db from "../../Config/DBContact.mjs";
 
 import {Assembly, Members, Person, Players, Team, User, TechnicalApparatus, Permission} from '../../Models/index.mjs';
@@ -211,6 +211,9 @@ export const resolvers = {
         // عامّ: نموذج «تسجيل عضو فريق» في الموقع، وإضافة عضو من اللوحتين.
         createMember: async (obj, {content}, context, info) =>  {
             await assertMayRegisterInto(context, content?.id_team);
+            // تاريخ بداية العضوية (العمود NOT NULL): يُرفض قبل أي كتابة، لا بعد حفظ الشخص.
+            const startProblem = membershipStartProblem(content, { creating: true });
+            if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
 
             try {
                 const onePerson = await Person.findOne({ where: {card_number: content.person.card_number, phone: content.person.phone} })
@@ -259,6 +262,9 @@ export const resolvers = {
             if (!["2", "3"].includes(requestedRole)) {
                 return new ApolloError("Invalid role", "INVALID_ROLE");
             }
+            // تاريخ بداية العضوية (العمود NOT NULL): يُرفض قبل أي كتابة، لا بعد حفظ الشخص.
+            const startProblem = membershipStartProblem(content, { creating: true });
+            if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
 
             // والحساب يعمل للفريق الذي يُكتب فيه، فلا يكتبه النادي في فريق غيره.
             await assertTeamScope(context, content?.id_team);
@@ -345,6 +351,9 @@ export const resolvers = {
             await assertTeamScope(context, record?.id_team, {}, "هذا العضو ليس في فرق ناديك");
             if (!record) forbid("هذا العضو غير موجود", "NOT_FOUND");
             const idPerson = record.id_person;
+            // تاريخ بداية العضوية (العمود NOT NULL): يُرفض قبل أي كتابة، لا بعد حفظ الشخص.
+            const startProblem = membershipStartProblem(content, { creating: false });
+            if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
 
             const { account, patch: userPatch } = await credentialsPatch(idPerson, TEAM, content.user || {});
             const byClub = callerRole(context) === CLUB;
@@ -400,6 +409,9 @@ export const resolvers = {
         updateMember: async (obj, {id, idPerson: asked, content}, context, info) =>  {
             const row = await Members.findByPk(id);
             await assertRecordScope(context, row);
+            // تاريخ بداية العضوية (العمود NOT NULL): يُرفض قبل أي كتابة، لا بعد حفظ الشخص.
+            const startProblem = membershipStartProblem(content, { creating: false });
+            if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
             keepTeam(context, content, row);
             const idPerson = row ? row.id_person : asked;
 
