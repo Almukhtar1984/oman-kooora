@@ -5,9 +5,9 @@ import Modal, { Props as ModalProps } from "./Modal"; // Ensure this path is cor
 import { useUpdateLoan } from "../../graphql"; // Ensure this path is correct
 import { DateInput } from "@mantine/dates";
 import { useForm } from "@mantine/form";
-import dayjs from "dayjs";
 import { Notyf } from "notyf";
 import { AllPlayersClubLoan } from "../../graphql";
+import { formatDay, loanDatesError } from "../../lib/helpers/date";
 
 type Props = {
     data: any; // The loan data to update
@@ -27,20 +27,32 @@ export const UpdateLoanModal = ({ data, opened, onClose }: Props) => {
         const notyf = new Notyf({ position: { x: "right", y: "bottom" } });
         const { date_start, date_end } = formData;
 
+        // كما يقول الخادم (updateLoan): تاريخان قائمان، والنهاية بعد البداية، وإعارةٌ لم تُقبل بعد
+        // لا تأخذ نهايةً مضت. ولا يُرسل "" بدل تاريخ: كان يُكتب فارغاً فلا يعود اللاعب أبداً.
+        const problem = loanDatesError(date_start, date_end, { accepted: data?.status === "accepted" });
+        if (problem) {
+            notyf.error(problem);
+            return;
+        }
+
         try {
-            await updateLoan({
+            const result = await updateLoan({
                 variables: {
                     id: data?.id,
-                    date_start: date_start ? dayjs(date_start).format("YYYY-MM-DD") : "",
-                    date_end: date_end ? dayjs(date_end).format("YYYY-MM-DD") : "",
+                    date_start: formatDay(date_start, ""),
+                    date_end: formatDay(date_end, ""),
                 },
                 refetchQueries: [AllPlayersClubLoan]
             });
+            if (result?.data?.updateLoan?.status === false) {
+                notyf.error("حدث خطأ أثناء تحديث بيانات الإعارة");
+                return;
+            }
             notyf.success("تم تحديث بيانات الإعارة بنجاح");
             closeModal();
-        } catch (error) {
-            console.error("Error updating loan:", error);
-            notyf.error("حدث خطأ أثناء تحديث بيانات الإعارة");
+        } catch (error: any) {
+            // رسالة الخادم كما هي («تاريخ نهاية الإعارة مضى…»)، لا رسالةٌ عامة.
+            notyf.error(error?.graphQLErrors?.[0]?.message || "حدث خطأ أثناء تحديث بيانات الإعارة");
         }
     };
 

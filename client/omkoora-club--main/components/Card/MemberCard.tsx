@@ -536,12 +536,14 @@ export const MemberCard = ({
                                                 <Menu.Item icon={<Route size={14} />} color="blue" onClick={() => onTrack(reviewTr)}>تتبّع الطلب</Menu.Item>
                                             )}
 
+                                            {/* «تمديد» في كل مراحل الإعارة — وبعد اتفاق الناديين أيضاً (waiting_payment):
+                                                الاعتماد النهائي لا يمرّ بنهايةٍ مضت، وهنا تُعدَّل (2026-12-29). */}
+                                            {type === 'loan' && (
+                                                <Menu.Item icon={<CalendarStats size={14} />} onClick={() => onRenewSubscription && onRenewSubscription(data?.lastLoan)}>تمديد</Menu.Item>
+                                            )}
                                             {/* إعارةٌ على الطريق تُلغى من خطّها، كي لا يبقى مسارها معلّقاً. */}
                                             {type === 'loan' && status !== 'waiting_payment' && (
-                                                <>
-                                                    <Menu.Item icon={<CalendarStats size={14} />} onClick={() => onRenewSubscription && onRenewSubscription(data?.lastLoan)}>تمديد</Menu.Item>
-                                                    <Menu.Item icon={<Trash size={14} color="red" />} onClick={() => onDelete && onDelete(data?.lastLoan)}>إلغاء</Menu.Item>
-                                                </>
+                                                <Menu.Item icon={<Trash size={14} color="red" />} onClick={() => onDelete && onDelete(data?.lastLoan)}>إلغاء</Menu.Item>
                                             )}
                                             {hasPermission("8") && type !== 'assembly' && (
                                                 (['player', 'technical', 'member'].includes(type) && status !== 'accepted') ? (

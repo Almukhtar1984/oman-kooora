@@ -75,8 +75,10 @@ const extra = () => ({
             id_club_from: C, id_club_to: A, id_team_from: "c1", id_team_to: "a1", createdAt: "2026-12-01" },
         { id: "tr-nocard", id_player: "pl-nocard", transition_type: "transition", status: "waiting_payment", type: "external",
             id_club_from: C, id_club_to: A, id_team_from: "c1", id_team_to: "a1", createdAt: "2026-12-01" },
+        // بتاريخيها: إعارةٌ بلا نهاية أو نهايتها مضت لا تُعتمد (test-loan-dates.mjs).
         { id: "loan-move", id_player: "pl-mover", transition_type: "loan", status: "waiting_payment", type: "external",
-            id_club_from: C, id_club_to: A, id_team_from: "c1", id_team_to: "a1", createdAt: "2026-12-01" },
+            id_club_from: C, id_club_to: A, id_team_from: "c1", id_team_to: "a1", createdAt: "2026-12-01",
+            date_start: "2026-12-01", date_end: "2999-06-30" },
         { id: "tr-inside", id_player: "pl-a1", transition_type: "transition", status: "waiting_payment", type: "internal",
             id_club_from: A, id_club_to: A, id_team_from: "a1", id_team_to: "a2", createdAt: "2026-12-01" },
     ],

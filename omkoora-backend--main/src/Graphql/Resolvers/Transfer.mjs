@@ -5,7 +5,9 @@ import path from "path";
 import { v4 as UUID } from 'uuid';
 
 import logger from "../../Config/logger.mjs";
-import { loanDatesProblem } from "../../Helpers/loanDates.mjs";
+import { isoDay, loanDatesProblem, loanEditProblem } from "../../Helpers/loanDates.mjs";
+import { muscatDate } from "../../Helpers/omanTime.mjs";
+import { syncFlowForms } from "../../Helpers/eFormDocuments.mjs";
 
 import {Transfer, Players, Team, Club, TechnicalApparatus, RequestPayment, RequestFlowEvent} from '../../Models/index.mjs';
 import { normalizeAmount, PAYMENT_WAITING } from "../../Helpers/clubFees.mjs";
@@ -633,13 +635,33 @@ export const resolvers = {
                 }
                 await assertTransferParty(context, transfer);
 
+                // «تمديد» النادي و«تجديد العقد» في الفريق: تاريخا إعارةٍ قائمان، والنهاية بعد البداية
+                // (loanDatesProblem — كما في طلبها). وإعارةٌ لم تُقبل بعد لا تأخذ نهايةً مضت: تُعتمد
+                // فيعود لاعبها في الجولة الليلية نفسها. والعودة من الإعارة وغيرها كما هي.
+                if (transfer.transition_type === "loan") {
+                    const problem = loanDatesProblem({ date_start, date_end });
+                    if (problem) forbid(problem, "LOAN_DATES_INVALID");
+                    const late = loanEditProblem({ status: transfer.status, date_end }, muscatDate());
+                    if (late) forbid(late, "LOAN_END_PASSED");
+                }
+
                 const [updated] = await Transfer.update(
-                    { date_start, date_end }, // Fields to update
-                    { where: { id } } // Update condition
+                    transfer.transition_type === "loan"
+                        ? { date_start: isoDay(date_start), date_end: isoDay(date_end) }
+                        : { date_start, date_end },
+                    { where: { id } }
                 );
-        
+
+                // الاستمارة الموقّعة تحمل التاريخين: تغيّرهما بعد التوقيع يلغيها ويصدر إصداراً جديداً
+                // بانتظار التوقيع ويُشعر من وقّع (eFormDocuments.syncFlowForms) — الآن، لا حين يفتحها
+                // أحد. وبعد الاعتماد النهائي تثبت. وأفضل جهد: تعثّرها لا يُسقط التعديل.
+                if (updated === 1) {
+                    const flow = await flowFor("transfer", transfer.id, { withEvents: false });
+                    if (flow) await syncFlowForms(flow);
+                }
+
                 return {
-                    status: updated === 1 // Check if exactly one record was updated
+                    status: updated === 1
                 };
             } catch (error) {
                 if (error instanceof ApolloError) throw error;

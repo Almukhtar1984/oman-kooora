@@ -106,3 +106,24 @@ export const dateForSave = (value: unknown, original: unknown = null): string | 
  */
 export const MEMBERSHIP_START_REQUIRED = "اختر تاريخ بداية العضوية";
 export const membershipStartError = (value: unknown): string | null => (parseDate(value) ? null : MEMBERSHIP_START_REQUIRED);
+
+/**
+ * تاريخا الإعارة في «تمديد» النادي و«تجديد العقد» في الفريق (2026-12-29) — كما يقولهما الخادم
+ * (Helpers/loanDates.mjs): بدايةٌ ونهاية قائمتان، والنهاية ليست قبل البداية، وإعارةٌ لم تُقبل بعد
+ * لا تأخذ نهايةً مضت (تُعتمد فيعود لاعبها في الليلة نفسها). today: YYYY-MM-DD، اليوم افتراضاً.
+ */
+export const LOAN_DATES_MISSING = "حدد تاريخ بداية ونهاية الإعارة";
+export const LOAN_DATES_ORDER = "تاريخ النهاية يجب أن يكون بعد تاريخ البداية";
+export const LOAN_END_PASSED = "تاريخ نهاية الإعارة مضى — اختر تاريخاً من اليوم فصاعداً";
+export const loanDatesError = (
+    start: unknown,
+    end: unknown,
+    { accepted = false, today = formatDay(new Date(), "") }: { accepted?: boolean; today?: string } = {},
+): string | null => {
+    const from = formatDay(start, "");
+    const to = formatDay(end, "");
+    if (!from || !to) return LOAN_DATES_MISSING;
+    if (to < from) return LOAN_DATES_ORDER;
+    if (!accepted && to < today) return LOAN_END_PASSED;
+    return null;
+};

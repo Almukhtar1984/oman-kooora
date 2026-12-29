@@ -12,6 +12,7 @@ import { unsettledCounterFees } from "./requestFlow.mjs";
 import { CreateNotificationTeam } from "./Notification.mjs";
 import { nextMembershipNumber } from "./membershipNumber.mjs";
 import { muscatDate } from "./omanTime.mjs";
+import { loanApprovalProblem } from "./loanDates.mjs";
 import { markMemberLeft, movedPerson, permanentMove } from "./transferMembership.mjs";
 
 /** اللاعب أو عضو الجهاز الفني الذي يخصّه الانتقال. */
@@ -37,6 +38,13 @@ export const outcomeBlocker = async (flow, outcome) => {
             code: "TRANSFER_TEAM_REQUIRED",
             message: "اختر الفريق الذي سينضم إليه اللاعب في ناديك قبل الاعتماد النهائي",
         };
+    }
+    // والإعارة لا تُعتمد بنهايةٍ غائبة أو مضت (بتوقيت عُمان): يعود لاعبها في الجولة الليلية نفسها،
+    // أو لا يعود أبداً. والمنع هنا قبل أي كتابة: الطلب يبقى «مراجعة المدفوع» بدفعه أو إعفائه، ويُعدَّل
+    // التاريخ من صفحة الإعارات ← تمديد (updateLoan) ثم يُعتمد.
+    if (transfer.transition_type === "loan") {
+        const late = loanApprovalProblem(transfer, muscatDate());
+        if (late) return late;
     }
     // ورسوم النادي المُرسِل — إن طالب بها — تُعتمد قبل أن يتحرّك اللاعب.
     const payments = await RequestPayment.findAll({ where: { entity_type: "transfer", entity_id: transfer.id } });
