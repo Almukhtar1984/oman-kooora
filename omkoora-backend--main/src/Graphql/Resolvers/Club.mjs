@@ -36,7 +36,7 @@ import { addPlayerRefusal, openFlow } from "../../Helpers/requestFlowRunner.mjs"
 import { assertTeamInCallerClub, callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { CLUB, SUPER_ADMIN, TEAM, assertRole, forbid } from "../../Helpers/accessScope.mjs";
 import { clubBulkProblem } from "../../Helpers/memberAccess.mjs";
-import { allocateMembershipNumbers, lockCounter } from "../../Helpers/membershipNumber.mjs";
+import { allocateMembershipNumbers, lockCounter, renumberGuards } from "../../Helpers/membershipNumber.mjs";
 import { readPlayerSheet, repairedBirth } from "../../Helpers/playerSheet.mjs";
 import {
     cleanPhone, findHeaderCol, planMemberSheet, readMemberSheet, splitArabicName,
@@ -473,7 +473,9 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
                         ],
                         paranoid: false, raw: true, transaction,
                     });
-                    return planMemberSheet({ rows, members: members.map((m) => ({ ...m, deleted: Boolean(m.deletedAt), left: Boolean(m.left_at) })) });
+                    // بعد إعادة ترقيم النادي: ملفٌّ قديم بأرقامٍ قديمة لا يُنشئ أعضاءً ولا يرفع العدّاد.
+                    const { former, held } = await renumberGuards(db, targetClubId, transaction);
+                    return planMemberSheet({ rows, former, held, members: members.map((m) => ({ ...m, deleted: Boolean(m.deletedAt), left: Boolean(m.left_at) })) });
                 };
 
                 const plan = dryRun

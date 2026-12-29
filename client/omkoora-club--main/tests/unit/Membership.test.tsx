@@ -20,6 +20,9 @@ vi.mock("../../graphql", () => ({
     useUploadAssemblySheet: () => [h.upload, { loading: false }],
     useOpenTransferMembership: () => [h.openMembership, { loading: false }],
     useClubFormerMembers: () => [h.loadFormer, { data: { allAssemblyClub: h.former }, loading: false }],
+    // «الرقم التالي» (NextNumber.test يختبره): هنا يظهر فقط.
+    useMembershipCounter: () => ({ data: { membershipCounter: { last: 10070, next: 10071 } } }),
+    useRaiseMembershipCounter: () => [vi.fn(), { loading: false }],
 }));
 vi.mock("../../store/useStore", () => ({ default: (pick: any) => pick({ userData: h.user }) }));
 vi.mock("notyf", () => ({ Notyf: class { success = h.notifySuccess; error = h.notifyError; } }));

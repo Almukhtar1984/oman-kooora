@@ -1,5 +1,7 @@
-import { LazyQueryResultTuple, useLazyQuery, useMutation } from "@apollo/client";
-import { ClubFormerMembers, ClubMembership, ClubMembershipExport, OpenTransferMembership } from "../../";
+import { LazyQueryResultTuple, useLazyQuery, useMutation, useQuery } from "@apollo/client";
+import {
+    ClubFormerMembers, ClubMembership, ClubMembershipExport, MembershipCounter, OpenTransferMembership, RaiseMembershipCounter,
+} from "../../";
 
 export interface MembershipFilters {
     kind?: string | null;
@@ -28,3 +30,11 @@ export const useOpenTransferMembership = () =>
 
 export const useClubFormerMembers = () =>
     useLazyQuery<{ allAssemblyClub: any[] }, { idClub?: string | null }>(ClubFormerMembers, { fetchPolicy: "cache-and-network" });
+
+export const useMembershipCounter = () =>
+    useQuery<{ membershipCounter: { last: number; next: number } | null }>(MembershipCounter, { fetchPolicy: "cache-and-network" });
+
+export const useRaiseMembershipCounter = () =>
+    useMutation<{ raiseMembershipCounter: { last: number; next: number } }, { next: number }>(RaiseMembershipCounter, {
+        refetchQueries: [MembershipCounter],
+    });

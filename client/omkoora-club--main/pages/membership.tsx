@@ -15,6 +15,7 @@ import Modal from "../components/Modal/Modal";
 import { UploadAssemblyBySheetModal } from "../components/Modal/UploadAssemblyBySheetModal";
 import { TransferGap } from "../components/Membership/TransferGap";
 import { FormerMembers } from "../components/Membership/FormerMembers";
+import { NextNumber } from "../components/Membership/NextNumber";
 import { unifiedRow, writeExcel } from "../lib/helpers/export";
 import {
     defaultDirection, DIRECTION_LABELS, MEMBER_SORTS, MemberSort, SortDirection, SUBSCRIPTION_LABELS, SubscriptionState,
@@ -191,6 +192,7 @@ export default function Membership() {
                             أعضاء النادي جميعاً — لاعبون وجهاز فني ومجلس إدارة وأعضاء أساسيون.
                             الشخص الواحد يظهر مرة واحدة بتصنيفاته، فلا يُحسب مرتين.
                         </Text>
+                        <NextNumber canRaise={canAdd} />
                     </Box>
                     <Group spacing="sm">
                         <Button variant="outline" leftIcon={<Download size={18} />} onClick={onExport} loading={exporting} disabled={!total}>

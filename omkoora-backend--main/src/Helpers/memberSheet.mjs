@@ -267,6 +267,9 @@ const changesFor = (member, row, { fields, yearOnly }) => {
 /**
  * @param {object[]} rows     من readMemberSheet
  * @param {object[]} members  أعضاء النادي جميعاً، ومنهم المحذوفون (deleted: true)
+ * @param {Set<string>} [former] أرقامٌ كانت لأعضاء قبل إعادة ترقيم النادي (scripts/renumber-members.mjs)
+ *                       ولا يحملها أحدٌ الآن: ملفٌّ قديم يحملها لا يُنشئ بها عضواً ولا يرفع العدّاد.
+ * @param {Set<string>} [held]   أعضاءٌ أُخرجوا من الدفتر بلا رقم حتى يعطيه النادي: لا يُرقَّمون تلقائياً.
  * @returns {{
  *   create: { line:number, number:string|null, fields:object }[],
  *   update: { id:string, line:number, changes:object, number?:string|null, assignNumber:boolean }[],
@@ -275,7 +278,7 @@ const changesFor = (member, row, { fields, yearOnly }) => {
  *   issues: { line:number, name:string, message:string, skipped:boolean }[],
  * }}
  */
-export const planMemberSheet = ({ rows = [], members = [] } = {}) => {
+export const planMemberSheet = ({ rows = [], members = [], former = new Set(), held = new Set() } = {}) => {
     const byCard = new Map(), byNumber = new Map(), byName = new Map();
     // الحيّ يسبق المحذوف: من حُذف ثم أُعيد تسجيله يُحدَّث سجلّه الحيّ.
     [...members].sort((a, b) => Number(Boolean(a.deleted)) - Number(Boolean(b.deleted))).forEach((member) => {
@@ -300,6 +303,10 @@ export const planMemberSheet = ({ rows = [], members = [] } = {}) => {
         if (card && !isCard(card)) { note("الرقم المدني غير صالح — لم يُحفظ"); card = ""; }
         let number = parseMembershipNumber(row.number);
         if (number === false) { note("رقم العضوية غير صالح (أرقامٌ، ستّ خانات على الأكثر) — لم يُؤخذ به"); number = null; }
+        if (number && former.has(number) && !byNumber.has(number)) {
+            note(`رقم العضوية ${number} رقمٌ قديم من قبل إعادة ترقيم النادي — لم يُؤخذ به`);
+            number = null;
+        }
 
         const before = (card && cardLine.get(card)) || (number && numberLine.get(number));
         if (before) return skip(`مكرّر في الملف مع الصف ${before}`);
@@ -335,7 +342,10 @@ export const planMemberSheet = ({ rows = [], members = [] } = {}) => {
             if (card && !cardKey(member.card_number)) { changes.card_number = card; labels.push("card_number"); }
             const current = parseMembershipNumber(member.membership_number) || member.membership_number || null;
             if (current && number && current !== number) note(`رقم عضويته ${current} ولا يتغيّر — لم يُؤخذ بالرقم ${number}`);
-            const assignNumber = !current;
+            // عضوٌ أُخرج من الدفتر بلا رقم: يأخذ رقماً حرّاً كتبه النادي في الملف، ولا يُرقَّم تلقائياً.
+            const waits = !current && held.has(member.id) && !(number && !byNumber.has(number));
+            if (waits) note("بلا رقم عضوية حتى يعطيه النادي — اكتب رقمه في الملف ليأخذه");
+            const assignNumber = !current && !waits;
 
             if (!labels.length && !assignNumber) { plan.unchanged++; return null; }
             labels.forEach((key) => counts.set(key, (counts.get(key) || 0) + 1));

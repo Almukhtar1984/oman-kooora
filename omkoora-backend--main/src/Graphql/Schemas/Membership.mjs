@@ -28,6 +28,19 @@ export const typeDefs = gql`
             sort:         String
             direction:    String
         ): [MembershipRow!]! @auth(requires: user)
+
+        # رقم العضوية التالي في النادي: آخر رقمٍ أُعطي، والذي يأخذه العضو التالي.
+        membershipCounter: MembershipCounter @auth(requires: user)
+    }
+
+    extend type Mutation {
+        # يرفع «الرقم التالي» ليتبع دفتر النادي الورقي — يُرفع ولا يُنزَل.
+        raiseMembershipCounter(next: Int!): MembershipCounter @auth(requires: user)
+    }
+
+    type MembershipCounter {
+        last: Int
+        next: Int
     }
 
     type MembershipPage {

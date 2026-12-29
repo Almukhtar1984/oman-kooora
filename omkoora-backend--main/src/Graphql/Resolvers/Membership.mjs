@@ -8,6 +8,7 @@ import {
     kindLabel, membershipCounts, membershipOrder, normalizeMembershipFilters, searchPatterns,
 } from "../../Helpers/membership.mjs";
 import { transferGaps } from "../../Helpers/transferMembership.mjs";
+import { counterRaiseProblem, lastMembershipNumber, lockCounter } from "../../Helpers/membershipNumber.mjs";
 
 const { QueryTypes } = sequelize;
 
@@ -138,6 +139,25 @@ const listingClub = async (context) =>
     (String(context?.user?.role) === "2" ? callerClubId(context) : null);
 
 export const resolvers = {
+    Mutation: {
+        // «الرقم التالي» يتبع دفتر النادي: النادي يرفعه (رقمٌ أعطاه بيده)، ولا يُنزله.
+        raiseMembershipCounter: async (obj, { next }, context) => {
+            const idClub = await listingClub(context);
+            if (!idClub) throw new ApolloError("رقم العضوية التالي من صلاحية النادي", "FORBIDDEN");
+            return db.transaction(async (transaction) => {
+                const last = await lockCounter(db, idClub, transaction);
+                const taken = (await db.query(
+                    "SELECT membership_number AS n FROM assemblies WHERE id_club = :club AND membership_number REGEXP '^[0-9]{1,9}$'",
+                    { replacements: { club: idClub }, type: QueryTypes.SELECT, transaction },
+                )).map((row) => Number(row.n));
+                const problem = counterRaiseProblem({ last, next, taken });
+                if (problem) throw new ApolloError(problem, "COUNTER_NOT_RAISED");
+                await lockCounter(db, idClub, transaction, next - 1);
+                logger.info(`Membership.raiseMembershipCounter: club ${idClub} by ${context?.user?.id}: next ${last + 1} → ${next}`);
+                return { last: next - 1, next };
+            });
+        },
+    },
     Query: {
         clubMembership: async (obj, args, context) => {
             try {
@@ -194,6 +214,13 @@ export const resolvers = {
                 logger.error(`Membership.clubMembership: ${error?.message || error}`);
                 throw new ApolloError(error);
             }
+        },
+
+        membershipCounter: async (obj, args, context) => {
+            const idClub = await listingClub(context);
+            if (!idClub) return null;
+            const last = await lastMembershipNumber(db, idClub);
+            return { last, next: last + 1 };
         },
 
         // القائمة نفسها بمرشّحاتها وترتيبها، كاملةً بلا صفحات — لملف Excel.
