@@ -136,15 +136,18 @@ await door("addAttachmentTechnical", "mutation ($files: [Upload!]) { addAttachme
 await door("deleteAttachmentTechnical", "mutation { deleteAttachmentTechnical(id: \"att-te\") { status } }", {}, [...CLUB_A, ...TEAM_A1]);
 
 // ══ المال ══
+// المصروفات بمفتاحها أيضاً (2026-12-29، tests/test-expense-permissions.mjs): بلا سطر صلاحيات لها يمرّ السوبر أدمن
+// ومدير النادي ورأس الفريق وحدهم — لا الحسابان الفرعيان (helper-a، helper-a1).
+const EXPENSE_A = ["owner", "manager-a"], EXPENSE_A1 = [...EXPENSE_A, "coach-a1"];
 const createExpense = "mutation ($c: contentExpense!) { createExpense(content: $c) { id } }";
-await door("createExpense: لفريق أ1", createExpense, { c: { value: 4, id_team: "a1", id_club: A } }, [...CLUB_A, ...TEAM_A1]);
-await door("createExpense: للنادي أ", createExpense, { c: { value: 4, id_club: A } }, CLUB_A);
+await door("createExpense: لفريق أ1", createExpense, { c: { value: 4, id_team: "a1", id_club: A } }, EXPENSE_A1);
+await door("createExpense: للنادي أ", createExpense, { c: { value: 4, id_club: A } }, EXPENSE_A);
 await door("createExpense: نادٍ وفريقٌ لا يتّفقان", createExpense, { c: { value: 4, id_club: A, id_team: "b1" } }, OWNER);
 await door("createExpense: بلا نادٍ ولا فريق", createExpense, { c: { value: 4 } }, OWNER);
-await door("updateExpense: مصروف أ1", "mutation ($c: contentExpense!) { updateExpense(id: \"ex-a1\", content: $c) { status } }", { c: { note: "س" } }, [...CLUB_A, ...TEAM_A1]);
+await door("updateExpense: مصروف أ1", "mutation ($c: contentExpense!) { updateExpense(id: \"ex-a1\", content: $c) { status } }", { c: { note: "س" } }, EXPENSE_A1);
 await door("updateExpense: ونقله إلى نادٍ آخر", "mutation ($c: contentExpense!) { updateExpense(id: \"ex-a1\", content: $c) { status } }", { c: { id_team: "b1", id_club: B } }, OWNER);
-await door("updateSessionId", "mutation { updateSessionId(id: \"ex-a1\", session_id: \"s\") { status } }", {}, [...CLUB_A, ...TEAM_A1]);
-await door("deleteExpense: مصروف النادي", "mutation { deleteExpense(id: \"ex-club\") { status } }", {}, CLUB_A);
+await door("updateSessionId", "mutation { updateSessionId(id: \"ex-a1\", session_id: \"s\") { status } }", {}, EXPENSE_A1);
+await door("deleteExpense: مصروف النادي", "mutation { deleteExpense(id: \"ex-club\") { status } }", {}, EXPENSE_A);
 const payment = "mutation ($c: contentMemberPayment!) { createMemberPayment(content: $c) { id } }";
 await door("createMemberPayment: لعضوٍ في أ1", payment, { c: { amount: 3, id_team: "a1", id_member: "m-member-a1" } }, [...CLUB_A, ...TEAM_A1]);
 await door("createMemberPayment: لعضوٍ ليس في الفريق", payment, { c: { amount: 3, id_team: "a1", id_member: "m-member-b1" } }, []);

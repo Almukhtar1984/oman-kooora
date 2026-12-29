@@ -248,6 +248,44 @@ export const isTeamHead = async (account) => {
 export const ownKeys = async (account, section) =>
     keysOf((await Permission.findOne({ where: { id_user: account?.id } }))?.[section]);
 
+/** مدير النادي (ClubManagement «1»)، لا الحساب الفرعي («2»). */
+export const isClubDirector = async (account) => {
+    if (!account?.id_person) return false;
+    const row = await ClubManagement.findOne({ where: { id_person: account.id_person }, attributes: ["role"] });
+    return String(row?.role ?? "") === "1";
+};
+
+// ── المصروفات ──
+
+// مفاتيح قسم «المصروفات» كما تطلبها لوحة الفريق (pages/expenses.tsx، ExpenseTable): 1 عرض، 2 إضافة،
+// 3 تعديل، 4 حذف.
+export const EXPENSE_KEYS = { create: "2", update: "3", delete: "4" };
+const EXPENSE_REFUSAL = {
+    [EXPENSE_KEYS.create]: "إضافة المصروفات ليست من صلاحيات حسابك",
+    [EXPENSE_KEYS.update]: "تعديل المصروفات ليس من صلاحيات حسابك",
+    [EXPENSE_KEYS.delete]: "حذف المصروفات ليس من صلاحيات حسابك",
+};
+
+/**
+ * يكتب المستدعي في المصروفات بهذا المفتاح؟ (2026-12-29) — كان الخادم يطلب النطاق وحده، فمن له العرض وحده
+ * يضيف ويعدّل ويحذف. لا يُمنع من كان يعمل بحقّ: السوبر أدمن، ورأس الفريق (TEAM_HEADS) ومدير النادي بصفتهما كما
+ * يملكان لوحتيهما؛ وغيرهما (حساب فريقٍ أو حساب نادٍ فرعي) بمفتاحه في سطر صلاحياته. والنطاق يُفحص على حدة
+ * (assertOwnersScope): المفتاح لا يفتح نادياً أو فريقاً آخر.
+ */
+export const mayWriteExpenses = async (context, key) => {
+    const role = callerRole(context);
+    if (role === SUPER_ADMIN) return true;
+    const { user } = context || {};
+    if (role === TEAM && (await isTeamHead(user))) return true;
+    if (role === CLUB && (await isClubDirector(user))) return true;
+    if (role !== TEAM && role !== CLUB) return false;
+    return (await ownKeys(user, "expenses")).includes(key);
+};
+
+export const assertExpenseKey = async (context, key) => {
+    if (!(await mayWriteExpenses(context, key))) forbid(EXPENSE_REFUSAL[key] || "هذه العملية ليست من صلاحيات حسابك");
+};
+
 /**
  * حساب الفريق يعدّل بريد حسابٍ آخر من فريقه وكلمة مروره (صفحة «الصلاحيات»):
  * رأس الفريق لكل حسابات فريقه، وغيره بمفتاح «تعديل» في صفحة الصلاحيات، ولا يمسّ حساب

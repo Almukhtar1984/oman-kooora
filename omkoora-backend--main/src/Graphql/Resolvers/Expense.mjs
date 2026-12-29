@@ -7,7 +7,7 @@ import logger from "../../Config/logger.mjs";
 import {Club, Team, Expense, Attachment, Comment, MemberPayment} from '../../Models/index.mjs';
 import { summarizeLedger } from "../../Helpers/ledgerSummary.mjs";
 import { savePrivateUpload } from "../../Helpers/privateFiles.mjs";
-import { SUPER_ADMIN, assertOwnersScope, callerRole, forbid, mayManageClub, mayManageOwners, mayManageTeam } from "../../Helpers/accessScope.mjs";
+import { EXPENSE_KEYS, SUPER_ADMIN, assertExpenseKey, assertOwnersScope, callerRole, forbid, mayManageClub, mayManageOwners, mayManageTeam } from "../../Helpers/accessScope.mjs";
 
 
 dotenv.config();
@@ -118,8 +118,11 @@ export const resolvers = {
 
 
     Mutation: {
+        // كل كتابةٍ هنا: النطاق (ناديك أو فريقك)، ثم مفتاح القسم كما تطلبه لوحة الفريق (2026-12-29) —
+        // Helpers/accessScope.mjs › mayWriteExpenses.
         createExpense: async (obj, {content}, context, info) =>  {
             await assertOwnersScope(context, content)
+            await assertExpenseKey(context, EXPENSE_KEYS.create)
 
             try {
                 const attachment = await content.attachment
@@ -148,6 +151,7 @@ export const resolvers = {
         updateSessionId: async (obj, { id, session_id }, context, info) => {
             const expense = await Expense.findByPk(id);
             await assertOwnersScope(context, expense || {})
+            await assertExpenseKey(context, EXPENSE_KEYS.update)
 
             try {
                 if (!expense) {
@@ -176,6 +180,7 @@ export const resolvers = {
                 id_club: "id_club" in content ? content.id_club : stored?.id_club,
                 id_team: "id_team" in content ? content.id_team : stored?.id_team,
             })
+            await assertExpenseKey(context, EXPENSE_KEYS.update)
 
             try {
                 const attachment = await content.attachment
@@ -210,6 +215,7 @@ export const resolvers = {
 
         deleteExpense: async (obj, {id}, context, info) =>  {
             await assertOwnersScope(context, (await Expense.findByPk(id)) || {})
+            await assertExpenseKey(context, EXPENSE_KEYS.delete)
 
             try {
                 const expense = await Expense.destroy({ where: { id } })
