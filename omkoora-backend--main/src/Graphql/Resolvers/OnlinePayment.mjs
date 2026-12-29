@@ -3,16 +3,20 @@ import { ApolloError } from 'apollo-server-express';
 import DB from "../../Config/DBContact.mjs";
 import logger from "../../Config/logger.mjs";
 import { testKeys } from "../../Config/paymob.mjs";
-import { Club, PaymentGatewayAccount, PaymentGatewayEvent, RequestPayment } from '../../Models/index.mjs';
+import {
+    ActionLog, Club, PaymentGatewayAccount, PaymentGatewayEvent, PaymentSetting, Person, RequestPayment, User,
+} from '../../Models/index.mjs';
 import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
-import { assertRole, forbid, SUPER_ADMIN, TEAM } from "../../Helpers/accessScope.mjs";
+import { assertRole, CLUB, forbid, SUPER_ADMIN, TEAM } from "../../Helpers/accessScope.mjs";
 import { claimName } from "../../Helpers/clubFees.mjs";
 import {
-    accountKeys, activeAccount, findTeamTransaction, inquire, missingKeys, redirectionUrl, startPayment, webhookUrl,
+    accountKeys, activeAccount, findTeamTransaction, inquire, minutesUntilSettled, missingKeys, redirectionUrl, settleInFlight,
+    startPayment, webhookUrl,
 } from "../../Helpers/onlinePayments.mjs";
 import { keyProblem, lastFour, MODES, normalizeIntegrationId, PROVIDER } from "../../Helpers/paymob.mjs";
 import {
-    accountForClaim, changedKeysPatch, keyChange, OWNER_PLATFORM, PLATFORM_IDS, platformAccountId,
+    accountForClaim, changedKeysPatch, keyChange, linkingColumn, linkingEnabled, LINKING_KINDS, linkingSettings, OWNER_CLUB,
+    OWNER_PLATFORM, OWNER_TEAM, PLATFORM_IDS, platformAccountId, SETTINGS_ID,
 } from "../../Helpers/paymentAccounts.mjs";
 import { PAYMENT_WAITING } from "../../Helpers/clubFees.mjs";
 import { decryptSecret, encryptSecret, isEncryptionConfigured } from "../../Helpers/Secrets.mjs";
@@ -40,15 +44,36 @@ const requireMode = (mode) => {
 
 const accountOf = (mode) => PaymentGatewayAccount.findByPk(platformAccountId(mode));
 
-// حساب المنصة لا يقبض مالاً حقيقياً (2026-12-27): «دون مرور الأموال عبر حساب منصة
-// الطموح». فوضعه الحقيقي لا تُحفظ له مفاتيح ولا يُفعَّل — المال إلى حساب كل جهة
-// (Helpers/paymentAccounts.mjs). ويبقى وضعه التجريبي لتجربة نادٍ بلا مال.
-const PLATFORM_LIVE_OFF = {
-    code: "PLATFORM_LIVE_OFF",
-    message: "الوضع الحقيقي لحساب المنصة موقوف: المال يُدفع إلى حساب النادي أو الفريق مباشرة، ولا يمرّ بحساب المنصة",
+// حساب المنصة يقبض المال الحقيقي (2026-12-29، يعكس قاعدة 2026-12-27 «لا يمرّ المال بحساب المنصة»):
+// «مبدئيا كلش في حساب الاستاذ». فوضعه الحقيقي يُحفظ ويُفعَّل بيد السوبر أدمن وحده، وبحمايات حسابات
+// الجهات نفسها: اختبارٌ ناجح منذ آخر حفظ قبل التفعيل، وتغيير المفاتيح يوقفه، ولا حفظ مفاتيح ودفعةٌ
+// جارية، وسجلٌّ بلا قيم. ولا شيء في الكود أو الترحيل يفعّله.
+const MODE_NAME = { test: "التجريبي", live: "الحقيقي" };
+
+/** سطرٌ في سجل العمليات: من فعل ماذا بإعدادات الدفع ومتى — بلا قيم المفاتيح. وفشله لا يُفشل العمل. */
+const logGateway = async (context, action, entityId, text) => {
+    try {
+        await ActionLog.create({
+            action_name: action,
+            action_type: "Update",
+            entity_type: "PaymentGateway",
+            entity_id: entityId,
+            success: true,
+            id_user: context?.user?.id || null,
+            level: String(context?.user?.role || "1"),
+            action_variables: String(text).slice(0, 255),
+        });
+    } catch (error) {
+        logger.error(`OnlinePayment.logGateway: ${error?.message || error}`);
+    }
 };
-const refusePlatformLive = (mode) => {
-    if (mode === "live") throw new ApolloError(PLATFORM_LIVE_OFF.message, PLATFORM_LIVE_OFF.code);
+
+const userName = async (idUser) => {
+    if (!idUser) return null;
+    const user = await User.findByPk(idUser, { attributes: ["id", "id_person", "email"] });
+    const person = user?.id_person ? await Person.findByPk(user.id_person, { attributes: ["first_name", "second_name", "tribe"] }) : null;
+    const name = [person?.first_name, person?.second_name, person?.tribe].filter(Boolean).join(" ").trim();
+    return name || user?.email || null;
 };
 
 /** الحساب الذي تُدفع إليه هذه المطالبة، أو null — سؤالٌ واحد لكل نادٍ في الطلب الواحد. */
@@ -75,6 +100,9 @@ const accountView = (mode, account) => ({
     integration_card: account?.integration_card || null,
     integration_omannet: account?.integration_omannet || null,
     id_club: account?.id_club || null,
+    keys_updated_at: account?.keys_updated_at || null,
+    last_tested_at: account?.last_tested_at || null,
+    last_test_ok: account?.last_tested_at ? Boolean(account.last_test_ok) : null,
 });
 
 const paymentView = async (tx) => {
@@ -137,14 +165,30 @@ export const resolvers = {
                 Promise.all(MODES.map(accountOf)),
                 PaymentGatewayEvent.findOne({ where: { source: "webhook" }, order: [["createdAt", "DESC"]] }),
             ]);
+            const setting = await PaymentSetting.findByPk(SETTINGS_ID).catch(() => null);
+            const linking = await linkingSettings();
             return {
-                platform_live_off: true,
+                platform_live_off: false,
+                club_accounts_enabled: linking.club,
+                team_accounts_enabled: linking.team,
+                linking_updated_at: setting?.updatedAt || null,
+                linking_updated_by: setting ? await userName(setting.id_updated_by) : null,
                 webhook_url: webhookUrl(),
                 redirection_url: redirectionUrl(),
                 accounts: MODES.map((mode, index) => accountView(mode, accounts[index])),
                 last_event_at: last?.createdAt || null,
                 last_event_verified: last ? Boolean(last.verified) : null,
             };
+        }),
+
+        // لحساب النادي: «ربط حسابات الأندية». ولحساب الفريق: «ربط حسابات الفرق». ولغيرهما false. به تُظهر كل
+        // لوحة صفحة ربط حسابها أو تخفيها. وتعذّر السؤال مطفأ.
+        entityPaymentAccountsEnabled: (obj, args, context) => guarded("entityPaymentAccountsEnabled", async () => {
+            if (!context?.isAuth || !context?.user) throw new ApolloError("يلزم تسجيل الدخول", "AUTH_REQUIRED");
+            const role = String(context.user.role);
+            if (role === CLUB) return linkingEnabled(OWNER_CLUB);
+            if (role === TEAM) return linkingEnabled(OWNER_TEAM);
+            return false;
         }),
     },
 
@@ -167,7 +211,6 @@ export const resolvers = {
         savePaymentGateway: (obj, { content }, context) => guarded("savePaymentGateway", async () => {
             requireSuperAdmin(context);
             const mode = requireMode(content.mode);
-            refusePlatformLive(mode);
             if (!isEncryptionConfigured()) {
                 throw new ApolloError("مفتاح التشفير غير مضبوط على الخادم — لا تُحفظ المفاتيح بلا تشفير", "ENCRYPTION_NOT_CONFIGURED");
             }
@@ -188,6 +231,8 @@ export const resolvers = {
             }
             if (content.id_club !== undefined && content.id_club !== null) {
                 patch.id_club = String(content.id_club).trim() || null;
+                // الحصر بنادٍ لتجربةٍ بلا مال: الحقيقي لكل الأندية.
+                if (patch.id_club && mode === "live") throw new ApolloError("الحصر بنادٍ للوضع التجريبي وحده — الحقيقي لكل الأندية", "LIVE_NOT_RESTRICTED");
                 if (patch.id_club && !(await Club.findByPk(patch.id_club))) throw new ApolloError("النادي غير موجود", "CLUB_NOT_FOUND");
             }
             if (!Object.keys(patch).length) throw new ApolloError("لم تُدخل شيئاً يُحفظ", "NOTHING_TO_SAVE");
@@ -196,14 +241,39 @@ export const resolvers = {
             const account = await accountOf(mode) || await PaymentGatewayAccount.create({
                 id: platformAccountId(mode), provider: PROVIDER, mode, owner_type: OWNER_PLATFORM, active: false,
             });
-            if (keyChange(account, patch).any) Object.assign(patch, changedKeysPatch());
+            const change = keyChange(account, patch);
             // حسابٌ مفعّل لا يُترك ناقصاً: محو رقم التكامل الوحيد يُسقط زرّ الدفع بصمت.
             const missing = missingKeys({ ...account.get({ plain: true }), ...patch });
             if (account.active && missing.length) {
                 throw new ApolloError(`هذا الوضع مفعّل ولا يُترك بلا ${missing.join(" و")} — أوقفه أولاً`, "ACCOUNT_INCOMPLETE");
             }
+            // دفعاتٌ بدأت بالمفاتيح الحالية تُسوّى بها أولاً، ولا تُبدَّل المفاتيح وواحدةٌ معلّقة — كحساب الجهة.
+            if (change.keys) {
+                const waiting = await settleInFlight(account.id);
+                if (waiting.length) {
+                    throw new ApolloError(
+                        `لم تُحفظ المفاتيح: ${waiting.length} دفعة بدأت بالمفاتيح الحالية ولم يصل إشعارها بعد. `
+                        + "تبديلها الآن يرفض إشعارها فلا تُحتسب — "
+                        + (account.active ? "أوقف الوضع أولاً حتى لا تبدأ دفعات جديدة، ثم " : "")
+                        + `أعد الحفظ بعد ${minutesUntilSettled(waiting)} دقيقة على الأكثر`,
+                        "PAYMENTS_IN_FLIGHT",
+                    );
+                }
+            }
+            // تبديل مفاتيح الحقيقي المفعّل قد يحوّل المال إلى حسابٍ آخر بصمت: يُوقَف حتى اختبارٍ ناجح وتفعيلٍ جديد.
+            const stopsLive = change.any && mode === "live" && Boolean(account.active);
+            if (change.any) Object.assign(patch, changedKeysPatch());
+            if (stopsLive) patch.active = false;
             await account.update(patch);
-            return { status: true, message: "حُفظت الإعدادات" };
+            const fields = [...KEY_FIELDS, "integration_card", "integration_omannet", "id_club"].filter((field) => field in patch);
+            await logGateway(context, "savePaymentGateway", account.id,
+                `الوضع ${MODE_NAME[mode]} — ${fields.join("، ")}${stopsLive ? " — أُوقف الحقيقي" : ""}`);
+            return {
+                status: true,
+                message: stopsLive
+                    ? "حُفظت المفاتيح، وأُوقف الوضع الحقيقي لأنها تغيّرت: اختبر الاتصال ثم فعّله من جديد"
+                    : change.any ? "حُفظت الإعدادات — اختبر الاتصال قبل التفعيل" : "حُفظت الإعدادات",
+            };
         }),
 
         setPaymentGatewayActive: (obj, { mode, active }, context) => guarded("setPaymentGatewayActive", async () => {
@@ -211,22 +281,53 @@ export const resolvers = {
             const account = await accountOf(requireMode(mode));
             if (!active) {
                 if (account) await account.update({ active: false, id_updated_by: context.user.id || null });
+                if (account) await logGateway(context, "setPaymentGatewayActive", account.id, `أُوقف الوضع ${MODE_NAME[mode]}`);
                 return { status: true, message: "أُوقف الدفع الإلكتروني — يبقى رفع الإيصال" };
             }
-            refusePlatformLive(mode);
             const missing = missingKeys(account);
             if (missing.length) throw new ApolloError(`أكمل أولاً: ${missing.join("، ")}`, "ACCOUNT_INCOMPLETE");
+            // الحقيقي يقبض مالاً: لا يُفعَّل بمفاتيح لم تقبلها Paymob منذ حُفظت.
+            if (mode === "live" && !account.last_test_ok) {
+                throw new ApolloError("اختبر الاتصال بنجاح أولاً — ثم فعّل الوضع الحقيقي", "TEST_REQUIRED");
+            }
             // المفعّل واحد: تشغيل وضعٍ يوقف الآخر في المعاملة نفسها.
             await DB.transaction(async (transaction) => {
                 await PaymentGatewayAccount.update({ active: false }, { where: { id: PLATFORM_IDS }, transaction });
                 await account.update({ active: true, id_updated_by: context.user.id || null }, { transaction });
             });
+            await logGateway(context, "setPaymentGatewayActive", account.id, `فُعّل الوضع ${MODE_NAME[mode]}`);
+            const linking = await linkingEnabled(OWNER_CLUB);
+            // رسوم الأندية وحدها: تحصيلات الفرق إلى حساب الفريق دائماً (شرط العميل 2026-12-24).
             return {
                 status: true,
-                message: "فُعّل الوضع التجريبي — زرّ «ادفع إلكترونياً» (بلا مال) يظهر "
-                    + (account.id_club ? "لفرق النادي المختار وحده" : "لكل الفرق")
-                    + "، ما لم يربط ناديهم حسابه",
+                message: mode === "live"
+                    ? "فُعّل الوضع الحقيقي لحساب المنصة — رسوم الأندية تُدفع إليه بالمال الحقيقي"
+                        + (linking ? "، إلا نادياً ربط حسابه وفعّله" : "")
+                    : "فُعّل الوضع التجريبي — زرّ «ادفع إلكترونياً» للرسوم (بلا مال) يظهر "
+                        + (account.id_club ? "لفرق النادي المختار وحده" : "لكل الفرق")
+                        + (linking ? "، ما لم يربط ناديهم حسابه" : ""),
             };
+        }),
+
+        // مفتاحان مستقلان (2026-12-29): kind = club («ربط حسابات الأندية») أو team («ربط حسابات الفرق»).
+        setEntityAccountsEnabled: (obj, { kind, enabled }, context) => guarded("setEntityAccountsEnabled", async () => {
+            requireSuperAdmin(context);
+            if (!LINKING_KINDS.includes(kind)) throw new ApolloError("نوعٌ غير معروف — club أو team", "KIND_INVALID");
+            const value = Boolean(enabled);
+            const patch = { [linkingColumn(kind)]: value, id_updated_by: context.user.id || null };
+            const row = await PaymentSetting.findByPk(SETTINGS_ID);
+            if (row) await row.update(patch);
+            else await PaymentSetting.create({ id: SETTINGS_ID, ...patch });
+            const what = kind === OWNER_CLUB ? "ربط حسابات الأندية" : "ربط حسابات الفرق";
+            await logGateway(context, "setEntityAccountsEnabled", SETTINGS_ID, `${value ? "فُعّل" : "أُطفئ"} ${what}`);
+            const message = kind === OWNER_CLUB
+                ? value
+                    ? "فُعّل ربط حسابات الأندية — من ربط حسابه وفعّله تُدفع إليه رسومه، والبقية إلى حساب المنصة"
+                    : "أُطفئ ربط حسابات الأندية — كل الرسوم الإلكترونية إلى حساب المنصة، والمفاتيح المحفوظة باقية"
+                : value
+                    ? "فُعّل ربط حسابات الفرق — يربط الفريق حسابه وتنزل فيه تحصيلاته مباشرة"
+                    : "أُطفئ ربط حسابات الفرق — لا روابط تحصيل جديدة، والروابط المفتوحة متوقفة مؤقتاً، ولا يُحذف شيء";
+            return { status: true, message };
         }),
 
         testPaymentGateway: (obj, { mode }, context) => guarded("testPaymentGateway", async () => {

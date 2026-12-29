@@ -27,7 +27,8 @@ import {
 //
 // الفريق يطالب أعضاءه وداعميه: اشتراكات، مساهمات، دعم… ولكل دافعٍ رابطٌ عام فريد يُرسل
 // عبر واتساب، يدفع منه بالبطاقة إلى حساب الفريق في Paymob مباشرة، ويأخذ إيصالاً. والسجلّ
-// هنا: من دفع وكم ومتى، وما بقي. ولا مطالبة بلا حسابٍ مربوط — المال لا يمرّ بالمنصة.
+// هنا: من دفع وكم ومتى، وما بقي. ولا مطالبة بلا حسابٍ مربوط — المال لا يمرّ بالمنصة (شرط العميل
+// 2026-12-24). ووراء «ربط حسابات الفرق» (2026-12-29): مطفأً تقول الصفحة إن الخدمة لم تُفعَّل بعد.
 
 const notyf = () => new Notyf({ position: { x: "right", y: "bottom" } });
 
@@ -255,7 +256,15 @@ export default function Collections() {
                     </Group>
                 </Group>
 
-                {data && !ready && (
+                {data && !data.teamCollections.linking_enabled ? (
+                    // «ربط حسابات الفرق» مطفأ (2026-12-29): لا ربط ولا روابط جديدة، والمفتوح منها متوقف مؤقتاً.
+                    <Alert icon={<BuildingBank size={18} />} color="blue" radius="md" mb="md" title="خدمة التحصيلات الإلكترونية لم تُفعَّل بعد">
+                        <Text size="sm">
+                            تفعّلها إدارة المنصة، وحين تُفعَّل يربط رئيس الفريق حسابه في Paymob وتنزل فيه المدفوعات مباشرة.
+                            {collections.length ? " وروابط المطالبات المفتوحة متوقفة عن الدفع حتى ذلك الحين — لم يُحذف شيء." : ""}
+                        </Text>
+                    </Alert>
+                ) : data && !ready ? (
                     <Alert icon={<BuildingBank size={18} />} color="orange" radius="md" mb="md" title="اربط حساب الفريق في Paymob أولاً">
                         <Text size="sm">
                             المدفوعات تذهب إلى حساب الفريق البنكي مباشرة عبر Paymob، ولا تمرّ بحساب المنصة. افتح حساب تاجر في
@@ -265,7 +274,7 @@ export default function Collections() {
                             ? <Button component={Link} href="/online-payment" size="xs" mt="sm" variant="light" color="orange">الدفع الإلكتروني</Button>
                             : <Text size="sm" mt="xs" weight={500}>ربط الحساب لرئيس الفريق — اطلبه منه.</Text>}
                     </Alert>
-                )}
+                ) : null}
                 {data?.teamCollections?.account_mode === "test" && (
                     <Alert icon={<AlertCircle size={16} />} color="yellow" radius="md" mb="md">
                         حساب الفريق في الوضع التجريبي: الدفعات ببطاقات Paymob التجريبية ولا مال فيها.

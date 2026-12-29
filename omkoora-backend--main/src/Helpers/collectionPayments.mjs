@@ -1,8 +1,9 @@
 // تحصيلات الفريق على قاعدة البيانات (2026-12-27): الرابط العام، وبدء الدفع، والإيصال.
 //
 // الرابط هو الإذن: من معه رابط دافعٍ يرى اسم الفريق والسبب والمبلغ واسم ذلك الدافع وحده
-// — لا هاتفه ولا رقمه المدني ولا أحداً غيره. والدفع إلى حساب الفريق في Paymob وحده، ويُسوَّى
-// بالطريق نفسه (onlinePayments.settle) حين يصل إشعار حساب الفريق.
+// — لا هاتفه ولا رقمه المدني ولا أحداً غيره. والدفع إلى حساب الفريق في Paymob وحده (شرط العميل
+// 2026-12-24)، ويُسوَّى بالطريق نفسه (onlinePayments.settle) حين يصل إشعار حساب الفريق. ووراء «ربط حسابات
+// الفرق» (2026-12-29): مطفأً لا يبدأ الرابط دفعاً («متوقف مؤقتاً»)، والدفعة الجارية تكمل على حسابها.
 
 import crypto from "crypto";
 import { ApolloError } from "apollo-server-express";
@@ -92,7 +93,7 @@ export const startCollectionPayment = async ({ token, amount, name, origin }) =>
     if (isRealPaid(found.payer)) refuse("ALREADY_PAID", "دُفعت هذه المطالبة من قبل — الإيصال في الصفحة");
 
     const account = await accountForTeam(collection.id_team);
-    if (!account) refuse("TEAM_PAYMENT_OFF", "الدفع الإلكتروني متوقف لهذا الفريق الآن — تواصل معه");
+    if (!account) refuse("TEAM_PAYMENT_OFF", "الدفع الإلكتروني متوقف مؤقتاً لهذا الفريق — تواصل معه");
     if (found.payer && paidFor(found.payer, account.mode)) refuse("ALREADY_PAID", "دُفعت هذه المطالبة تجريبياً — الإيصال في الصفحة");
 
     const fixed = collection.amount !== null && collection.amount !== undefined;

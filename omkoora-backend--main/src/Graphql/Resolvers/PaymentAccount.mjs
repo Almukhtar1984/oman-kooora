@@ -13,11 +13,13 @@ import { CreateDirectNotification } from "../../Helpers/Notification.mjs";
 import { minutesUntilSettled, redirectionUrl, settleInFlight, TX_PAID, webhookUrl } from "../../Helpers/onlinePayments.mjs";
 import {
     accountKeys, assertStaysComplete, changedKeysPatch, ENTITY_OWNERS, entityAccountId, INTEGRATION_FIELDS, KEY_FIELDS,
-    keyChange, keysPatch, missingKeys, OWNER_CLUB, OWNER_TEAM, ownerColumns,
+    keyChange, keysPatch, LINKING_OFF, linkingEnabled, missingKeys, OWNER_CLUB, OWNER_TEAM, ownerColumns,
 } from "../../Helpers/paymentAccounts.mjs";
 import { MODES, PROVIDER } from "../../Helpers/paymob.mjs";
 
-// حساب Paymob لكل جهة (2026-12-27).
+// حساب Paymob لكل جهة (2026-12-27) — منذ 2026-12-29 وراء مفتاحين مستقلين (Helpers/paymentAccounts.mjs):
+// حساب النادي وراء «ربط حسابات الأندية» (مطفأً: رسومه إلى حساب المنصة)، وحساب الفريق وراء «ربط حسابات الفرق»
+// (مطفأً: لا تحصيلات إلكترونية). ومطفأً لا يُحفظ ولا يُختبر ولا يُفعَّل حساب تلك الجهة، والإيقاف ممكن.
 //
 // يربطه صاحب الجهة وحده: مدير النادي — حساب النادي الرئيسي (club_management.role 1)،
 // لا المشرفون — ورئيس الفريق (isTeamHead)، لا الحسابات الفرعية. فهو من يملك الحساب
@@ -42,6 +44,16 @@ export const paymentOwnerOf = async (context) => {
         forbid("ربط حساب الدفع لرئيس الفريق وحده", "FORBIDDEN_PAYMENT_ACCOUNT");
     }
     return forbid("ربط حساب الدفع للنادي أو الفريق", "FORBIDDEN_PAYMENT_ACCOUNT");
+};
+
+/**
+ * مفتاح نوع الجهة مطفأ (2026-12-29، الافتراضي): لا يُحفظ مفتاح ولا يُختبر ولا يُفعَّل حسابها. والإيقاف يبقى
+ * ممكناً، والمحفوظ لا يُحذف.
+ */
+const requireLinking = async (owner) => {
+    if (!(await linkingEnabled(owner.type))) {
+        throw new ApolloError(LINKING_OFF[owner.type], owner.type === OWNER_TEAM ? "TEAM_ACCOUNTS_OFF" : "CLUB_ACCOUNTS_OFF");
+    }
 };
 
 const requireSuperAdmin = (context) => {
@@ -143,6 +155,7 @@ export const resolvers = {
             const owner = await paymentOwnerOf(context);
             const accounts = await Promise.all(MODES.map((mode) => accountOf(owner, mode)));
             return {
+                enabled: await linkingEnabled(owner.type),
                 owner_type: owner.type,
                 owner_name: await ownerName(owner),
                 redirection_url: ownerRedirectionUrl(owner.type, context.origin),
@@ -190,6 +203,7 @@ export const resolvers = {
     Mutation: {
         saveMyPaymentAccount: (obj, { content }, context) => guarded("saveMyPaymentAccount", async () => {
             const owner = await paymentOwnerOf(context);
+            await requireLinking(owner);
             const mode = requireMode(content?.mode);
             const patch = keysPatch(content, mode);
             if (!Object.keys(patch).length) throw new ApolloError("لم تُدخل شيئاً يُحفظ", "NOTHING_TO_SAVE");
@@ -243,6 +257,7 @@ export const resolvers = {
 
         testMyPaymentAccount: (obj, { mode }, context) => guarded("testMyPaymentAccount", async () => {
             const owner = await paymentOwnerOf(context);
+            await requireLinking(owner);
             const account = await accountOf(owner, requireMode(mode));
             const { secretKey, apiKey } = accountKeys(account);
             if (!secretKey) return { ok: false, message: "احفظ المفتاح السري أولاً" };
@@ -258,6 +273,7 @@ export const resolvers = {
                 if (account?.active) await account.update({ active: false, id_updated_by: context.user.id || null });
                 return { status: true, message: "أُوقف الدفع الإلكتروني لجهتك — يبقى رفع الإيصال" };
             }
+            await requireLinking(owner);
             if (account?.suspended) {
                 throw new ApolloError("أوقفت إدارة المنصة هذا الحساب — تواصل معها لرفع الإيقاف", "ACCOUNT_SUSPENDED");
             }

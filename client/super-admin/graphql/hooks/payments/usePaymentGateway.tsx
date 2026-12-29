@@ -1,5 +1,7 @@
 import { MutationTuple, useMutation, useQuery } from "@apollo/client";
-import { PAYMENT_GATEWAY, SAVE_PAYMENT_GATEWAY, SET_PAYMENT_GATEWAY_ACTIVE, TEST_PAYMENT_GATEWAY } from "../../";
+import {
+    PAYMENT_GATEWAY, SAVE_PAYMENT_GATEWAY, SET_ENTITY_ACCOUNTS_ENABLED, SET_PAYMENT_GATEWAY_ACTIVE, TEST_PAYMENT_GATEWAY,
+} from "../../";
 
 export type GatewayMode = "test" | "live";
 
@@ -25,3 +27,8 @@ export const useSetPaymentGatewayActive = (): MutationTuple<any, { mode: Gateway
     useMutation(SET_PAYMENT_GATEWAY_ACTIVE);
 
 export const useTestPaymentGateway = (): MutationTuple<any, { mode: GatewayMode }> => useMutation(TEST_PAYMENT_GATEWAY);
+
+export type LinkingKind = "club" | "team";
+
+export const useSetEntityAccountsEnabled = (): MutationTuple<any, { kind: LinkingKind; enabled: boolean }> =>
+    useMutation(SET_ENTITY_ACCOUNTS_ENABLED);

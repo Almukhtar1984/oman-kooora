@@ -24,7 +24,7 @@ import {
 // Public league/competitions site. Override with NEXT_PUBLIC_LEAGUE_URL.
 const LEAGUE_URL = process.env.NEXT_PUBLIC_LEAGUE_URL || "https://league.omkooora.com";
 import useStore from "../../store/useStore";
-import { useClubPendingRequests, useMeetingAccess } from "../../graphql";
+import { useClubPendingRequests, useEntityPaymentAccountsEnabled, useMeetingAccess } from "../../graphql";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -147,6 +147,8 @@ const HorizontalNavbar = () => {
     const { classes, cx, theme } = useStyles();
     const router = useRouter();
     const userData = useStore((state: any) => state.userData);
+    // مفتاح ربط حساب الجهة (2026-12-29): «ربط حسابات الأندية» أو «الفرق» — مطفأً لا تظهر «الدفع الإلكتروني».
+    const linkingEnabled = useEntityPaymentAccountsEnabled();
     const [role, setRole] = useState<string | null>(null);
     const [permissions, setPermissions] = useState<Record<string, string[]>>({});
 
@@ -224,8 +226,8 @@ const HorizontalNavbar = () => {
                 // شهادة انتساب الفريق (العميل، 2026-12-20).
                 { path: '/certificates', label: 'شهادات الانتساب' },
                 { path: '/fees', label: 'أسعار الرسوم' },
-                // حساب النادي في Paymob — لمدير النادي وحده (2026-12-27).
-                { path: '/online-payment', label: 'الدفع الإلكتروني', show: role === "1" },
+                // حساب النادي في Paymob — لمدير النادي وحده (2026-12-27)، وحين يُفعَّل ربط الحسابات (2026-12-29).
+                { path: '/online-payment', label: 'الدفع الإلكتروني', show: role === "1" && linkingEnabled },
                 // «خلي النادي هو يكتب ايش المرفقات» (العميل، 2026-12-06).
                 { path: '/member_requirements', label: 'مرفقات تسجيل العضو' },
             ],

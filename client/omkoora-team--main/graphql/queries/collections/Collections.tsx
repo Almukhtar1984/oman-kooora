@@ -42,6 +42,7 @@ export const TeamCollections = gql`
     query TeamCollections {
         teamCollections {
             account_ready
+            linking_enabled
             account_mode
             can_link
             collections { ${COLLECTION_FIELDS} }

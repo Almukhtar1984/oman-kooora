@@ -52,8 +52,12 @@ beforeEach(() => {
 });
 
 describe("صفحة التحصيلات (الفريق)", () => {
+    // «ربط حسابات الفرق» (2026-12-29)، والمال إلى حساب الفريق وحده (شرط العميل 2026-12-24).
+    const page = (over: any) => ({ data: { teamCollections: { account_ready: false, account_mode: null, linking_enabled: true, can_link: true,
+        collections: [], attention: [], ...over } }, loading: false, refetch: vi.fn() });
+
     it("بلا حسابٍ مربوط: لا مطالبة جديدة، وتشرح كيف يُربط", async () => {
-        h.result = { data: { teamCollections: { account_ready: false, account_mode: null, can_link: true, collections: [], attention: [] } }, loading: false, refetch: vi.fn() };
+        h.result = page({});
         renderPage();
         expect(await screen.findByText("اربط حساب الفريق في Paymob أولاً")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: /مطالبة جديدة/ })).toBeDisabled();
@@ -61,9 +65,26 @@ describe("صفحة التحصيلات (الفريق)", () => {
     });
 
     it("والحساب الفرعي يُقال له اطلبه من رئيس الفريق", async () => {
-        h.result = { data: { teamCollections: { account_ready: false, account_mode: null, can_link: false, collections: [], attention: [] } }, loading: false, refetch: vi.fn() };
+        h.result = page({ can_link: false });
         renderPage();
         expect(await screen.findByText(/ربط الحساب لرئيس الفريق/)).toBeInTheDocument();
+    });
+
+    it("ومفتاح «ربط حسابات الفرق» مطفأ: الخدمة لم تُفعَّل بعد — لا دعوة للربط ولا مطالبة جديدة", async () => {
+        h.result = page({ linking_enabled: false, can_link: false, collections: [collection()] });
+        renderPage();
+        expect(await screen.findByText("خدمة التحصيلات الإلكترونية لم تُفعَّل بعد")).toBeInTheDocument();
+        expect(screen.getByText(/وروابط المطالبات المفتوحة متوقفة عن الدفع حتى ذلك الحين — لم يُحذف شيء/)).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "الدفع الإلكتروني" })).toBeNull();
+        expect(screen.queryByText("اربط حساب الفريق في Paymob أولاً")).toBeNull();
+        expect(screen.getByRole("button", { name: /مطالبة جديدة/ })).toBeDisabled();
+    });
+
+    it("والمال إلى حساب الفريق مباشرة — لا إلى حساب المنصة", async () => {
+        h.result = page({ account_ready: true, account_mode: "live" });
+        renderPage();
+        expect(await screen.findByText(/والمال إلى حساب الفريق مباشرة/)).toBeInTheDocument();
+        expect(screen.queryByText(/حساب المنصة في Paymob/)).toBeNull();
     });
 
     it("تعرض المطالبة وتقدّمها، ورابط الدافع للنسخ وواتساب", async () => {

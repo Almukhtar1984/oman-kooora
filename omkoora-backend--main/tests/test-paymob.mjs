@@ -135,13 +135,14 @@ const table = (name, { unique = [] } = {}) => {
 const T = {
     accounts: table("acc"), txs: table("tx", { unique: ["special_reference", "gateway_order_id", "gateway_txn_id"] }),
     gwEvents: table("gw"), claims: table("claim"), flows: table("flow"), flowEvents: table("fe"), clubs: table("club"), teams: table("team"),
+    settings: table("set"),
 };
 const bind = (Model, t) => Object.assign(Model, {
     findAll: t.findAll, findOne: t.findOne, findByPk: t.findByPk, update: t.update, create: async (data) => t.add(data),
 });
 bind(M.PaymentGatewayAccount, T.accounts); bind(M.PaymentTransaction, T.txs); bind(M.PaymentGatewayEvent, T.gwEvents);
 bind(M.RequestPayment, T.claims); bind(M.RequestFlow, T.flows); bind(M.RequestFlowEvent, T.flowEvents);
-bind(M.Club, T.clubs); bind(M.Team, T.teams);
+bind(M.Club, T.clubs); bind(M.Team, T.teams); bind(M.PaymentSetting, T.settings);
 let locks = 0;
 for (const [Model, t] of [[M.PaymentTransaction, T.txs], [M.RequestPayment, T.claims]]) {
     Model.findOne = async (options = {}) => { if (options.lock) locks++; return t.findOne(options); };
@@ -219,6 +220,9 @@ const reset = () => {
     T.teams.add({ id: "t1", id_club: "club-a", name: "فريق النجوم", phone: "90000000" });
     T.teams.add({ id: "t2", id_club: "club-a", name: "فريق الأمل" });
     T.teams.add({ id: "t9", id_club: "club-b", name: "فريق بعيد" });
+    // «live» هنا حساب «نادي الاختبار» نفسه (2026-12-27): وراء مفتاح «ربط حسابات الأندية» منذ
+    // 2026-12-29، فهو مفعّل في هذا العالم. والمطفأ (الافتراضي) في test-platform-collects.mjs.
+    T.settings.add({ id: "default", club_accounts_enabled: true, team_accounts_enabled: false });
 };
 const LIVE_KEYS = { ...KEYS, secret_key: "omn_sk_live_SECRETSECRET5555", public_key: "omn_pk_live_PUBLICPUBLIC6666" };
 // "test": حساب المنصة التجريبي (السوبر أدمن). "live": حساب «نادي الاختبار» الحقيقي، يربطه مديره.
@@ -311,13 +315,14 @@ await W.setPaymentGatewayActive({}, { mode: "test", active: true }, superAdmin()
 check("التفعيل يُظهر الزرّ للفريق", await Q.onlinePaymentAvailable({}, {}, team1()), true);
 check("ولا يُظهره للنادي", await Q.onlinePaymentAvailable({}, {}, club()), false);
 check("والمفعّل لا يُترك ناقصاً", await codeOf(() => W.savePaymentGateway({}, { content: { mode: "test", integration_card: "", integration_omannet: "" } }, superAdmin())), "ACCOUNT_INCOMPLETE");
-// الوضع الحقيقي لحساب المنصة موقوف: المال لا يمرّ بحساب المنصة (2026-12-27).
-check("حساب المنصة الحقيقي: لا تُحفظ مفاتيحه ولا يُفعَّل", [
+// الوضع الحقيقي لحساب المنصة (2026-12-29، كان موقوفاً دائماً منذ 2026-12-27): تُحفظ مفاتيحه، ولا يُفعَّل
+// بلا اختبارٍ ناجح منذ آخر حفظ — ولا شيء يفعّله غير السوبر أدمن (test-platform-collects.mjs).
+check("حساب المنصة الحقيقي: تُحفظ مفاتيحه، ولا يُفعَّل بلا اختبارٍ ناجح", [
     await codeOf(() => W.savePaymentGateway({}, { content: { mode: "live", ...LIVE_KEYS, integration_card: "1" } }, superAdmin())),
     await codeOf(() => W.setPaymentGatewayActive({}, { mode: "live", active: true }, superAdmin())),
-    T.accounts.rows.filter((a) => a.mode === "live").length,
-], ["PLATFORM_LIVE_OFF", "PLATFORM_LIVE_OFF", 0]);
-check("والمنصة تقول ذلك لصفحتها", (await Q.paymentGateway({}, {}, superAdmin())).platform_live_off, true);
+    T.accounts.rows.filter((a) => a.mode === "live").map((a) => Boolean(a.active)),
+], ["OK", "TEST_REQUIRED", [false]]);
+check("والصفحة لم تعد تقول إنه موقوفٌ دائماً", (await Q.paymentGateway({}, {}, superAdmin())).platform_live_off, false);
 await W.setPaymentGatewayActive({}, { mode: "test", active: false }, superAdmin());
 check("والإيقاف يُخفي الزرّ", await Q.onlinePaymentAvailable({}, {}, team1()), false);
 

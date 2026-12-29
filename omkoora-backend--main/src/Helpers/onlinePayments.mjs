@@ -54,11 +54,12 @@ export const redirectionUrl = (origin) => `${appUrl("team", origin)}/payment/res
 
 // ——— الحساب ———
 //
-// لمن يُدفع: Helpers/paymentAccounts.mjs — المطالبة إلى حساب النادي الذي أصدرها.
+// لمن يُدفع: Helpers/paymentAccounts.mjs — رسوم الأندية إلى حساب المنصة، أو حساب النادي الذي أصدرها حين
+// يُفعَّل «ربط حسابات الأندية» (2026-12-29). وتحصيلات الفرق إلى حساب الفريق وحده (collectionPayments.mjs).
 
 export { accountKeys, missingKeys };
 
-/** الحساب الذي تُدفع إليه مطالبات هذا النادي، أو null: لا زرّ ولا دفع. */
+/** الحساب الذي تُدفع إليه مطالبات هذا النادي (المنصة أو النادي)، أو null: لا زرّ ولا دفع. */
 export const activeAccount = accountForClub;
 
 // ——— السجلّ ———
@@ -332,7 +333,8 @@ export const startPayment = async ({ idPayment, idTeam, idUser, origin }) => {
     const seen = canPayOnline(wanted, { idTeam });
     if (!seen.ok) refuse(seen);
 
-    // إلى حساب النادي الذي أصدر المطالبة ويعتمدها — لا إلى حساب المنصة (paymentAccounts.mjs).
+    // إلى حساب المنصة، أو حساب النادي الذي أصدرها حين يُفعَّل الربط (paymentAccounts.mjs). والمعاملة تحفظ
+    // حسابها: الإشعار والاستعلام به وحده، أيّاً كان التوجيه بعدها.
     const account = await accountForClaim(wanted);
     if (!account) refuse({ code: "ONLINE_PAYMENT_OFF", message: NO_ENTITY_ACCOUNT });
 

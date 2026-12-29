@@ -10,7 +10,7 @@ import { callerTeamId } from "../../Helpers/clubScope.mjs";
 import { callerRole, forbid, isTeamHead, TEAM } from "../../Helpers/accessScope.mjs";
 import { clientIp } from "../../Helpers/authThrottle.mjs";
 import { createRateLimiter } from "../../Helpers/rateLimit.mjs";
-import { accountForTeam } from "../../Helpers/paymentAccounts.mjs";
+import { accountForTeam, linkingEnabled, OWNER_TEAM, TEAM_ACCOUNTS_OFF } from "../../Helpers/paymentAccounts.mjs";
 import { openToken, payUrl, publicView, refreshByToken, startCollectionPayment } from "../../Helpers/collectionPayments.mjs";
 import {
     attentionLabel, cleanName, cleanNote, cleanTitle, COLLECTION_CANCELLED, COLLECTION_OPEN, collectionProblem, KIND_GUEST,
@@ -185,10 +185,14 @@ export const resolvers = {
                 isTeamHead(context.user),
                 attentionOf(idTeam),
             ]);
+            // «ربط حسابات الفرق» (2026-12-29): مطفأً لا تحصيلات إلكترونية — والصفحة تقول إن الخدمة لم تُفعَّل.
+            const linking = await linkingEnabled(OWNER_TEAM);
             return {
                 account_ready: Boolean(account),
                 account_mode: account?.mode || null,
-                can_link: Boolean(head),
+                linking_enabled: linking,
+                // ربط حساب الفريق: لرأسه، وحين يكون الربط مفعّلاً.
+                can_link: Boolean(head) && linking,
                 attention,
                 collections: await Promise.all(collections.map((c) => collectionView(c, { teamName, origin: context.origin }))),
             };
@@ -207,6 +211,8 @@ export const resolvers = {
     Mutation: {
         createTeamCollection: (obj, { content }, context) => guarded("createTeamCollection", async () => {
             const idTeam = await requireTeam(context);
+            // إلى حساب الفريق وحده (شرط العميل 2026-12-24)، و«ربط حسابات الفرق» مفعّل (2026-12-29).
+            if (!(await linkingEnabled(OWNER_TEAM))) throw new ApolloError(TEAM_ACCOUNTS_OFF, "TEAM_ACCOUNTS_OFF");
             if (!(await accountForTeam(idTeam))) {
                 throw new ApolloError("اربط حساب الفريق في Paymob وفعّله أولاً — المال يذهب إليه مباشرة", "NO_TEAM_ACCOUNT");
             }
@@ -236,6 +242,8 @@ export const resolvers = {
 
         addCollectionPayers: (obj, { id, payers }, context) => guarded("addCollectionPayers", async () => {
             const idTeam = await requireTeam(context);
+            // دافعٌ جديد رابطُ تحصيلٍ جديد: لا يُفتح و«ربط حسابات الفرق» مطفأ.
+            if (!(await linkingEnabled(OWNER_TEAM))) throw new ApolloError(TEAM_ACCOUNTS_OFF, "TEAM_ACCOUNTS_OFF");
             const collection = await TeamCollection.findByPk(id);
             if (!collection || String(collection.id_team) !== String(idTeam)) throw new ApolloError("المطالبة غير موجودة", "COLLECTION_NOT_FOUND");
             if (collection.status === COLLECTION_CANCELLED) throw new ApolloError("أُلغيت هذه المطالبة", "COLLECTION_CANCELLED");

@@ -1,10 +1,11 @@
 import { gql } from "@apollo/client";
 
-// حساب Paymob لجهتك (2026-12-27): المال يذهب إليه مباشرة، والمفاتيح تُكتب ولا تُقرأ —
-// يعود «محفوظ» وتاريخ آخر تعديل فقط.
+// حساب Paymob لجهتك (2026-12-27): المال يذهب إليه مباشرة حين يُفعَّل مفتاح نوعها (2026-12-29، enabled):
+// «ربط حسابات الأندية» أو «ربط حسابات الفرق». والمفاتيح تُكتب ولا تُقرأ — يعود «محفوظ» وتاريخ آخر تعديل فقط.
 export const MyPaymentAccount = gql`
     query MyPaymentAccount {
         myPaymentAccount {
+            enabled
             owner_type
             owner_name
             redirection_url
@@ -45,5 +46,12 @@ export const SetMyPaymentAccountActive = gql`
 export const TestMyPaymentAccount = gql`
     mutation TestMyPaymentAccount($mode: String!) {
         testMyPaymentAccount(mode: $mode) { ok message }
+    }
+`;
+
+// ربط حساب جهتك مفعّلٌ؟ (2026-12-29) — الخادم يجيب بمفتاح نوعها، وبه تظهر صفحة «الدفع الإلكتروني» أو تختفي.
+export const EntityPaymentAccountsEnabled = gql`
+    query EntityPaymentAccountsEnabled {
+        entityPaymentAccountsEnabled
     }
 `;

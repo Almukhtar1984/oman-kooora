@@ -6,7 +6,8 @@ import React, { useState } from "react";
 import { useOnlinePaymentAvailable, useStartOnlinePayment } from "../../graphql";
 
 // المال إلى حساب الجهة التي أصدرت المطالبة (2026-12-27): بلا حسابٍ مربوط لا زرّ.
-export const NO_ENTITY_ACCOUNT = "هذه الجهة لم تربط حساب دفع إلكتروني بعد — ارفع إيصال التحويل";
+// كالخادم (paymentAccounts.NO_ENTITY_ACCOUNT): لا حساب يُدفع إليه — لا المنصة ولا الجهة (2026-12-29).
+export const NO_ENTITY_ACCOUNT = "الدفع الإلكتروني غير متاح الآن — ارفع إيصال التحويل";
 
 interface Props extends Omit<ButtonProps, "children"> {
     idPayment: string;

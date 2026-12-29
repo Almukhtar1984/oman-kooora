@@ -1,5 +1,7 @@
 import { MutationTuple, useMutation, useQuery } from "@apollo/client";
-import { MyPaymentAccount, SaveMyPaymentAccount, SetMyPaymentAccountActive, TestMyPaymentAccount } from "../../queries/paymentAccount";
+import {
+    EntityPaymentAccountsEnabled, MyPaymentAccount, SaveMyPaymentAccount, SetMyPaymentAccountActive, TestMyPaymentAccount,
+} from "../../queries/paymentAccount";
 
 export type GatewayMode = "test" | "live";
 
@@ -14,3 +16,9 @@ export const useSetMyPaymentAccountActive = (): MutationTuple<any, { mode: Gatew
 
 export const useTestMyPaymentAccount = (): MutationTuple<any, { mode: GatewayMode }> =>
     useMutation(TestMyPaymentAccount);
+
+/** ربط حساب جهتك (النادي أو الفريق) مفعّلٌ؟ — مطفأ حتى يقول الخادم غير ذلك (وتعذّر السؤال مطفأ). */
+export const useEntityPaymentAccountsEnabled = (): boolean => {
+    const { data } = useQuery<any>(EntityPaymentAccountsEnabled, { fetchPolicy: "cache-and-network" });
+    return Boolean(data?.entityPaymentAccountsEnabled);
+};

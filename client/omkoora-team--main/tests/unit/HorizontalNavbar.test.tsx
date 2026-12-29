@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // جاءت الشكوى أن «الصلاحيات ما موجودة» وهي تبويبان خارج النظر. فصار للشريط
 // سهمان، وشرطهما أن يَخمد السهم حين لا يكون خلفه ولا أمامه شيء.
 
-const h = vi.hoisted(() => ({ pathname: "/" }));
+const h = vi.hoisted(() => ({ pathname: "/", linking: false }));
 
 vi.mock("next/router", () => ({ useRouter: () => ({ pathname: h.pathname }) }));
 vi.mock("../../store/useStore", () => ({
@@ -20,6 +20,7 @@ vi.mock("../../graphql", () => ({
     useMyRequestFlows: () => [vi.fn(), { data: { myRequestFlows: [] } }],
     useMeetingAccess: () => ({ data: undefined }),
     useTeamPendingRequests: () => ({ data: { teamPendingRequests: { total: 0, groups: [] } } }),
+    useEntityPaymentAccountsEnabled: () => h.linking,
 }));
 import HorizontalNavbar from "../../components/Layout/HorizontalNavbar";
 
@@ -121,5 +122,25 @@ describe("الصفحة التي أنت فيها", () => {
         place(300);
         bar();
         expect(scrollBy).not.toHaveBeenCalled();
+    });
+});
+
+// «الدفع الإلكتروني» (ربط حساب الجهة في Paymob) وراء مفتاح «ربط حسابات الفرق» (2026-12-29).
+describe("صفحة ربط حساب الدفع في الشريط", () => {
+    afterEach(() => { h.linking = false; h.pathname = "/"; });
+
+    it("«ربط حسابات الفرق» مطفأ (الافتراضي): لا تظهر — لا تحصيلات إلكترونية", () => {
+        h.pathname = "/collections";
+        measure(900, 1200);
+        bar();
+        expect(screen.queryByText("الدفع الإلكتروني")).toBeNull();
+    });
+
+    it("ومفعّلاً: تظهر لصاحب الحساب", () => {
+        h.pathname = "/collections";
+        h.linking = true;
+        measure(900, 1200);
+        bar();
+        expect(screen.getByText("الدفع الإلكتروني")).toBeInTheDocument();
     });
 });

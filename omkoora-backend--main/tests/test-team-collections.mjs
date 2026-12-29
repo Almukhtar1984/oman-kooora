@@ -55,7 +55,11 @@ const teamAccount = (team, over = {}) => {
         api_key: encryptSecret(keys.api_key), integration_card: "4097558", active: true, suspended: false, last_test_ok: true, ...over,
     };
 };
+// حسابات الفرق وراء مفتاح «ربط حسابات الأندية» و«ربط حسابات الفرق» منذ 2026-12-29: هنا مفعّلان — الاختبار لما بعد
+// تفعيله. والمطفأ (الافتراضي) في test-platform-collects.mjs.
+const LINKING_ON = [{ id: "default", club_accounts_enabled: true, team_accounts_enabled: true }];
 const extra = () => ({
+    PaymentSetting: LINKING_ON,
     PaymentGatewayAccount: ["a1", "a2", "b1"].map((team) => teamAccount(team)),
     PaymentTransaction: [], PaymentGatewayEvent: [], Notification: [], TeamCollection: [], TeamCollectionPayer: [],
 });

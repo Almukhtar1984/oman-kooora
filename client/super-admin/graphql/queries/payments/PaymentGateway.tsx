@@ -4,7 +4,10 @@ import { gql } from "@apollo/client";
 export const PAYMENT_GATEWAY = gql`
     query PaymentGateway {
         paymentGateway {
-            platform_live_off
+            club_accounts_enabled
+            team_accounts_enabled
+            linking_updated_at
+            linking_updated_by
             webhook_url
             redirection_url
             last_event_at
@@ -20,6 +23,9 @@ export const PAYMENT_GATEWAY = gql`
                 integration_card
                 integration_omannet
                 id_club
+                keys_updated_at
+                last_tested_at
+                last_test_ok
             }
         }
     }
@@ -47,6 +53,16 @@ export const TEST_PAYMENT_GATEWAY = gql`
     mutation TestPaymentGateway($mode: String!) {
         testPaymentGateway(mode: $mode) {
             ok
+            message
+        }
+    }
+`;
+
+// «ربط حسابات الأندية» (kind: club) و«ربط حسابات الفرق» (kind: team) — مفتاحان مستقلان (2026-12-29).
+export const SET_ENTITY_ACCOUNTS_ENABLED = gql`
+    mutation SetEntityAccountsEnabled($kind: String!, $enabled: Boolean!) {
+        setEntityAccountsEnabled(kind: $kind, enabled: $enabled) {
+            status
             message
         }
     }

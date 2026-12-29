@@ -23,6 +23,8 @@ export const typeDefs = gql`
     }
 
     type EntityPayment {
+        # ربط حساب هذا النوع مفعّلٌ (2026-12-29)؟ «ربط حسابات الأندية» للنادي، و«ربط حسابات الفرق» للفريق.
+        enabled:         Boolean!
         # club | team
         owner_type:      String!
         owner_name:      String

@@ -25,7 +25,7 @@ import {
 } from "../../lib/helpers/navRail";
 import { activeSection, isItemActive, NavItem, resolveNav } from "../../lib/helpers/navSections";
 import { applyModules, disabledModulesOf } from "../../lib/helpers/clubModules";
-import { useMeetingAccess, useMyRequestFlows, useTeamPendingRequests } from "../../graphql";
+import { useEntityPaymentAccountsEnabled, useMeetingAccess, useMyRequestFlows, useTeamPendingRequests } from "../../graphql";
 import { pendingMessagesCount } from "../../lib/helpers/messages";
 
 const useStyles = createStyles((theme) => ({
@@ -142,6 +142,8 @@ const HorizontalNavbar = () => {
     const { classes, cx, theme } = useStyles();
     const router = useRouter();
     const userData = useStore((state: any) => state.userData);
+    // مفتاح ربط حساب الجهة (2026-12-29): «ربط حسابات الأندية» أو «الفرق» — مطفأً لا تظهر «الدفع الإلكتروني».
+    const linkingEnabled = useEntityPaymentAccountsEnabled();
     const [role, setRole] = useState("");
     const [permissions, setPermissions] = useState<any>({});
 
@@ -216,14 +218,15 @@ const HorizontalNavbar = () => {
             ],
         },
         { path: '/messages', label: 'المراسلات', icon: <Inbox size={20} />, show: hasPermission("inbox", "1") || hasPermission("outbox", "1"), also: ['/inbox', '/outbox'], badge: messagesPending },
-        // المالية: المصروفات، وحساب الفريق في Paymob لرأسه وحده (2026-12-27).
+        // المالية: المصروفات، وحساب الفريق في Paymob لرأسه وحده (2026-12-27) وحين يُفعَّل ربط الحسابات.
         {
             path: '/expenses', label: 'المالية', icon: <Moneybag size={18} />, show: true,
             children: [
                 { path: '/expenses', label: 'المصروفات' },
                 // تحصيلات الفريق من أعضائه وداعميه (2026-12-27).
                 { path: '/collections', label: 'المدفوعات والمطالبات المالية' },
-                { path: '/online-payment', label: 'الدفع الإلكتروني', show: isHead },
+                // وحين يُفعَّل مفتاح ربط حساب الجهة (2026-12-29).
+                { path: '/online-payment', label: 'الدفع الإلكتروني', show: isHead && linkingEnabled },
             ],
         },
         { path: '/meetings', also: ['/meetings/minutes', '/meetings/decisions', '/meetings/decisions/[id]', '/meetings/reports', '/meetings/[id]'], label: 'الاجتماعات', icon: <CalendarEvent size={20} />, show: seesMeetings },

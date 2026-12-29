@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import Head from "next/head";
 import Link from "next/link";
 import {
-    ActionIcon, Alert, Badge, Box, Button, Container, CopyButton, Group, Loader, Paper, PasswordInput, SegmentedControl,
+    ActionIcon, Alert, Badge, Box, Button, Container, CopyButton, Group, Loader, Modal, Paper, PasswordInput, SegmentedControl,
     Select, Stack, Switch, Text, TextInput, ThemeIcon, Title,
 } from "@mantine/core";
 import {
@@ -12,14 +12,16 @@ import {
 import { Notyf } from "notyf";
 
 import {
-    GatewayMode, useAllClubs, usePaymentGateway, useSavePaymentGateway, useSetPaymentGatewayActive, useTestPaymentGateway,
+    GatewayMode, LinkingKind, useAllClubs, usePaymentGateway, useSavePaymentGateway, useSetEntityAccountsEnabled,
+    useSetPaymentGatewayActive, useTestPaymentGateway,
 } from "../graphql";
 
-// «الدفع الإلكتروني»: حساب المنصة في Paymob.
+// «الدفع الإلكتروني»: حساب المنصة في Paymob، ومفتاحا «ربط حسابات الأندية» و«ربط حسابات الفرق».
 //
-// منذ 2026-12-27 لا يقبض حساب المنصة مالاً حقيقياً: «دون مرور الأموال عبر حساب منصة
-// الطموح» (العميل). فوضعه الحقيقي موقوف في الخادم، وكل نادٍ وفريق يربط حسابه بنفسه
-// («حسابات الجهات»). ويبقى وضعه التجريبي لتجربة نادٍ بلا مال.
+// قاعدتان (2026-12-29): رسوم الأندية إلى حساب المنصة — قرار صاحب المنصة: «مبدئيا كلش في حساب الاستاذ الى ان
+// نفعللهم ميزة ربط حسباتهم… ومبدءيا مطفية». وتحصيلات الفرق إلى حساب الفريق وحده — شرط العميل (2026-12-24):
+// «دون مرور الأموال عبر حساب منصة الطموح». ولكلٍّ مفتاحه هنا، مستقلّاً ومطفأً افتراضياً. ووضع المنصة
+// الحقيقي (للرسوم وحدها) يُفعَّل هنا بيد السوبر أدمن، بعد اختبارٍ ناجح وبتأكيد.
 //
 // لكل وضعٍ مفاتيحه: التجريبي للتجربة والحقيقي للمال، والمفعّل واحد. وبلا مفعّلٍ مكتمل
 // لا يرى أي فريق زرّ «ادفع إلكترونياً». والمفاتيح تُكتب هنا ولا تُعرض ثانية.
@@ -38,6 +40,26 @@ const KEYS: { field: KeyField; label: string; hint: string }[] = [
 const EMPTY = { secret_key: "", public_key: "", hmac_secret: "", api_key: "" };
 
 const notyf = () => new Notyf({ duration: 4000, ripple: true, position: { x: "left", y: "bottom" } });
+
+// المفتاحان ونصّاهما، وما تقوله نافذة التأكيد قبل كل تبديل.
+const LINKING: { kind: LinkingKind; title: string; on: string; off: string; confirmOn: string; confirmOff: string }[] = [
+    {
+        kind: "club",
+        title: "ربط حسابات الأندية",
+        on: "مفعّل: من ربط حسابه في Paymob وفعّله تُدفع إليه رسومه، والبقية إلى حساب المنصة.",
+        off: "مطفأ: كل رسوم الأندية الإلكترونية تُدفع إلى حساب المنصة، ولو كان للنادي حسابٌ محفوظ.",
+        confirmOn: "تظهر صفحة «الدفع الإلكتروني» لمدير النادي. من ربط حسابه في Paymob وفعّله تُدفع إليه رسوم ناديه مباشرة، والبقية إلى حساب المنصة كما الآن.",
+        confirmOff: "كل رسوم الأندية تُدفع إلى حساب المنصة، ولو كان للنادي حسابٌ مفعّل. تختفي صفحة الربط من لوحة النادي وتبقى مفاتيحه المحفوظة، والدفعات التي بدأت تكمل على حسابها.",
+    },
+    {
+        kind: "team",
+        title: "ربط حسابات الفرق",
+        on: "مفعّل: يربط الفريق حسابه في Paymob، وتنزل فيه تحصيلاته («المدفوعات والمطالبات المالية») مباشرة.",
+        off: "مطفأ: لا تحصيلات إلكترونية للفرق — لا ربط ولا روابط جديدة. ولا تُدفع إلى حساب المنصة أبداً (شرط العميل).",
+        confirmOn: "تظهر صفحة «الدفع الإلكتروني» لرئيس الفريق. من ربط حسابه وفعّله يفتح روابط تحصيل، وتنزل مدفوعاتها في حساب فريقه مباشرة.",
+        confirmOff: "تتوقف التحصيلات الإلكترونية: لا روابط جديدة، والروابط المفتوحة تقول إن الدفع متوقف مؤقتاً. لا يُحذف شيء، والدفعات التي بدأت تكمل على حساب الفريق، ويعود كل شيء بإعادة التفعيل.",
+    },
+];
 
 const CopyRow = ({ label, value }: { label: string; value: string }) => (
     <TextInput
@@ -63,6 +85,9 @@ const PaymentGateway = () => {
     const [save, { loading: saving }] = useSavePaymentGateway();
     const [setActive, { loading: switching }] = useSetPaymentGatewayActive();
     const [test, { loading: testing }] = useTestPaymentGateway();
+    const [setLinking, { loading: linkingBusy }] = useSetEntityAccountsEnabled();
+    // ما يُطلب تأكيده قبل أن يُرسل: تبديل الربط، وتفعيل الوضع الحقيقي (مالٌ حقيقي).
+    const [confirming, setConfirming] = useState<null | { kind: "linking"; which: LinkingKind; enabled: boolean } | { kind: "live" }>(null);
 
     const gateway = data?.paymentGateway;
     const [mode, setMode] = useState<GatewayMode>("test");
@@ -138,10 +163,28 @@ const PaymentGateway = () => {
         }
     };
 
-    const onActive = (active: boolean) => run(async () => {
+    const onActive = (active: boolean) => {
+        // تشغيل الحقيقي يقبض مالاً حقيقياً: بتأكيدٍ يقول ذلك.
+        if (active && mode === "live") { setConfirming({ kind: "live" }); return; }
+        void sendActive(active);
+    };
+    const sendActive = (active: boolean) => run(async () => {
         const result = await setActive({ variables: { mode, active } });
         return result?.data?.setPaymentGatewayActive?.message;
     }, "تعذّر التغيير");
+
+    const onConfirm = async () => {
+        const what = confirming;
+        setConfirming(null);
+        if (what?.kind === "live") return sendActive(true);
+        if (what?.kind === "linking") {
+            return run(async () => {
+                const result = await setLinking({ variables: { kind: what.which, enabled: what.enabled } });
+                return result?.data?.setEntityAccountsEnabled?.message;
+            }, "تعذّر التغيير");
+        }
+        return undefined;
+    };
 
     const onTest = async () => {
         setTestResult(null);
@@ -175,6 +218,35 @@ const PaymentGateway = () => {
                     </Alert>
                 ) : (
                     <Stack spacing="lg">
+                        {/* مفتاحان مستقلان (2026-12-29)، مطفآن افتراضياً. */}
+                        <Paper p="md" radius="md" withBorder>
+                            <Stack spacing="md">
+                                {LINKING.map(({ kind, title, on, off }) => {
+                                    const enabled = Boolean(kind === "club" ? gateway.club_accounts_enabled : gateway.team_accounts_enabled);
+                                    return (
+                                        <Group key={kind} position="apart" noWrap align="flex-start">
+                                            <Box>
+                                                <Text weight={600} color="gray.8">{title}</Text>
+                                                <Text size="xs" color="gray.6">{enabled ? on : off}</Text>
+                                            </Box>
+                                            <Switch
+                                                size="lg" aria-label={title}
+                                                checked={enabled}
+                                                disabled={linkingBusy}
+                                                onChange={(event) => setConfirming({ kind: "linking", which: kind, enabled: event.currentTarget.checked })}
+                                            />
+                                        </Group>
+                                    );
+                                })}
+                                {gateway.linking_updated_at && (
+                                    <Text size="xs" color="gray.5">
+                                        آخر تغيير: {gateway.linking_updated_at}{gateway.linking_updated_by ? ` — ${gateway.linking_updated_by}` : ""}
+                                    </Text>
+                                )}
+                            </Stack>
+                            <Button component={Link} href="/payment-accounts" size="xs" variant="subtle" mt="xs" px={0}>حسابات الجهات</Button>
+                        </Paper>
+
                         <SegmentedControl
                             fullWidth radius="md" value={mode} onChange={(value) => setMode(value as GatewayMode)}
                             data={(["test", "live"] as GatewayMode[]).map((value) => ({
@@ -183,13 +255,13 @@ const PaymentGateway = () => {
                             }))}
                         />
 
-                        {mode === "live" && gateway.platform_live_off && (
-                            <Alert icon={<IconBuildingBank size={18} />} color="blue" radius="md" title="الوضع الحقيقي لحساب المنصة موقوف">
+                        {mode === "live" && (
+                            <Alert icon={<IconBuildingBank size={18} />} color="orange" radius="md" title="الوضع الحقيقي: مالٌ حقيقي إلى حساب المنصة">
                                 <Text size="sm">
-                                    شرط العميل ألا يمرّ المال بحساب المنصة: كل نادٍ وفريق يربط حسابه في Paymob بنفسه من لوحته،
-                                    والمال يذهب إليه مباشرة.
+                                    حين يُفعَّل تُدفع إليه رسوم الأندية بالبطاقة
+                                    {gateway.club_accounts_enabled ? "، إلا نادياً ربط حسابه وفعّله" : ""}. ولا تُدفع إليه تحصيلات الفرق أبداً.
+                                    لا يُفعَّل إلا بعد «اختبار الاتصال» بنجاح منذ آخر حفظ، وتغيير مفاتيحه يوقفه حتى يُختبر ويُفعَّل من جديد.
                                 </Text>
-                                <Button component={Link} href="/payment-accounts" size="xs" variant="light" mt="sm">حسابات الجهات</Button>
                             </Alert>
                         )}
 
@@ -220,7 +292,6 @@ const PaymentGateway = () => {
                             </Paper>
                         )}
 
-                        {!(mode === "live" && gateway.platform_live_off) && (<>
                         <Paper p="md" radius="md" withBorder>
                             <Group position="apart" noWrap>
                                 <Box>
@@ -228,13 +299,20 @@ const PaymentGateway = () => {
                                     <Text size="xs" color="gray.6">
                                         {missing.length
                                             ? `أكمل أولاً: ${missing.join("، ")}`
-                                            : "يظهر للفرق زرّ «ادفع إلكترونياً»، ويتوقف الوضع الآخر. ورفع الإيصال يبقى في الحالين."}
+                                            : mode === "live" && !account?.last_test_ok && !account?.active
+                                                ? "اختبر الاتصال بنجاح أولاً — ثم فعّله"
+                                                : "يظهر للفرق زرّ «ادفع إلكترونياً»، ويتوقف الوضع الآخر. ورفع الإيصال يبقى في الحالين."}
                                     </Text>
+                                    {account?.last_tested_at && (
+                                        <Text size="xs" color={account.last_test_ok ? "teal.7" : "red.7"} mt={2}>
+                                            آخر اختبار: {account.last_tested_at} — {account.last_test_ok ? "ناجح" : "فشل"}
+                                        </Text>
+                                    )}
                                 </Box>
                                 <Switch
                                     size="lg" aria-label={`تفعيل الوضع ${MODE_LABEL[mode]}`}
                                     checked={Boolean(account?.active)}
-                                    disabled={switching || (missing.length > 0 && !account?.active)}
+                                    disabled={switching || (!account?.active && (missing.length > 0 || (mode === "live" && !account?.last_test_ok)))}
                                     onChange={(event) => onActive(event.currentTarget.checked)}
                                 />
                             </Group>
@@ -297,7 +375,6 @@ const PaymentGateway = () => {
                                 </Alert>
                             )}
                         </Paper>
-                        </>)}
 
                         <Paper p="lg" radius="md" withBorder>
                             <Text weight={600} color="gray.8">روابط تُسجَّل في Paymob</Text>
@@ -317,6 +394,38 @@ const PaymentGateway = () => {
                     </Stack>
                 )}
             </Container>
+
+            <Modal
+                opened={Boolean(confirming)}
+                onClose={() => setConfirming(null)}
+                centered
+                title={confirming?.kind === "live"
+                    ? "تفعيل الوضع الحقيقي لحساب المنصة"
+                    : confirming
+                        ? `${confirming.enabled ? "تفعيل" : "إطفاء"} ${LINKING.find((item) => item.kind === confirming.which)?.title || ""}`
+                        : ""}
+            >
+                <Stack spacing="sm">
+                    {confirming?.kind === "live" ? (
+                        <Text size="sm">
+                            تُدفع إلى حساب المنصة في Paymob بالمال الحقيقي رسومُ الأندية
+                            {gateway?.club_accounts_enabled ? "، إلا نادياً ربط حسابه وفعّله" : ""}، ويتوقف الوضع التجريبي. ولا تُدفع إليه
+                            تحصيلات الفرق.
+                        </Text>
+                    ) : confirming ? (
+                        <Text size="sm">
+                            {(() => {
+                                const item = LINKING.find((entry) => entry.kind === confirming.which);
+                                return confirming.enabled ? item?.confirmOn : item?.confirmOff;
+                            })()}
+                        </Text>
+                    ) : null}
+                    <Group position="right" spacing="xs" mt="xs">
+                        <Button variant="default" onClick={() => setConfirming(null)}>رجوع</Button>
+                        <Button color={confirming?.kind === "live" ? "orange" : "blue"} onClick={() => void onConfirm()}>تأكيد</Button>
+                    </Group>
+                </Stack>
+            </Modal>
         </Box>
     );
 };

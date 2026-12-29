@@ -72,6 +72,7 @@ import signatureAuditLogModel from './SignatureAuditLog.mjs';
 import teamCertificateModel from './TeamCertificate.mjs';
 // الدفع الإلكتروني (2026-12-21): حساب البوابة، ومحاولات الدفع، وسجلّ ما وصل منها.
 import paymentGatewayAccountModel from './PaymentGatewayAccount.mjs';
+import paymentSettingModel from './PaymentSetting.mjs';
 import paymentTransactionModel from './PaymentTransaction.mjs';
 import paymentGatewayEventModel from './PaymentGatewayEvent.mjs';
 import teamCollectionModel from './TeamCollection.mjs';
@@ -171,6 +172,7 @@ const MessageSignature = messageSignatureModel(DB, Sequelize);
 const SignatureAuditLog = signatureAuditLogModel(DB, Sequelize);
 const TeamCertificate = teamCertificateModel(DB, Sequelize);
 const PaymentGatewayAccount = paymentGatewayAccountModel(DB, Sequelize);
+const PaymentSetting = paymentSettingModel(DB, Sequelize);
 const PaymentTransaction = paymentTransactionModel(DB, Sequelize);
 const PaymentGatewayEvent = paymentGatewayEventModel(DB, Sequelize);
 // تحصيلات الفريق (2026-12-27) — بلا علاقات: تُقرأ بمعرّفاتها.
@@ -677,7 +679,7 @@ export {
     SignatureAsset, SignatureGrant, SignaturePin, MessageSignature, SignatureAuditLog,
     TeamCertificate, DocumentSignature,
     ClubRegulation, ClubRegulationVersion, EForm,
-    PaymentGatewayAccount, PaymentTransaction, PaymentGatewayEvent, TeamCollection, TeamCollectionPayer,
+    PaymentGatewayAccount, PaymentSetting, PaymentTransaction, PaymentGatewayEvent, TeamCollection, TeamCollectionPayer,
     MeetingType, MeetingParticipant, MeetingAgendaItem, MeetingFile, MeetingAuditLog,
     MeetingMinutes, MeetingMinutesVersion, MeetingMinutesSignature, MeetingMinutesNote, MeetingMinutesSubmission, MeetingTypeSetting,
     MeetingDecision, MeetingDecisionUpdate

@@ -588,7 +588,8 @@ describe("الدفعة التجريبية", () => {
         renderPage();
         expect(await screen.findByText("دفع تجريبي — لم يُدفع مال")).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: /اعتماد الدفع/ }));
-        expect(await screen.findByText(/لم يصل إلى حساب النادي أي مال/)).toBeInTheDocument();
+        // لا يسمّي الحساب (2026-12-29): قد يكون حساب المنصة.
+        expect(await screen.findByText(/ولم يُدفع أي مال/)).toBeInTheDocument();
         expect(h.decide).not.toHaveBeenCalled();
     });
 

@@ -13,7 +13,7 @@ import {usePublicCollection, useRefreshCollectionPayment, useStartCollectionPaym
 // بلا تسجيل دخول: الرابط (256 بت) هو الإذن. تعرض اسم الفريق والسبب والمبلغ واسم صاحب
 // الرابط وحده، وزرّ الدفع إلى صفحة Paymob بحساب الفريق — بيانات البطاقة تُكتب هناك ولا
 // تمرّ بالمنصة. وبعد الدفع: الإيصال، قابلٌ للطباعة والحفظ PDF. وحال الدفعة من الخادم
-// وحده، لا مما يقوله رابط العودة.
+// وحده، لا مما يقوله رابط العودة. وحين يُطفأ «ربط حسابات الفرق» (2026-12-29) يقول الرابط إن الدفع متوقف مؤقتاً.
 
 const money = (value: number | null | undefined) =>
     `${Number(value || 0).toLocaleString("en-US", {maximumFractionDigits: 3})} ر.ع`;
@@ -165,7 +165,7 @@ export function CollectionPay({token, result = false}: Props) {
                             </Alert>
                         ) : !view.payable ? (
                             <Alert icon={<AlertCircle size={18}/>} color="orange" radius="md">
-                                الدفع الإلكتروني غير متاح لهذا الفريق الآن — تواصل معه.
+                                الدفع الإلكتروني متوقف مؤقتاً لهذا الفريق — تواصل معه.
                             </Alert>
                         ) : (
                             <Stack spacing="sm">

@@ -7,7 +7,7 @@ import useStore from "../../store/useStore";
 import { applyModules, disabledModulesOf } from "../../lib/helpers/clubModules";
 import { resolveNav } from "../../lib/helpers/navSections";
 import { useRouter } from "next/router";
-import { useLogout } from "../../graphql";
+import { useEntityPaymentAccountsEnabled, useLogout } from "../../graphql";
 import { SearchPerson, ChangeMyPasswordModal } from "../Modal";
 import useSocket from "../../sockets/useSocket";
 import { useAllNotificationClub, useMarkMyNotificationsAsRead, useMarkNotificationsAsRead, useMyNotifications } from "../../graphql"; // Import the hook
@@ -33,6 +33,8 @@ type Notification = {
 const Header = (props: Props) => {
     const theme = useTheme() as MantineTheme;
     const userData = useStore((state: any) => state.userData);
+    // مفتاح ربط حساب الجهة (2026-12-29): «ربط حسابات الأندية» أو «الفرق» — مطفأً لا تظهر «الدفع الإلكتروني».
+    const linkingEnabled = useEntityPaymentAccountsEnabled();
     const [openprofileOptionMenu, setopenprofileOptionMenu] = useState<boolean>(false);
     const router = useRouter();
     const [logOut, { data }] = useLogout();
@@ -167,7 +169,8 @@ const Header = (props: Props) => {
                 { path: '/payments', label: 'المدفوعات' },
                 { path: '/certificates', label: 'شهادات الانتساب' },
                 { path: '/fees', label: 'أسعار الرسوم' },
-                { path: '/online-payment', label: 'الدفع الإلكتروني', show: clubManagement?.role === "1" },
+                // وحين يُفعَّل مفتاح ربط حساب الجهة (2026-12-29).
+                { path: '/online-payment', label: 'الدفع الإلكتروني', show: clubManagement?.role === "1" && linkingEnabled },
                 { path: '/member_requirements', label: 'مرفقات تسجيل العضو' },
             ],
         },

@@ -49,7 +49,10 @@ globalThis.fetch = async (url, options = {}) => {
     return reply(404, {});
 };
 
-const extra = () => ({ PaymentGatewayAccount: [], PaymentTransaction: [], PaymentGatewayEvent: [], Notification: [] });
+// حسابات الجهات وراء مفتاح «ربط حسابات الأندية» و«ربط حسابات الفرق» منذ 2026-12-29: هنا مفعّلان — الاختبار لما بعد
+// تفعيله. والمطفأ (الافتراضي) في test-platform-collects.mjs.
+const LINKING_ON = [{ id: "default", club_accounts_enabled: true, team_accounts_enabled: true }];
+const extra = () => ({ PaymentGatewayAccount: [], PaymentTransaction: [], PaymentGatewayEvent: [], Notification: [], PaymentSetting: LINKING_ON });
 const world = accessWorld(server, extra);
 const { A, B, seed, context, as, door, check, title, done } = world;
 
@@ -182,12 +185,15 @@ check("وزرّ كل مطالبة بحساب مُصدرها", await flags(), { "
 // pay-cross صارت لها معاملةٌ معلّقة، وما زالت تنتظر: زرّها باقٍ.
 check("(المطالبة نفسها ما زالت تنتظر)", server.row("RequestPayment", "pay-cross").status, "waiting");
 
-title("لا رجوع إلى حساب المنصة الحقيقي");
+// كان: «لا رجوع إلى حساب المنصة الحقيقي» (2026-12-27). ومنذ 2026-12-29 المنصة تحصّل: نادٍ بلا حسابٍ
+// والربط مفعّل يُدفع إلى حساب المنصة الحقيقي إن فعّله صاحب المنصة (test-platform-collects.mjs).
+title("نادٍ بلا حساب والربط مفعّل: إلى حساب المنصة الحقيقي إن فُعّل");
 routed([platformRow("live", { active: true })]);
 r = await server.ask(context("coach-a1"), START, { id: "pay-a1" });
-check("حساب المنصة الحقيقي مفعّلٌ في القاعدة (حالةٌ قديمة): لا يُدفع به", [r.error?.code, calls.length, server.rows("PaymentTransaction").length], ["ONLINE_PAYMENT_OFF", 0, 0]);
+check("حساب المنصة الحقيقي مفعّل: يُدفع به", [r.error, server.rows("PaymentTransaction").map((tx) => [tx.id_account, tx.mode])],
+    [null, [[A_.platformAccountId("live"), "live"]]]);
 r = await server.ask(context("coach-a1"), `{ onlinePaymentAvailable }`);
-check("ولا زرّ", r.data.onlinePaymentAvailable, false);
+check("وزرّه ظاهر", r.data.onlinePaymentAvailable, true);
 
 title("تجربة المنصة باقية، وحساب النادي يسبقها");
 routed([platformRow("test", { active: true, id_club: A })]);

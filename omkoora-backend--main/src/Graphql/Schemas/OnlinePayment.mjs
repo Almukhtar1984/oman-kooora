@@ -11,6 +11,10 @@ export const typeDefs = gql`
         onlinePayment(ref: ID!): OnlinePayment @auth(requires: user)
         # إعدادات البوابة — السوبر أدمن وحده.
         paymentGateway: PaymentGateway! @auth(requires: user)
+        # ربط حساب جهتك مفعّلٌ؟ (2026-12-29) — لحساب النادي «ربط حسابات الأندية»، ولحساب الفريق «ربط حسابات
+        # الفرق»، ولغيرهما false. به تُظهر اللوحة صفحة «الدفع الإلكتروني». والقرار على الخادم: الحفظ والاختبار
+        # والتفعيل يُرفض وهو مطفأ.
+        entityPaymentAccountsEnabled: Boolean! @auth(requires: user)
     }
 
     extend type Mutation {
@@ -23,6 +27,9 @@ export const typeDefs = gql`
         # تفعيل وضعٍ (ويُوقَف الآخر) أو إيقاف الدفع الإلكتروني.
         setPaymentGatewayActive(mode: String!, active: Boolean!): statusUpdate @auth(requires: user)
         testPaymentGateway(mode: String!): PaymentGatewayTest! @auth(requires: user)
+        # السوبر أدمن (2026-12-29): kind = club — «ربط حسابات الأندية» (مطفأ: كل الرسوم إلى حساب المنصة)؛
+        # أو team — «ربط حسابات الفرق» (مطفأ: لا تحصيلات إلكترونية). مستقلّان.
+        setEntityAccountsEnabled(kind: String!, enabled: Boolean!): statusUpdate @auth(requires: user)
     }
 
     type OnlinePaymentStart {
@@ -46,8 +53,14 @@ export const typeDefs = gql`
     }
 
     type PaymentGateway {
-        # الوضع الحقيقي لحساب المنصة موقوف دائماً (2026-12-27): المال إلى حساب كل جهة.
+        # كان الوضع الحقيقي لحساب المنصة موقوفاً دائماً (2026-12-27). ومنذ 2026-12-29 يُفعَّل بيد السوبر
+        # أدمن، فهو false دائماً — باقٍ لواجهةٍ قديمة لم تُحدَّث بعد.
         platform_live_off: Boolean!
+        # «ربط حسابات الأندية» و«ربط حسابات الفرق»: حالاهما، ومن غيّر أحدهما آخر مرة ومتى.
+        club_accounts_enabled: Boolean!
+        team_accounts_enabled: Boolean!
+        linking_updated_at:    Date @date(format: "yyyy-MM-dd HH:mm")
+        linking_updated_by:    String
         webhook_url:     String!
         redirection_url: String!
         accounts:        [PaymentGatewayAccount!]!
@@ -68,8 +81,12 @@ export const typeDefs = gql`
         api_key:             StoredKey!
         integration_card:    String
         integration_omannet: String
-        # النادي الذي يُحصر به هذا الوضع — فارغٌ: لكل الأندية.
+        # النادي الذي يُحصر به هذا الوضع — فارغٌ: لكل الأندية. (للتجريبي وحده.)
         id_club:             ID
+        keys_updated_at:     Date @date(format: "yyyy-MM-dd HH:mm")
+        # آخر «اختبار الاتصال» ونتيجته — والحقيقي لا يُفعَّل بلا نجاحٍ منذ آخر حفظ.
+        last_tested_at:      Date @date(format: "yyyy-MM-dd HH:mm")
+        last_test_ok:        Boolean
     }
 
     type StoredKey {
@@ -100,7 +117,7 @@ export const typeDefs = gql`
         # وفارغٌ لما سُدّد بإيصال.
         payment_method: String
         gateway_txn_id: String
-        # تنتظر الدفع، وللنادي الذي أصدرها حسابٌ مفعّل: يظهر «ادفع إلكترونياً».
+        # تنتظر الدفع، ولها حسابٌ مفعّل تُدفع إليه (المنصة، أو النادي حين يُفعَّل ربط حسابات الأندية): «ادفع إلكترونياً».
         online_payable: Boolean!
         # وحسابه في الوضع التجريبي: «الدفع» ببطاقةٍ تجريبية بلا مال.
         online_test: Boolean!

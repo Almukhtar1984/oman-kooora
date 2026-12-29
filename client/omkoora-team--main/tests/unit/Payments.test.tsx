@@ -312,7 +312,8 @@ describe("صفحة المدفوعات (الفريق)", () => {
         renderPage();
         await openDialog();
 
-        expect(await screen.findByText("هذه الجهة لم تربط حساب دفع إلكتروني بعد — ارفع إيصال التحويل")).toBeInTheDocument();
+        // لا يقول «لم تربط الجهة»: قد يكون حساب المنصة غير مفعّل (2026-12-29).
+        expect(await screen.findByText("الدفع الإلكتروني غير متاح الآن — ارفع إيصال التحويل")).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "ادفع إلكترونياً" })).not.toBeInTheDocument();
     });
 

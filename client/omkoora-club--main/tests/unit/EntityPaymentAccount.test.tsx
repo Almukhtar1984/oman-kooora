@@ -23,8 +23,9 @@ const account = (mode: string, over: any = {}) => ({
     keys_updated_at: "2026-12-27 10:00", last_tested_at: "2026-12-27 10:05", last_test_ok: true,
     webhook_url: `https://api.omkooora.com/webhooks/paymob/acc-${mode}`, ...over,
 });
-const entity = (accounts: any[]) => ({
-    myPaymentAccount: { owner_type: "club", owner_name: "نادي أ", redirection_url: "https://team.omkooora.com/payment/result", accounts },
+// «ربط حسابات الأندية والفرق» مفعّل في هذه الاختبارات (2026-12-29) — والمطفأ في آخر الملف.
+const entity = (accounts: any[], enabled = true, owner_type = "club") => ({
+    myPaymentAccount: { enabled, owner_type, owner_name: "نادي أ", redirection_url: "https://team.omkooora.com/payment/result", accounts },
 });
 const renderIt = () => render(<MantineProvider theme={{ dir: "rtl" }}><EntityPaymentAccount /></MantineProvider>);
 
@@ -75,5 +76,27 @@ describe("حساب Paymob للجهة", () => {
         fireEvent.click(await screen.findByText(/الوضع الحقيقي/));
         expect(await screen.findByText(/اختبر الاتصال بنجاح أولاً/)).toBeInTheDocument();
         expect(screen.getByRole("switch", { name: /تفعيل الوضع الحقيقي/ })).toBeDisabled();
+    });
+});
+
+describe("مفتاح ربط حساب الجهة مطفأ (2026-12-29)", () => {
+    it("النادي («ربط حسابات الأندية»): لا نموذج ولا أزرار — رسومه إلى حساب المنصة، والربط تفعّله إدارة المنصة", async () => {
+        h.data = entity([account("test", { active: true }), account("live")], false);
+        renderIt();
+        expect(await screen.findByText("ربط حساب الجهة غير مفعّل الآن")).toBeInTheDocument();
+        expect(screen.getByText(/رسوم ناديك الإلكترونية تُدفع الآن إلى حساب المنصة/)).toBeInTheDocument();
+        expect(screen.getByText(/ربط حساب النادي ميزةٌ تفعّلها/)).toBeInTheDocument();
+        expect(screen.queryByText("محفوظ")).toBeNull();
+        expect(screen.queryByRole("button", { name: "حفظ" })).toBeNull();
+        expect(screen.queryByText("المال إلى حسابك مباشرة")).toBeNull();
+    });
+
+    it("والفريق («ربط حسابات الفرق»): التحصيلات لم تُفعَّل بعد — لا «حساب المنصة»", async () => {
+        h.data = entity([account("test"), account("live")], false, "team");
+        renderIt();
+        expect(await screen.findByText(/التحصيلات الإلكترونية للفرق لم تُفعَّل بعد/)).toBeInTheDocument();
+        expect(screen.getByText(/ربط حساب الفريق ميزةٌ تفعّلها/)).toBeInTheDocument();
+        expect(screen.queryByText(/حساب المنصة/)).toBeNull();
+        expect(screen.queryByRole("button", { name: "حفظ" })).toBeNull();
     });
 });

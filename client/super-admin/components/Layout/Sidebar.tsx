@@ -213,7 +213,7 @@ const Sidebar = ({hidden, toggleSideBar, language}: Props) => {
                     </a>
                 </Tooltip>
 
-                {/* حسابات الأندية والفرق في Paymob — المال إليها مباشرة (2026-12-27). */}
+                {/* حسابات الأندية والفرق في Paymob (2026-12-27) — يُدفع إليها حين يُفعَّل مفتاح ربطها (2026-12-29). */}
                 <Tooltip withArrow label={"حسابات الجهات"} position={"left"} zIndex={100}>
                     <a
                         className={cx(classes.link, { [classes.linkActive]: "/payment-accounts" === router.pathname })}
