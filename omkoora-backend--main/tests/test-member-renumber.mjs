@@ -97,13 +97,24 @@ check("ولا يحمل رقمٌ واحد عضوين", planRenumber({ ...base, pi
 check("ولا يُثبَّت عضوٌ مرتين", planRenumber({ ...base, pins: [{ id: "road-0", number: 10022 }, { id: "road-0", number: 10030 }] }).ok, false);
 const keep21 = planRenumber({ ...base, pins: [{ id: "early", number: 10021 }] });
 check("ورقمٌ مثبّت يحمله عضوٌ باقٍ يوقفها ويقول كيف يُحرَّر",
-    [keep21.ok, keep21.problems.some((p) => /--displace-from=10021/.test(p))], [false, true]);
+    [keep21.ok, keep21.problems.some((p) => /--displace-from=10021 أو اختر رقماً آخر/.test(p))], [false, true]);
 const free21 = planRenumber({ ...base, displaceFrom: 10021, pins: [{ id: "early", number: 10021 }] });
 check("وبإخراج صاحبه يُقبل", [free21.ok, free21.displaced.some((item) => item.old === "10021")], [true, true]);
 check("ومن ليس عضواً أو لم يُعتمد لا يُثبَّت", [planRenumber({ ...base, pins: [{ id: "nobody", number: 10022 }] }).ok,
     planRenumber({ ...base, pins: [{ id: "pending", number: 10040 }] }).problems.some((p) => /لم يُعتمد/.test(p))], [false, true]);
 const fixedOdd = planRenumber({ ...base, approvals: new Map([...approvals, ["road-5", approved(5)]]), pins: [{ id: "road-5", number: 10040 }] });
 check("ومن اعتُمد قبل العضو الأول ورقمه بعده يُقبل إن ثُبّت رقمه", [fixedOdd.ok, fixedOdd.list.find((item) => item.id === "road-5").new], [true, "10040"]);
+
+// ——— من لا سجلّ عضوية له يُنشأ سجلّه برقمه (--admit) ———
+const admitPlan = planRenumber({ ...base, displaceFrom: 10021, pins: [{ id: "road-0", number: 10022 }], admits: [{ person: "person-x", number: 10021 }] });
+check("يُنشأ سجلّه برقمه، والترتيب يتخطّاه، ولا رقم قديم له",
+    [admitPlan.ok, admitPlan.list.slice(0, 3).map((item) => `${item.id}:${item.new}:${item.how}:${item.old}`)],
+    [true, ["admit:person-x:10021:admitted:null", "road-0:10022:pinned:10053", "road-2:10023:order:10055"]]);
+check("ورقمه يحسب في العدّاد", admitPlan.counter.new, 10031);
+check("ولا يأخذ رقماً يحمله عضوٌ باقٍ", planRenumber({ ...base, admits: [{ person: "person-x", number: 10021 }] }).problems.some((p) => /10021 يحمله عضوٌ باقٍ/.test(p)), true);
+check("ولا رقماً مثبّتاً لغيره", planRenumber({ ...base, pins: [{ id: "road-0", number: 10022 }], admits: [{ person: "person-x", number: 10022 }] }).problems,
+    ["الرقم 10022 مثبّتٌ لعضوين"]);
+check("ولا يُنشأ مرتين", planRenumber({ ...base, admits: [{ person: "person-x", number: 10040 }, { person: "person-x", number: 10041 }] }).problems.some((p) => /مرتين/.test(p)), true);
 
 // ——— «الرقم التالي» يُرفع ولا يُنزَل ———
 check("رفعٌ إلى ما بعد التالي يُقبل", counterRaiseProblem({ last: 10031, next: 10100, taken: [10031] }), null);

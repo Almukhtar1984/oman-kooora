@@ -5,6 +5,9 @@
 //   node scripts/renumber-members.mjs --club=<id> --from-card=<الرقم المدني> --start=10022   (يُطبع المعرّف وحده)
 //   …--pin=<id العضو أو بدايته>:<رقم> (يُكرَّر) أرقامٌ مثبّتة من إيصالات النادي تسبق الترتيب التلقائي
 //   …--release=<id أو بدايته> (يُكرَّر) قبول إخراج عضوٍ اعتمده النادي على المسار من الدفتر، باسمه
+//   …--admit=<people.id أو بدايته>:<رقم>[:<YYYY-MM-DD>] (يُكرَّر) سجلّ عضوية برقمه لمن لا سجلّ له،
+//      وهو لاعبٌ أو جهازٌ فني أو عضوٌ معتمد في فريقٍ من فرق النادي. تاريخ العضوية افتراضاً يوم
+//      اعتماده لاعباً. بلا رسوم ولا طلب على المسار. والرجوع يحذف السجلّ ما لم يتغيّر.
 //   …--players-since=2026-10-25   قصر «لاعبون معتمدون بلا سجلّ عضوية» على من أُضيف بعد يوم
 //   node scripts/renumber-members.mjs --rollback=<run>
 //   …وأيٌّ منها مع --apply يكتب، في معاملةٍ واحدة تقفل عدّاد النادي.
@@ -23,6 +26,9 @@ import sequelize from "sequelize";
 import db from "../src/Config/DBContact.mjs";
 import { planRenumber } from "../src/Helpers/memberRenumber.mjs";
 import { HOLDS_TABLE, lockCounter, RENUMBER_LOG } from "../src/Helpers/membershipNumber.mjs";
+import { muscatDate } from "../src/Helpers/omanTime.mjs";
+import { randomUUID } from "node:crypto";
+import { Assembly } from "../src/Models/index.mjs";
 
 const { QueryTypes } = sequelize;
 const CHUNK = 500;
@@ -130,8 +136,102 @@ const unregisteredPlayers = async (club) => {
     return { since, rows, withoutCard };
 };
 
+// فرق النادي: من فيها لاعباً أو جهازاً فنياً أو عضواً — وفئته في سجلّ العضوية كما يكتبها زرّ
+// «إضافتهم إلى سجلّ العضوية» (addClubPeopleToAssembly).
+const KINDS = [
+    { table: "players", type: "لاعب", label: "لاعب" },
+    { table: "technical_apparatus", type: "جهاز فني", label: "جهاز فني" },
+    { table: "members", type: "عضو", label: "عضو مجلس" },
+];
+const ADMITTED = ["accepted", "suspended"];
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const realDay = (text) => DAY.test(text) && !Number.isNaN(Date.parse(`${text}T00:00:00Z`)) && new Date(`${text}T00:00:00Z`).toISOString().slice(0, 10) === text;
+
+/**
+ * --admit: من يُنشأ له سجلّ عضوية. يُرفض من له سجلّ في النادي بالرقم المدني (حيّاً أو سابقاً أو
+ * محذوفاً)، ومن بلا رقم مدني (لا يُعرف إن كان له سجلّ)، ومن ليس معتمداً في فريقٍ من فرق النادي.
+ * يُستدعى في التجربة، ثم ثانيةً داخل المعاملة بعد قفل العدّاد: الزرّ يقفله أيضاً، فلا سباق.
+ */
+const admitChecks = async (club, given, transaction) => {
+    const problems = [];
+    const admits = [];
+    if (!given.length) return { problems, admits };
+    const teams = await select(`SELECT ${transaction ? "" : QUICK} id FROM teams WHERE id_club = :club AND deletedAt IS NULL`, { club }, transaction);
+    const teamIds = teams.map((t) => t.id);
+    for (const raw of given) {
+        const [who, numberText, dateText] = raw.split(":");
+        const label = `--admit=${raw}`;
+        const people = who && who.length >= 8
+            ? await select(`SELECT ${transaction ? "" : QUICK} id, first_name, second_name, third_name, tribe, card_number, phone, date_birth, personal_picture
+                              FROM people WHERE id = :who OR id LIKE :prefix LIMIT 2`, { who, prefix: `${who}%` }, transaction)
+            : [];
+        if (people.length !== 1) { problems.push(`${label}: ${people.length ? "أكثر من شخصٍ بهذه البداية" : "لا شخص بهذا المعرّف"}`); continue; }
+        const person = people[0];
+        const card = String(person.card_number ?? "").trim();
+        if (!card) { problems.push(`${label}: بلا رقمٍ مدني — لا يُعرف إن كان له سجلّ عضوية`); continue; }
+        const records = await select(
+            `SELECT ${transaction ? "" : QUICK} id, membership_number, deletedAt, left_at FROM assemblies
+              WHERE id_club = :club AND TRIM(card_number) = :card`, { club, card }, transaction);
+        if (records.length) {
+            const r = records[0];
+            problems.push(`${label}: له سجلّ عضوية في النادي (${r.id}${r.deletedAt ? "، محذوف" : r.left_at ? "، عضو سابق" : ""}${r.membership_number ? `، رقمه ${r.membership_number}` : ""}) — ثبّت رقمه بـ--pin`);
+            continue;
+        }
+        const rows = [];
+        for (const kind of KINDS) {
+            if (!teamIds.length) break;
+            const found = await select(
+                `SELECT ${transaction ? "" : QUICK} id, id_team, status, createdAt FROM ${kind.table}
+                  WHERE id_person = :person AND id_team IN (:teams) AND deletedAt IS NULL AND status IN (:admitted)`,
+                { person: person.id, teams: teamIds, admitted: ADMITTED }, transaction);
+            found.forEach((row) => rows.push({ ...row, kind }));
+        }
+        if (!rows.length) { problems.push(`${label}: ليس لاعباً ولا جهازاً فنياً ولا عضواً معتمداً في فريقٍ من فرق النادي`); continue; }
+        // الفئة كما يكتبها الزرّ: اللاعب أولاً، ثم الجهاز الفني، ثم العضو.
+        const kind = rows[0].kind;
+        const playerIds = rows.filter((row) => row.kind.table === "players").map((row) => row.id);
+        const approved = playerIds.length ? (await select(
+            `SELECT ${transaction ? "" : QUICK} MIN(e.createdAt) AS approved FROM request_flows f
+               JOIN request_flow_events e ON e.id_flow = f.id AND e.stage = 'approved'
+              WHERE f.entity_type = 'player' AND f.entity_id IN (:ids)`, { ids: playerIds }, transaction))[0]?.approved : null;
+        let date = null, dateFrom = null;
+        if (dateText !== undefined) {
+            if (!realDay(dateText)) { problems.push(`${label}: تاريخ العضوية ليس تاريخاً (YYYY-MM-DD)`); continue; }
+            if (dateText > muscatDate()) { problems.push(`${label}: تاريخ العضوية بعد اليوم`); continue; }
+            date = dateText; dateFrom = "من الأمر";
+        } else if (approved) {
+            date = muscatDate(new Date(approved)); dateFrom = "يوم اعتماده لاعباً";
+        } else {
+            problems.push(`${label}: لا حدث اعتماد له لاعباً على المسار — اكتب تاريخ العضوية: --admit=<id>:<رقم>:<YYYY-MM-DD>`);
+            continue;
+        }
+        const cap = (value) => String(value ?? "").slice(0, 20);
+        const birth = DAY.test(String(person.date_birth || "")) && realDay(String(person.date_birth)) ? String(person.date_birth) : null;
+        admits.push({
+            person: person.id, number: Number(numberText), date, dateFrom, kind, team: rows[0].id_team, status: rows[0].status,
+            // الحقول كما يكتبها الزرّ.
+            record: {
+                first_name: cap(person.first_name), second_name: cap(person.second_name), third_name: cap(person.third_name), tribe: cap(person.tribe),
+                card_number: card, phone: person.phone ? String(person.phone).slice(0, 20) : null, date_birth: birth,
+                personal_picture: person.personal_picture || null, type: kind.type, membership_date: date, id_club: club,
+            },
+        });
+    }
+    return { problems, admits };
+};
+
 const counterOf = async (club, transaction) =>
     Number((await select("SELECT last_number FROM membership_counters WHERE id_club = :club", { club }, transaction))[0]?.last_number || 0);
+
+/** الخطة مع تحقّقات --admit من القاعدة: ما يرفضه أيٌّ منهما يوقفها. */
+const planFor = async (input, members, approvals, transaction) => {
+    const checked = await admitChecks(input.club, input.admitGiven || [], transaction);
+    const plan = planRenumber({ ...input, members, approvals, admits: checked.admits, counter: await counterOf(input.club, transaction) });
+    plan.problems.unshift(...checked.problems);
+    plan.ok = !plan.problems.length;
+    plan.admits = checked.admits;
+    return plan;
+};
 
 const day = (value) => (value ? `${new Date(value).toISOString().replace("T", " ").slice(0, 16)} UTC` : "—");
 const runIdFor = () => `${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}-renumber`;
@@ -181,7 +281,8 @@ const inputs = async () => {
     const rangeFirst = Number(option("range-first", NaN));
     // من اعتمده النادي على المسار لا يُخرَج إلا باسمه.
     const release = options("release").map((given) => resolveMember(members, given, "--release"));
-    return { club, startId, startNumber, displaceFrom, mode, rangeFirst, pins, release };
+    const admitGiven = options("admit");
+    return { club, startId, startNumber, displaceFrom, mode, rangeFirst, pins, release, admitGiven };
 };
 
 const report = async (input, plan, members, approvals) => {
@@ -193,8 +294,8 @@ const report = async (input, plan, members, approvals) => {
     plan.problems.forEach((p) => say(`✗ ${p}`));
     plan.notes.forEach((p) => say(`• ${p}`));
 
-    say(`\nيُعاد ترقيمهم: ${n(plan.list.length)}، منهم ${n(plan.list.filter((i) => i.how === "pinned").length)} برقمٍ مثبّت (معرّف | الرقم القديم ← الجديد | كيف | وقت الاعتماد النهائي)`);
-    plan.list.forEach((item) => say(`  ${item.id} | ${item.old ?? "بلا رقم"} ← ${item.new} | ${item.how === "pinned" ? "مثبّت" : "بالترتيب"} | ${day(approvals.get(item.id))}${item.deleted ? " | محذوف" : ""}${item.left ? " | عضو سابق" : ""}`));
+    say(`\nفي الدفتر الجديد: ${n(plan.list.length)}، منهم ${n(plan.list.filter((i) => i.how === "pinned").length)} برقمٍ مثبّت و${n(plan.list.filter((i) => i.how === "admitted").length)} يُنشأ سجلّه (معرّف | الرقم القديم ← الجديد | كيف | وقت الاعتماد النهائي)`);
+    plan.list.forEach((item) => say(`  ${item.id} | ${item.old ?? "بلا رقم"} ← ${item.new} | ${item.how === "pinned" ? "مثبّت" : item.how === "admitted" ? "يُنشأ سجلّه" : "بالترتيب"} | ${day(approvals.get(item.id))}${item.deleted ? " | محذوف" : ""}${item.left ? " | عضو سابق" : ""}`));
 
     const count = (test) => plan.displaced.filter(test).length;
     const origin = (item) => origins.get(item.id) || (approvals.has(item.id) ? "approved" : "other");
@@ -209,6 +310,12 @@ const report = async (input, plan, members, approvals) => {
         approvedOut.forEach((item) => say(`    ${item.id} | رقمه ${item.old} | اعتُمد ${day(approvals.get(item.id))} | ${(input.release || []).includes(item.id) ? "قُبل إخراجه" : "يوقف الخطة"}`));
     }
     if (flag("show-displaced")) plan.displaced.forEach((item) => say(`  ${item.id} | ${item.old} ← ${item.new ?? "بلا رقم"} | ${origin(item)}`));
+
+    if (plan.admits?.length) {
+        say(`\nيُنشأ لهم سجلّ عضوية (--admit): ${n(plan.admits.length)} — بلا مطالبة رسوم، وبلا طلبٍ على المسار، وبلا فريقٍ في السجلّ (كزرّ «إضافتهم إلى سجلّ العضوية»)`);
+        say("  people.id | الرقم | الفئة | الفريق | حالته فيه | تاريخ العضوية (مصدره) | ما يُنسخ من بطاقته");
+        plan.admits.forEach((a) => say(`  ${a.person} | ${a.number} | ${a.record.type} | ${a.team} | ${a.status === "suspended" ? "موقوف" : "معتمد"} | ${a.date} (${a.dateFrom}) | الاسم الرباعي، الرقم المدني، ${a.record.phone ? "الهاتف" : "بلا هاتف"}، ${a.record.date_birth ? "تاريخ الميلاد" : "بلا تاريخ ميلاد صالح"}، ${a.record.personal_picture ? "الصورة" : "بلا صورة"}`));
+    }
 
     const missing = await unregisteredPlayers(input.club);
     say(`\nلاعبون معتمدون في فرق النادي بلا سجلّ عضوية فيه (مطابقة بالرقم المدني)${missing.since ? ` منذ ${missing.since}` : ""}: ${n(missing.rows.length)}`);
@@ -232,12 +339,16 @@ const apply = async (input) => {
         await lockCounter(db, input.club, transaction);
         const members = await loadMembers(input.club, transaction);
         const approvals = await loadApprovals(input.club, transaction);
-        const plan = planRenumber({ ...input, members, approvals, counter: await counterOf(input.club, transaction) });
+        const plan = await planFor(input, members, approvals, transaction);
         if (!plan.ok) throw new Error(plan.problems.join("؛ "));
-        const moving = [...plan.list, ...plan.displaced];
+        const creating = plan.admits.map((admit) => ({ ...admit, id: randomUUID() }));
+        const createdId = new Map(creating.map((admit) => [`admit:${admit.person}`, admit.id]));
+        const moving = [...plan.list.filter((item) => item.how !== "admitted"), ...plan.displaced];
         const stamp = new Date();
         const log = [
-            ...plan.list.map((item) => [runId, input.club, item.id, item.old, item.new, "renumber", stamp]),
+            ...plan.list.map((item) => item.how === "admitted"
+                ? [runId, input.club, createdId.get(item.id), null, item.new, "admitted", stamp]
+                : [runId, input.club, item.id, item.old, item.new, "renumber", stamp]),
             ...plan.displaced.map((item) => [runId, input.club, item.id, item.old, item.new, input.mode === "range" ? "displaced" : "held", stamp]),
             [runId, input.club, null, String(plan.counter.old), String(plan.counter.new), "counter", stamp],
         ];
@@ -263,13 +374,37 @@ const apply = async (input) => {
                 ON DUPLICATE KEY UPDATE run_id = VALUES(run_id), old_number = VALUES(old_number)`,
                 { replacements: chunk.flatMap((m) => [m.id, input.club, runId, m.old, stamp]), transaction });
         }
+        // من لا سجلّ له: سجلّه برقمه، بعد أن تحرّرت الأرقام — كما يكتبه الزرّ، بلا رسوم ولا مسار.
+        if (creating.length) {
+            await Assembly.bulkCreate(creating.map((admit) => ({ ...admit.record, id: admit.id, membership_number: String(admit.number) })),
+                { validate: false, transaction });
+        }
         // العدّاد لا ينقص في المنصة أبداً — إلا هنا: يتبع الدفتر بقرار.
         await db.query("UPDATE membership_counters SET last_number = :value WHERE id_club = :club",
             { replacements: { value: plan.counter.new, club: input.club }, transaction });
         return plan;
     });
-    say(`\nكُتب: أُعيد ترقيم ${n(done.list.length)}، وأُخرج ${n(done.displaced.length)}، والعدّاد ${done.counter.new}.`);
+    say(`\nكُتب: أُعيد ترقيم ${n(done.list.length - done.admits.length)}، وأُنشئ ${n(done.admits.length)} سجلّ عضوية، وأُخرج ${n(done.displaced.length)}، والعدّاد ${done.counter.new}.`);
     say(`رقم التشغيل: ${runId}  (للرجوع: --rollback=${runId})`);
+};
+
+/**
+ * سجلّات أنشأها التشغيل (--admit) ويُحذف منها ما لم يتغيّر بعده: رقمه نفسه، ولم يُعدَّل
+ * (updatedAt = createdAt)، ولا مرفقات له ولا طلب ولا مطالبة. وما سوى ذلك يبقى.
+ */
+const deletableCreated = async (rows, transaction) => {
+    const ids = rows.map((row) => row.id_assembly);
+    if (!ids.length) return new Set();
+    const lock = transaction ? "FOR UPDATE" : "";
+    const records = await select(`SELECT id, membership_number, createdAt, updatedAt FROM assemblies WHERE id IN (:ids) ${lock}`, { ids }, transaction);
+    const expected = new Map(rows.map((row) => [row.id_assembly, String(row.new_number)]));
+    const busy = new Set();
+    for (const [table, column] of [["attachments", "id_assembly"], ["request_flows", "entity_id"], ["request_payments", "entity_id"]]) {
+        if (!(await exists(table))) continue;
+        (await select(`SELECT DISTINCT ${column} AS id FROM ${table} WHERE ${column} IN (:ids)`, { ids }, transaction)).forEach((row) => busy.add(row.id));
+    }
+    return new Set(records.filter((row) => String(row.membership_number ?? "") === expected.get(row.id)
+        && Math.abs(new Date(row.updatedAt) - new Date(row.createdAt)) < 2000 && !busy.has(row.id)).map((row) => row.id));
 };
 
 const rollback = async (runId) => {
@@ -278,22 +413,32 @@ const rollback = async (runId) => {
     say(`الرجوع عن ${runId}${APPLY ? "" : " — تجربة"}: ${n(rows.length)} سطراً في السجل`);
     if (!rows.length) return;
     const club = rows[0].id_club;
-    const result = { restored: 0, changedSince: 0, taken: 0 };
+    const result = { restored: 0, removed: 0, changedSince: 0, taken: 0 };
     const run = async (transaction) => {
         if (transaction) await lockCounter(db, club, transaction);
         const members = await select(`SELECT id, membership_number FROM assemblies WHERE id_club = :club ${transaction ? "FOR UPDATE" : ""}`, { club }, transaction);
         const now = new Map(members.map((row) => [row.id, row.membership_number == null ? null : String(row.membership_number)]));
         const memberRows = rows.filter((row) => row.id_assembly);
+        // ما أنشأه التشغيل يُحذف إن لم يتغيّر بعده، وإلا يبقى برقمه.
+        const deletable = await deletableCreated(memberRows.filter((row) => row.reason === "admitted"), transaction);
         // ما تغيّر بعد التشغيل يبقى، وما رقمه القديم صار لعضوٍ آخر يبقى.
-        const unchanged = memberRows.filter((row) => (now.get(row.id_assembly) ?? null) === (row.new_number ?? null));
+        const unchanged = memberRows.filter((row) => (row.reason === "admitted"
+            ? deletable.has(row.id_assembly)
+            : (now.get(row.id_assembly) ?? null) === (row.new_number ?? null)));
         result.changedSince = memberRows.length - unchanged.length;
         const restoring = new Set(unchanged.map((row) => row.id_assembly));
         const holders = new Map(members.filter((row) => !restoring.has(row.id) && row.membership_number).map((row) => [String(row.membership_number), row.id]));
         const ready = unchanged.filter((row) => !(row.old_number && holders.has(String(row.old_number))));
         result.taken = unchanged.length - ready.length;
-        result.restored = ready.length;
+        result.removed = ready.filter((row) => row.reason === "admitted").length;
+        result.restored = ready.length - result.removed;
         if (!transaction) return;
-        const ids = ready.map((row) => row.id_assembly);
+        // السجلّ الذي أنشأه التشغيل يُحذف حذفاً لا تعطيلاً: الفهرس الفريد يشمل المحذوف، فيبقى رقمه محجوزاً.
+        const created = ready.filter((row) => row.reason === "admitted").map((row) => row.id_assembly);
+        for (let i = 0; i < created.length; i += CHUNK) {
+            await db.query("DELETE FROM assemblies WHERE id IN (:ids)", { replacements: { ids: created.slice(i, i + CHUNK) }, transaction });
+        }
+        const ids = ready.filter((row) => row.reason !== "admitted").map((row) => row.id_assembly);
         for (let i = 0; i < ids.length; i += CHUNK) {
             await db.query("UPDATE assemblies SET membership_number = NULL WHERE id IN (:ids)", { replacements: { ids: ids.slice(i, i + CHUNK) }, transaction });
         }
@@ -323,7 +468,7 @@ const rollback = async (runId) => {
         }
     };
     if (APPLY) await db.transaction(run); else await run(null);
-    say(`${APPLY ? "أُعيد" : "يُعاد"}: ${n(result.restored)}${result.changedSince ? ` — وتُرك ${n(result.changedSince)} تغيّر رقمه بعد التشغيل` : ""}${result.taken ? ` — و${n(result.taken)} رقمه القديم صار لعضوٍ آخر` : ""}`);
+    say(`${APPLY ? "أُعيد" : "يُعاد"}: ${n(result.restored)}${result.removed ? `، و${APPLY ? "حُذف" : "يُحذف"} ${n(result.removed)} سجلاً أنشأه التشغيل` : ""}${result.changedSince ? ` — وتُرك ${n(result.changedSince)} تغيّر بعد التشغيل` : ""}${result.taken ? ` — و${n(result.taken)} رقمه القديم صار لعضوٍ آخر` : ""}`);
     if (!APPLY) say("\nتجربة: لم يُكتب شيء. للكتابة أضف --apply.");
 };
 
@@ -335,7 +480,7 @@ try {
         const input = await inputs();
         const members = await loadMembers(input.club);
         const approvals = await loadApprovals(input.club);
-        const plan = planRenumber({ ...input, members, approvals, counter: await counterOf(input.club) });
+        const plan = await planFor(input, members, approvals);
         await report(input, plan, members, approvals);
         if (!APPLY) say("\nتجربة: لم يُكتب شيء. للكتابة أضف --apply.");
         else if (!plan.ok) { say("\nلم يُكتب شيء: صحّح ما سبق أولاً."); process.exitCode = 1; }

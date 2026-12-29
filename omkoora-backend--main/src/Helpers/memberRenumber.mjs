@@ -33,10 +33,12 @@ const time = (value) => (value instanceof Date ? value.getTime() : Date.parse(St
  * @param {number} [input.rangeFirst] أول رقمٍ في النطاق البعيد (mode = range)
  * @param {Array}  [input.pins]    [{ id, number }] أرقامٌ مثبّتة تسبق الترتيب التلقائي
  * @param {Array}  [input.release] معرّفات من اعتمده النادي على المسار ويُقبل إخراجه من الدفتر صراحةً
+ * @param {Array}  [input.admits]  [{ person, number }] من يُنشأ له سجلّ عضوية برقمه (people.id) —
+ *                                 تحقّق القاعدة (لا سجلّ له، وفي فريقٍ من فرق النادي) في السكربت
  * @param {number} input.counter    العدّاد الآن
  * @returns {{ ok: boolean, problems: string[], notes: string[], list: Array, displaced: Array, counter: { old:number, new:number } }}
  */
-export const planRenumber = ({ members = [], approvals = new Map(), startId, startNumber, displaceFrom, mode = "hold", rangeFirst, counter = 0, pins = [], release = [] }) => {
+export const planRenumber = ({ members = [], approvals = new Map(), startId, startNumber, displaceFrom, mode = "hold", rangeFirst, counter = 0, pins = [], release = [], admits = [] }) => {
     const problems = [];
     const notes = [];
     const from = Number(displaceFrom ?? startNumber);
@@ -61,6 +63,16 @@ export const planRenumber = ({ members = [], approvals = new Map(), startId, sta
         if (pinnedNumbers.has(pin.number)) problems.push(`الرقم ${pin.number} مثبّتٌ لعضوين`);
         pinnedIds.add(pin.id);
         pinnedNumbers.add(pin.number);
+    });
+    // من يُنشأ سجلّه برقمه: رقمه كالرقم المثبّت، لا يحمله غيره.
+    const admitted = (admits || []).map((admit) => ({ person: String(admit.person), number: Number(admit.number) }));
+    const admittedPeople = new Set();
+    admitted.forEach((admit) => {
+        if (!Number.isInteger(admit.number) || admit.number < 1 || admit.number > MAX_NUMBER) problems.push(`رقمٌ غير صالح لمن يُنشأ سجلّه: ${admit.number}`);
+        if (admittedPeople.has(admit.person)) problems.push(`الشخص ${admit.person} يُنشأ سجلّه مرتين`);
+        if (pinnedNumbers.has(admit.number)) problems.push(`الرقم ${admit.number} مثبّتٌ لعضوين`);
+        admittedPeople.add(admit.person);
+        pinnedNumbers.add(admit.number);
     });
     if (problems.length) return { ok: false, problems, notes, list: [], displaced: [], counter: { old: counter, new: counter } };
 
@@ -88,7 +100,10 @@ export const planRenumber = ({ members = [], approvals = new Map(), startId, sta
         while (pinnedNumbers.has(next)) next += 1;
         return entry(row, next++, "order");
     });
-    const list = [...pinned.map((pin) => entry(byId.get(pin.id), pin.number, "pinned")), ...auto]
+    const created = admitted.map((admit) => ({
+        id: `admit:${admit.person}`, person: admit.person, old: null, new: String(admit.number), how: "admitted", deleted: false, left: false,
+    }));
+    const list = [...pinned.map((pin) => entry(byId.get(pin.id), pin.number, "pinned")), ...created, ...auto]
         .sort((a, b) => Number(a.new) - Number(b.new));
     const last = Math.max(0, ...list.map((item) => Number(item.new)));
     if (last > MAX_NUMBER) problems.push("الأرقام الجديدة تتجاوز ستّ خانات");
@@ -124,7 +139,7 @@ export const planRenumber = ({ members = [], approvals = new Map(), startId, sta
     const moving = new Set([...list, ...displaced].map((item) => item.id));
     const staying = new Map(members.filter((row) => !moving.has(row.id) && numberOf(row) !== null).map((row) => [numberOf(row), row.id]));
     [...list, ...displaced].filter((item) => item.new !== null && staying.has(Number(item.new))).forEach((item) => {
-        problems.push(`الرقم ${item.new} يحمله عضوٌ باقٍ (${staying.get(Number(item.new))})${item.how === "pinned" ? ` — أخرجه بـ--displace-from=${item.new} أو ثبّت له رقماً آخر` : ""}`);
+        problems.push(`الرقم ${item.new} يحمله عضوٌ باقٍ (${staying.get(Number(item.new))})${item.how === "pinned" || item.how === "admitted" ? ` — أخرجه بـ--displace-from=${item.new} أو اختر رقماً آخر` : ""}`);
     });
 
     const top = Math.max(0, ...[...staying.keys()].filter((n) => n < from));
