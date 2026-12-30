@@ -2,12 +2,16 @@ import {Alert, Box, Button, Col, Grid, Group, Image, Loader, Overlay, Stack, Tex
 import {AlertCircle, Check, X} from "tabler-icons-react";
 import React, {useRef, useState} from "react";
 import Modal, { Props as ModalProps } from "./Modal";
-import {AllPlayers, useAddUserImage} from "../../graphql";
+import {AllMembers, AllPlayers, AllTechnicals, useAddUserImage} from "../../graphql";
 import {Dropzone} from "@mantine/dropzone";
+import {Notyf} from "notyf";
 
 type Props = {
+    /** رقم الشخص (person.id) لا رقم اللاعب: addPersonImage يحفظ صورة الشخص. */
     id: string;
 } & ModalProps;
+
+const notify = () => new Notyf({ position: { x: "right", y: "bottom" } });
 
 export const AddImagePlayersModal = ({id, opened, ...props}: Props) => {
     const openRef = useRef<() => void>(null);
@@ -19,22 +23,30 @@ export const AddImagePlayersModal = ({id, opened, ...props}: Props) => {
         setFile([...payload])
     }
 
+    // كانت النافذة تكتب الخطأ في console وحده، فيضغط المستخدم «تأكيد» ولا يحدث شيء — ومن بطاقة
+    // اللاعب في «اللاعبين» (النادي) ومن درج الطلب (الفريق) كان يُرسل رقم اللاعب فيرفضه الخادم (2026-12-30).
     const onSubmit = () => {
+        if (!id) {
+            notify().error("تعذّر تحديد صاحب الصورة — أغلق النافذة وافتحها من بطاقته مرة أخرى");
+            return;
+        }
         setLoade(true)
         addUserImag({
             variables: {
                 id,
                 image: file?.[0],
             },
-            refetchQueries: [AllPlayers]
+            // الصورة لاعبٍ أو عضو جهازٍ فني أو عضو مجلس: تُحدَّث القائمة التي هو فيها.
+            refetchQueries: [AllPlayers, AllTechnicals, AllMembers]
         })
         .then(() => {
+            setLoade(false)
+            notify().success("تم حفظ الصورة")
             closeModal();
-            setLoade(false)
         })
-        .catch(reason => {
+        .catch((reason) => {
             setLoade(false)
-            console.log(reason)
+            notify().error(reason?.graphQLErrors?.[0]?.message || "تعذّر حفظ الصورة — حاول مرة أخرى")
         })
     };
 
@@ -53,7 +65,7 @@ export const AddImagePlayersModal = ({id, opened, ...props}: Props) => {
                 <Box py={16} px={20} bg="slate.0">
                     <Group position={"right"} spacing={"xs"}>
                         <Button variant="outline" rightIcon={<X size={15} />} bg="white" onClick={closeModal}>إلغاء</Button>
-                        <Button disabled={!(file && file?.length > 0)} rightIcon={<Check size={15} />} onClick={onSubmit}>تأكيد</Button>
+                        <Button disabled={!id || !(file && file?.length > 0)} rightIcon={<Check size={15} />} onClick={onSubmit}>تأكيد</Button>
                     </Group>
                 </Box>
             }

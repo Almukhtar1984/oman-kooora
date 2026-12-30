@@ -29,6 +29,7 @@ export interface PlayerData {
   attachmentsPlayer?: any[];
   transfer?: any[];
   person?: {
+    id?: string;
     first_name: string;
     second_name: string;
     third_name: string;
@@ -192,7 +193,8 @@ export function PlayerCard1({
                   </Menu.Target>
                   <Menu.Dropdown>
                     {hasPermission("3") && <Menu.Item icon={<EditCircle size={14} />} onClick={() => onEdit && onEdit(data)}>تعديل المعلومات</Menu.Item>}
-                    {hasPermission("3") && <Menu.Item icon={<Upload size={14} />} onClick={() => onAddImage && onAddImage(data?.id)}>إضافة صورة</Menu.Item>}
+                    {/* رقم الشخص لا رقم اللاعب (addPersonImage)؛ ولا يظهر البند حيث لا نافذة له. */}
+                    {onAddImage && hasPermission("3") && <Menu.Item icon={<Upload size={14} />} onClick={() => onAddImage(data?.person?.id)}>إضافة صورة</Menu.Item>}
                     {hasPermission("3") && <Menu.Item icon={<ArrowsLeftRight size={14} />} onClick={() => onChangeClassification && onChangeClassification(data)}>تغيير التصنيف</Menu.Item>}
                     {hasPermission("4") && <Menu.Item icon={<Trash size={14} color="red" />} color="red" onClick={() => onDelete && onDelete(data?.id)}>حذف</Menu.Item>}
                     {(data?.status === "waiting" || data?.status === "waiting_club") && hasPermission("5") && (

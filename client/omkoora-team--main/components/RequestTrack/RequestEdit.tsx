@@ -2,7 +2,7 @@ import { Alert, Button, Group, Paper, Text } from "@mantine/core";
 import { AlertCircle, Edit, Paperclip, Photo } from "tabler-icons-react";
 import React, { useEffect, useState } from "react";
 
-import { useAssembly } from "../../graphql";
+import { useAssembly, usePlayer } from "../../graphql";
 import { canEditRequest, REJECTED_INITIAL } from "../../lib/helpers/requestFlow";
 import { UpdateAssemblyModal } from "../Modal/UpdateAssemblyModal";
 import { UpdatePlayersModal } from "../Modal/UpdatePlayersModal";
@@ -41,6 +41,18 @@ function AssemblyEditor({ id, onClose }: { id: string; onClose: () => void }) {
             onClose={onClose}
         />
     );
+}
+
+/**
+ * الصورة الشخصية صورة الشخص لا اللاعب: الطلب يعرف رقم اللاعب (entity_id)، وaddPersonImage يريد رقم
+ * الشخص — كان يُرسل رقم اللاعب فيرفضه الخادم، والنافذة لا تقول شيئاً (2026-12-30).
+ */
+function PlayerPhotoEditor({ id, onClose }: { id: string; onClose: () => void }) {
+    const [getPlayer, { data }] = usePlayer();
+    useEffect(() => {
+        getPlayer({ variables: { id }, fetchPolicy: "network-only" });
+    }, [id]);
+    return <AddImagePlayersModal title="الصورة الشخصية للاعب" id={data?.player?.person?.id || ""} opened onClose={onClose} />;
 }
 
 export function RequestEdit({ flow, onSaved }: Props) {
@@ -97,7 +109,7 @@ export function RequestEdit({ flow, onSaved }: Props) {
 
             {editor === "assembly" && <AssemblyEditor id={id} onClose={close} />}
             {editor === "player" && <UpdatePlayersModal title="تعديل بيانات اللاعب" id={id} opened onClose={close} />}
-            {editor === "photo" && <AddImagePlayersModal title="الصورة الشخصية للاعب" id={id} opened onClose={close} />}
+            {editor === "photo" && <PlayerPhotoEditor id={id} onClose={close} />}
             {editor === "attachments" && <AddAttachmentPlayerModal title="إضافة مرفقات" id={id} opened onClose={close} />}
         </Paper>
     );

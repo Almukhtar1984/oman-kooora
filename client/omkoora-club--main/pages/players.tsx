@@ -18,6 +18,7 @@ import {BulkActionToolbar, BulkStatusConfirmModal, SelectableCardWrapper} from "
 import {Notyf} from "notyf";
 import {
     AddAttachmentPlayerModal,
+    AddImagePlayersModal,
     ChangeStatusPlayersModal,
     DeleteAttachmentPlayerModal,
     DeletePlayersModal,
@@ -54,6 +55,9 @@ export default function Players() {
     const [openShowAttachmentPlayerModal, setOpenShowAttachmentPlayerModal] = useState<boolean>(false);
     const [openDeleteAttachmentModal, setOpenDeleteAttachmentModal] = useState<boolean>(false);
     const [openAddAttachmentPlayerModal, setOpenAddAttachmentPlayerModal] = useState<boolean>(false);
+    // «إضافة صورة» كان بنداً في بطاقة اللاعب بلا نافذةٍ هنا: يُضغط ولا يحدث شيء (2026-12-30).
+    const [openAddImageModal, setOpenAddImageModal] = useState<boolean>(false);
+    const [imagePersonId, setImagePersonId] = useState<string>("");
     const [openPrintModal, setOpenPrintModal] = useState<boolean>(false);
     const [openUploadPlayerBySheetModal, setOpenUploadPlayerBySheetModal    ] = useState<boolean>(false);
     const [openAddSanctionModal, setopenAddSanctionModal] = useState<boolean>(false);
@@ -249,6 +253,7 @@ export default function Players() {
     const handleVerifyIdentity = (data: any) => { setSelectedData(data); setOpenVerifyIdentityModal(true); };
     const handleShowAttachments = (data: any) => { setSelectedData(data); setOpenShowAttachmentPlayerModal(true); };
     const handleAddAttachment = (id: string) => { setSelectedData(id); setOpenAddAttachmentPlayerModal(true); };
+    const handleAddImage = (idPerson: string) => { setImagePersonId(idPerson || ""); setOpenAddImageModal(true); };
     const handleStatPlayer = (data: any) => { setSelectedData(data); setStatPlayerListModal(true); };
     const handleTransferPlayer = (data: any) => { setSelectedData(data); setOpenTransferModal(true); };
     const handleRequestRelease = (data: any) => { setSelectedData(data); setOpenReleaseModal(true); };
@@ -402,6 +407,7 @@ export default function Players() {
                                             onVerifyIdentity={handleVerifyIdentity}
                                             onShowAttachments={handleShowAttachments}
                                             onAddAttachment={handleAddAttachment}
+                                            onAddImage={handleAddImage}
                                             onStatPlayer={handleStatPlayer}
                                             onTransferPlayer={handleTransferPlayer}
                                             onRequestRelease={handleRequestRelease}
@@ -473,6 +479,7 @@ export default function Players() {
             />
             
             <AddAttachmentPlayerModal title="إضافة مرفقات" opened={openAddAttachmentPlayerModal} id={selectedData} onClose={() => setOpenAddAttachmentPlayerModal(false)}/>
+            <AddImagePlayersModal title="إضافة صورة" opened={openAddImageModal} id={imagePersonId} onClose={() => setOpenAddImageModal(false)}/>
             <DeleteAttachmentPlayerModal
                 title=""
                 opened={openDeleteAttachmentModal}

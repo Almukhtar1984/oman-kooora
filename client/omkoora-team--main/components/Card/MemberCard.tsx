@@ -458,7 +458,7 @@ export const MemberCard = ({
                                             ) : type === 'player' && status === 'accepted' ? (
                                                 <>
                                                     <Menu.Label>التعديل والحذف والتحرير بعد الاعتماد من صلاحية النادي</Menu.Label>
-                                                    {hasPermission("3") && <Menu.Item icon={<Upload size={14} />} onClick={() => onAddImage && onAddImage(data?.person?.id || data?.id)}>إضافة صورة</Menu.Item>}
+                                                    {hasPermission("3") && <Menu.Item icon={<Upload size={14} />} onClick={() => onAddImage && onAddImage(data?.person?.id)}>إضافة صورة</Menu.Item>}
                                                     {hasPermission("3") && <Menu.Item icon={<Paperclip size={14} />} onClick={() => onAddAttachment && onAddAttachment(data?.id)}>إضافة مرفقات</Menu.Item>}
                                                     {data?.attachmentsPlayer?.length > 0 && <Menu.Item icon={<Paperclip size={14} />} onClick={() => onShowAttachments && onShowAttachments(data)}>المرفقات ({data?.attachmentsPlayer?.length})</Menu.Item>}
                                                     {hasPermission("1") && <Menu.Item icon={<ChartDots size={14} />} onClick={() => onStatPlayer && onStatPlayer(data?.id)}>احصائيات اللاعب</Menu.Item>}
@@ -471,7 +471,7 @@ export const MemberCard = ({
                                             ) : type === 'player' ? (
                                                 <>
                                                     {hasPermission("3") && <Menu.Item icon={<EditCircle size={14} />} onClick={() => onEdit && onEdit(data)}>تعديل</Menu.Item>}
-                                                    {hasPermission("3") && <Menu.Item icon={<Upload size={14} />} onClick={() => onAddImage && onAddImage(data?.person?.id || data?.id)}>إضافة صورة</Menu.Item>}
+                                                    {hasPermission("3") && <Menu.Item icon={<Upload size={14} />} onClick={() => onAddImage && onAddImage(data?.person?.id)}>إضافة صورة</Menu.Item>}
                                                     {hasPermission("2") && <Menu.Item icon={<Id size={14} />} onClick={() => onVerifyIdentity && onVerifyIdentity(data)}>تحقق</Menu.Item>}
                                                     {hasPermission("3") && <Menu.Item icon={<Paperclip size={14} />} onClick={() => onAddAttachment && onAddAttachment(data?.id)}>إضافة مرفقات</Menu.Item>}
                                                     {data?.attachmentsPlayer?.length > 0 && <Menu.Item icon={<Paperclip size={14} />} onClick={() => onShowAttachments && onShowAttachments(data)}>المرفقات ({data?.attachmentsPlayer?.length})</Menu.Item>}
@@ -484,7 +484,7 @@ export const MemberCard = ({
                                                 <>
                                                     {lockedByClub && <Menu.Label>التعديل والحذف بعد الاعتماد من صلاحية النادي</Menu.Label>}
                                                     {!lockedByClub && hasPermission("3") && <Menu.Item icon={<EditCircle size={14} />} onClick={() => onEdit && onEdit(data)}>تعديل المعلومات</Menu.Item>}
-                                                    {hasPermission("3") && <Menu.Item icon={<Upload size={14} />} onClick={() => onAddImage && onAddImage(data?.person?.id || data?.id)}>إضافة صورة</Menu.Item>}
+                                                    {hasPermission("3") && <Menu.Item icon={<Upload size={14} />} onClick={() => onAddImage && onAddImage(data?.person?.id)}>إضافة صورة</Menu.Item>}
                                                     {type === 'technical' && hasPermission("3") && <Menu.Item icon={<Paperclip size={14} />} onClick={() => onAddAttachment && onAddAttachment(data?.id)}>إضافة مرفقات</Menu.Item>}
                                                     {type === 'technical' && data?.attachmentsTechnical?.length > 0 && <Menu.Item icon={<Paperclip size={14} />} onClick={() => onShowAttachments && onShowAttachments(data)}>المرفقات ({data?.attachmentsTechnical?.length})</Menu.Item>}
                                                     {hasPermission("3") && <Menu.Item icon={<ArrowsLeftRight size={14} />} onClick={() => onChangeClassification && onChangeClassification(data)}>تغيير التصنيف</Menu.Item>}
