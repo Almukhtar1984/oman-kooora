@@ -4,7 +4,7 @@ import { RichTextEditor } from "@mantine/tiptap";
 import { Editor } from "@tiptap/react";
 import React from "react";
 import { AlertCircle, Check, Paperclip, Upload } from "tabler-icons-react";
-import { fileRejected } from "../../lib/uploadGuard";
+import { fileRejected } from "../../lib/fileNotices";
 
 // قطعٌ مشتركة لصفحتي «الأخبار» و«الاستمارات» ونوافذهما، بأسلوب «الاجتماعات»:
 // عناوين الأقسام، وأزرار النافذة، وحالات القائمة (تحميل، خطأ، فراغ). الملف نفسه في اللوحتين.

@@ -6,7 +6,7 @@ import { Dropzone, MS_EXCEL_MIME_TYPE } from "@mantine/dropzone";
 import { Notyf } from "notyf";
 import { useUploadPlayersSheet } from "../../graphql";
 import { useApolloClient } from "@apollo/client";
-import { fileRejected } from "../../lib/uploadGuard";
+import { fileRejected } from "../../lib/fileNotices";
 import { MAX_UPLOAD_SIZE } from "../../lib/helpers/uploadLimits";
 
 type Props = {

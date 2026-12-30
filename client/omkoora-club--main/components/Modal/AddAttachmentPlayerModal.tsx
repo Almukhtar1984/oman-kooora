@@ -10,7 +10,7 @@ import { useForm } from '@mantine/form';
 import dayjs from "dayjs";
 import {Dropzone, IMAGE_MIME_TYPE, PDF_MIME_TYPE} from "@mantine/dropzone";
 import {Notyf} from "notyf";
-import { fileRejected } from "../../lib/uploadGuard";
+import { fileRejected } from "../../lib/fileNotices";
 
 type Props = {
     id: any

@@ -8,7 +8,8 @@ const h = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("notyf", () => ({ Notyf: class { open = h.open; } }));
 
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_SIZE, fileTooLargeText, oversizedFiles, rejectionText, tooLargeForUpload } from "../../lib/helpers/uploadLimits";
-import { fileRejected, notifyUnlessShown, uploadGuardLink } from "../../lib/uploadGuard";
+import { uploadGuardLink } from "../../lib/uploadGuard";
+import { fileRejected, notifyUnlessShown } from "../../lib/fileNotices";
 import { tooBig } from "../../lib/helpers/memberDocuments";
 
 const sized = (name: string, size: number) => {

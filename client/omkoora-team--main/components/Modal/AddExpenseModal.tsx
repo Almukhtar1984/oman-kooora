@@ -7,7 +7,7 @@ import useStore from "../../store/useStore";
 import { useForm } from '@mantine/form';
 import {Notyf} from "notyf";
 import {Dropzone, IMAGE_MIME_TYPE, PDF_MIME_TYPE, MS_WORD_MIME_TYPE, MS_EXCEL_MIME_TYPE} from "@mantine/dropzone";
-import { fileRejected } from "../../lib/uploadGuard";
+import { fileRejected } from "../../lib/fileNotices";
 import { MAX_UPLOAD_SIZE } from "../../lib/helpers/uploadLimits";
 
 type Props = {

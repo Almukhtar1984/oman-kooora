@@ -8,7 +8,7 @@ import useStore from "../../store/useStore";
 import { Dropzone, IMAGE_MIME_TYPE } from "@mantine/dropzone";
 import { Notyf } from "notyf";
 import { TimeInput } from '@mantine/dates';
-import { fileRejected } from "../../lib/uploadGuard";
+import { fileRejected } from "../../lib/fileNotices";
 
 type Props = {
     setSelectedData?: (id: string) => void;

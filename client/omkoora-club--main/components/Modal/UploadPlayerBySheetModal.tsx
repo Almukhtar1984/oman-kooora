@@ -8,7 +8,7 @@ import { useAllTeams, useUploadPlayersSheet } from "../../graphql";
 import { useForm } from "@mantine/form";
 import { Dropzone } from "@mantine/dropzone";
 import useStore from "../../store/useStore";
-import { fileRejected } from "../../lib/uploadGuard";
+import { fileRejected } from "../../lib/fileNotices";
 
 type Props = {
   opened: boolean;

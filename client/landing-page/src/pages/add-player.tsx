@@ -26,7 +26,7 @@ import {dateDiff } from "date-differencer";
 import {Notyf} from "notyf";
 import Head from "next/head";
 import {NavBar} from "@/component/Header";
-import { fileRejected } from "../lib/uploadGuard";
+import { fileRejected } from "../lib/fileNotices";
 
 type Props = {} & ModalProps;
 

@@ -11,7 +11,7 @@ import dayjs from "dayjs";
 import {Dropzone, IMAGE_MIME_TYPE} from "@mantine/dropzone";
 import {ageInYears, parseDate} from "../../lib/helpers/date";
 import {Notyf} from "notyf";
-import { fileRejected } from "../../lib/uploadGuard";
+import { fileRejected } from "../../lib/fileNotices";
 
 type Props = {
     data?: any;

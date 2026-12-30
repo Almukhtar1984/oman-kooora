@@ -10,7 +10,7 @@ import {DateInput} from "@mantine/dates";
 import {Dropzone, IMAGE_MIME_TYPE} from "@mantine/dropzone";
 import {Notyf} from "notyf";
 import { parseDate } from "../../lib/helpers/date";
-import { fileRejected } from "../../lib/uploadGuard";
+import { fileRejected } from "../../lib/fileNotices";
 
 type Props = {
     setSelectedData?: (id: string) => void;

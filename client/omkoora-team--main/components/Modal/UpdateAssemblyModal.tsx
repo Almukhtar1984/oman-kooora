@@ -17,7 +17,7 @@ import {
     OtherAttachment, buildAttachments, cleanRequirements, otherProblem,
 } from "../../lib/helpers/memberRequirements";
 import MemberAttachmentsFields from "./MemberAttachmentsFields";
-import { fileRejected } from "../../lib/uploadGuard";
+import { fileRejected } from "../../lib/fileNotices";
 
 // تاريخٌ فارغ يبقى فارغاً — لا 1970-01-01 من new Date(null).
 const dayOrNull = (value: any) => (value ? new Date(value) : null);

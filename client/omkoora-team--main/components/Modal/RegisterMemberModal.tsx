@@ -16,7 +16,7 @@ import {
 import {
     OtherAttachment, buildAttachments, cleanRequirements, missingRequired, otherProblem,
 } from "../../lib/helpers/memberRequirements";
-import { fileRejected } from "../../lib/uploadGuard";
+import { fileRejected } from "../../lib/fileNotices";
 
 /** أخطاء المرفقات الأخرى تُمحى حين تتغيّر القائمة — فالترتيب تغيّر. */
 const withoutOtherErrors = (errors: Record<string, string | null>) =>
