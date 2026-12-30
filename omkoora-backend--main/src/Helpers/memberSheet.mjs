@@ -22,7 +22,7 @@ import xlsx from "xlsx";
 import { earnsNumber, parseMembershipNumber } from "./membershipNumber.mjs";
 import { FIELD_LABELS as COLUMN_LABELS, charCount, letters } from "./fieldLimits.mjs";
 import {
-    DAY_FIRST, MONTH_FIRST, UNREADABLE_ENCODING, arabicDate, birthVerdict, civilKey, dateOrderEvidence, dateOrderQuestion,
+    DAY_FIRST, MONTH_FIRST, UNREADABLE_ENCODING, arabicDate, birthVerdict, cellValueText, civilKey, civilMatchKey, dateOrderEvidence, dateOrderQuestion,
     isYearOnly, openBook, orderedDateText, otherSheetsNotice, readCivil, readPhone, yearOnlyNotice,
 } from "./sheetImport.mjs";
 import { muscatDate } from "./omanTime.mjs";
@@ -157,6 +157,8 @@ const cellText = (cell, date1904) => {
         const parsed = xlsx.SSF.parse_date_code(cell.v, { date1904 });
         return parsed ? `${parsed.y}-${parsed.m}-${parsed.d}` : "";
     }
+    // الرقم كاملاً، وبأصفار بدايته إن كانت خانته بتنسيق «00000000» (sheetImport.cellValueText).
+    if (cell.t === "n") return cellValueText(cell);
     const text = squeeze(cell.v);
     return /^[-–—_]+$/.test(text) ? "" : text;          // «-» في ملفّنا المصدَّر تعني: لا شيء
 };
@@ -222,9 +224,11 @@ const FIELD_LABELS = {
     type: "نوع العضوية", membership_date: "تاريخ الانتساب", subscription_date: "تاريخ الاشتراك", gender: "الجنس",
 };
 
-// الرقم المدني كما يُقارَن ويُحفظ (sheetImport.civilKey): أرقامٌ إنجليزية بلا مسافاتٍ ولا فواصل —
-// للملف وللمخزَّن معاً، فيُعرف العضو المخزَّن رقمه بأرقامٍ عربية أو بمسافات.
+// الرقم المدني كما يُحفظ (sheetImport.civilKey): أرقامٌ إنجليزية بلا مسافاتٍ ولا فواصل. وكما يُقارَن —
+// بالمخزَّن وداخل الملف — بلا أصفار البداية أيضاً (civilMatchKey)، فيُعرف العضو المخزَّن رقمه بأرقامٍ
+// عربية أو بمسافات أو بصفرٍ في أوله أُسقط من خانةٍ رقمية.
 const cardKey = (value) => civilKey(value);
+const cardMatch = (value) => civilMatchKey(value);
 
 const fullName = (member) => squeeze(PARTS.map((part) => member[part] || "").join(" "));
 /** الاسم كما يُقارَن شخصاً بشخص: «أحمد» و«احمد» واحد، و«بن» لا تفرّق. */
@@ -337,7 +341,7 @@ export const planMemberSheet = ({
     const byCard = new Map(), byNumber = new Map(), byName = new Map();
     // الحيّ يسبق المحذوف: من حُذف ثم أُعيد تسجيله يُحدَّث سجلّه الحيّ.
     [...members].sort((a, b) => Number(Boolean(a.deleted)) - Number(Boolean(b.deleted))).forEach((member) => {
-        const card = cardKey(member.card_number);
+        const card = cardMatch(member.card_number);
         const number = parseMembershipNumber(member.membership_number);
         if (card && !byCard.has(card)) byCard.set(card, member);
         if (number && !byNumber.has(number)) byNumber.set(number, member);
@@ -379,12 +383,13 @@ export const planMemberSheet = ({
             number = null;
         }
 
-        const before = (card && cardLine.get(card)) || (number && numberLine.get(number));
+        const match = cardMatch(card);
+        const before = (match && cardLine.get(match)) || (number && numberLine.get(number));
         if (before) return skip(`مكرّر في الملف مع الصف ${before}`);
-        if (card) cardLine.set(card, row.line);
+        if (match) cardLine.set(match, row.line);
         if (number) numberLine.set(number, row.line);
 
-        const ofCard = card ? byCard.get(card) : null;
+        const ofCard = match ? byCard.get(match) : null;
         const ofNumber = number ? byNumber.get(number) : null;
         if (ofCard && ofNumber && ofCard.id !== ofNumber.id && !ofNumber.deleted && !ofCard.deleted) {
             return skip(`الرقم المدني لعضو ورقم العضوية ${number} لعضوٍ آخر — صحّح أحدهما`);

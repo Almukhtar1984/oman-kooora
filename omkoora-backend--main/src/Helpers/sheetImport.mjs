@@ -98,8 +98,11 @@ export const otherSheetsNotice = (sheetName, otherSheets = []) => (otherSheets.l
 export const cellValueText = (cell) => {
     if (!cell || cell.t === "e" || cell.v === undefined || cell.v === null) return "";
     if (cell.t === "n") {
-        return Number.isSafeInteger(cell.v) ? String(cell.v)
+        const digits = Number.isSafeInteger(cell.v) ? String(cell.v)
             : Number.isInteger(cell.v) ? BigInt(cell.v).toString() : String(cell.v);
+        // خانةٌ رقمية بتنسيق «00000000»: يعرضها Excel بأصفارها، وهكذا كتب صاحبها رقمه — فتُقرأ بها.
+        const zeros = String(cell.z || "");
+        return /^0+$/.test(zeros) && /^\d+$/.test(digits) && digits.length < zeros.length ? digits.padStart(zeros.length, "0") : digits;
     }
     return String(cell.v).trim();
 };
@@ -112,6 +115,13 @@ const CIVIL_COLUMN = 50;     // people.card_number varchar(50)
 
 /** الرقم كما يُقارَن ويُحفظ: أرقامٌ إنجليزية بلا مسافاتٍ ولا فواصل. */
 export const civilKey = (value) => toAsciiDigits(value).replace(INVISIBLE, "").replace(SEPARATORS, "");
+
+/**
+ * الرقم كما يُقارَن وحده — بلا أصفار البداية (2026-12-30). في الإنتاج 461 شخصاً رقمهم يبدأ بصفر،
+ * ولـ366 منهم شخصٌ آخر بالرقم نفسه بلاه: خانةٌ رقمية تُسقط الصفر، ونصٌّ يحفظه. فالمقارنة — بالقاعدة
+ * وداخل الملف — بلا أصفار البداية في الاتجاهين، والحفظ كما كُتب، ولا يتغيّر المخزَّن.
+ */
+export const civilMatchKey = (value) => civilKey(value).replace(/^0+(?=\d)/, "");
 
 /**
  * { key, reject, warning }: key الرقم موحَّداً (أو "" حين لا رقم)، reject سبب رفض الصف أو null،

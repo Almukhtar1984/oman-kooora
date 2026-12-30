@@ -126,6 +126,29 @@ title("CSV بترميز windows-1256");
     check("يُقرأ صحيحاً", [result.error, memberBy("73000201")?.first_name, memberBy("73000201")?.date_birth], [null, "عضو", "1990-01-15"]);
 }
 
+title("الصفر في أول الرقم المدني: العضو المخزَّن بصفرٍ يُعرف من خانةٍ رقمية أسقطته، والعكس");
+{
+    counter = 6;
+    const world = seed();
+    server.load({ ...world, Assembly: [...world.Assembly,
+        { id: "m-zero", id_club: A, first_name: "عضو", second_name: "بصفر", third_name: "", tribe: "التجريبي", card_number: "07300009", membership_number: "7", status: "accepted", phone: null },
+        { id: "m-nozero", id_club: A, first_name: "عضو", second_name: "بلا صفر", third_name: "", tribe: "التجريبي", card_number: "7300010", membership_number: "8", status: "accepted", phone: null },
+    ] });
+    const before = server.rows("Assembly").length;
+    const zeroCell = { t: "n", v: 7300011, z: "00000000" };
+    const wb = xlsx.utils.book_new();
+    const sheet = xlsx.utils.aoa_to_sheet([HEADER, ["عضو بصفر التجريبي", 7300009, "", "91234567"], ["عضو بلا صفر التجريبي", "07300010", "", "91234568"], ["عضو جديد بتنسيق الأصفار", null, "", ""], ["عضو جديد مكرر التجريبي", "7300011", "", ""]]);
+    sheet[xlsx.utils.encode_cell({ r: 3, c: 1 })] = zeroCell;
+    xlsx.utils.book_append_sheet(wb, sheet, "الأعضاء");
+    const result = (await send(xlsx.write(wb, { type: "buffer", bookType: "xlsx" }))).data?.uploadAssemblySheet;
+    check("يُحدَّث العضوان ولا يُضاف لهما ثانٍ، والمكرّر بصفرٍ في الملف يُكتشف",
+        [result?.updated, result?.created, server.rows("Assembly").length - before, server.row("Assembly", "m-zero").phone, server.row("Assembly", "m-nozero").phone, noteAt(result, 5)],
+        [2, 1, 1, "91234567", "91234568", ["skip: مكرّر في الملف مع الصف 4"]]);
+    check("والمخزَّن لا يتغيّر رقمه، والجديد يُحفظ كما كُتب (بصفره)",
+        [server.row("Assembly", "m-zero").card_number, server.row("Assembly", "m-nozero").card_number, server.rows("Assembly").some((m) => m.card_number === "07300011")],
+        ["07300009", "7300010", true]);
+}
+
 title("فشلٌ في الكتابة: لا يُكتب شيء، ويُمحى الملف");
 {
     counter = 6;

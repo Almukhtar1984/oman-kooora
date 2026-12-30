@@ -12,7 +12,7 @@ import xlsx from "xlsx";
 import { findHeaderCol, longNamePart, splitArabicName, toDateOnly } from "./memberSheet.mjs";
 import { repairedBirth } from "./playerSheet.mjs";
 import {
-    DAY_FIRST, MONTH_FIRST, arabicDate, birthVerdict, cellValueText, civilKey, dateOrderEvidence, dateOrderQuestion,
+    DAY_FIRST, MONTH_FIRST, arabicDate, birthVerdict, cellValueText, civilKey, civilMatchKey, dateOrderEvidence, dateOrderQuestion,
     foldedName, isYearOnly, openBook, orderedDateText, otherSheetsNotice, readCivil, readPhone, yearOnlyNotice,
 } from "./sheetImport.mjs";
 import { muscatDate } from "./omanTime.mjs";
@@ -126,7 +126,7 @@ const placeOf = (person, players, { teamId, clubId }) => {
  * @param read      من readPlayerFile
  * @param people    الأشخاص الذين يطابق رقمهم المدني الموحَّد رقماً في الملف: [{ id, card_number, date_birth }]
  * @param players   سجلّات اللاعب لهؤلاء، ومعها المحذوفة: [{ id_person, id_team, id_club, team_name, deleted }]
- * @param teamNames أسماء لاعبي هذا الفريق: [{ first_name, second_name, third_name, tribe }]
+ * @param teamNames لاعبو هذا الفريق الأحياء: [{ id, first_name, second_name, third_name, tribe, card_number, date_birth }]
  * @param dateOrder ترتيب التواريخ النصّية الذي اختاره المستخدم (dmy | mdy)
  * @returns الخطة — create وfill يُكتبان، وما سواهما يُعرض
  */
@@ -141,14 +141,27 @@ export const planPlayerImport = ({
         const live = (playersOf.get(person.id) || []).filter((p) => !p.deleted);
         return live.some((p) => p.id_team === teamId) ? 0 : live.length ? 1 : 2;
     };
+    // بلا أصفار البداية في الاتجاهين: «01234567» المخزَّن و1234567 في خانةٍ رقمية واحد (civilMatchKey).
     const byCivil = new Map();
     for (const person of people) {
-        const key = civilKey(person.card_number);
+        const key = civilMatchKey(person.card_number);
         if (!key) continue;
         const held = byCivil.get(key);
         if (!held || rank(person) < rank(held)) byCivil.set(key, person);
     }
-    const inTeam = new Set(teamNames.map((p) => foldedName(p.first_name, p.second_name, p.third_name, p.tribe)).filter(Boolean));
+    // لاعبو الفريق بأسمائهم: [{ id, card_number, date_birth }] لكل اسم.
+    const teamByName = new Map();
+    for (const person of teamNames) {
+        const key = foldedName(person.first_name, person.second_name, person.third_name, person.tribe);
+        if (key) teamByName.set(key, [...(teamByName.get(key) || []), person]);
+    }
+    // كم مرةً جاء كل اسمٍ في الملف: الاسم المكرّر لا يُكمَل به تاريخ أحد.
+    const fileNames = new Map();
+    for (const row of read.rows) {
+        const key = foldedName(row.first_name, row.second_name, row.third_name, row.tribe);
+        if (key) fileNames.set(key, (fileNames.get(key) || 0) + 1);
+    }
+    const isEmpty = (value) => String(value ?? "").trim() === "";
 
     const plan = {
         sheetName: read.sheetName,
@@ -181,16 +194,17 @@ export const planPlayerImport = ({
         }
 
         const folded = foldedName(name);
+        const match = civilMatchKey(civil.key);
         if (civil.key) {
-            if (civilLine.has(civil.key)) { issue(plan.duplicates, `الرقم المدني مكرّر في الملف مع الصف ${civilLine.get(civil.key)}`); continue; }
-            civilLine.set(civil.key, row.line);
+            if (civilLine.has(match)) { issue(plan.duplicates, `الرقم المدني مكرّر في الملف مع الصف ${civilLine.get(match)}`); continue; }
+            civilLine.set(match, row.line);
         } else if (nameLine.has(folded)) {
             issue(plan.duplicates, `الاسم نفسه في الصف ${nameLine.get(folded)}، ولا رقم مدني يميّزه`);
             continue;
         }
         if (!nameLine.has(folded)) nameLine.set(folded, row.line);
 
-        const known = civil.key ? byCivil.get(civil.key) : null;
+        const known = civil.key ? byCivil.get(match) : null;
         if (known) {
             const place = placeOf(known, playersOf.get(known.id) || [], { teamId, clubId });
             // إعادة رفع الملف تكمل تاريخ ميلاد لاعب هذا الفريق، وتصحّح المقلوب من خانة تاريخٍ حقيقية —
@@ -208,7 +222,34 @@ export const planPlayerImport = ({
             issue(plan.duplicates, fixed ? `${place.message} — يُكمَل تاريخ ميلاده ${arabicDate(fixed)}` : `${place.message}${birthNote}`);
             continue;
         }
-        if (!civil.key && inTeam.has(folded)) { issue(plan.duplicates, "مسجّل في هذا الفريق بالاسم نفسه (لا رقم مدني في الصف)"); continue; }
+        const namesakes = teamByName.get(folded) || [];
+        if (!civil.key && namesakes.length) {
+            // صفٌّ بلا رقم مدني ولاعبٌ في الفريق بالاسم نفسه (2026-12-30): إعادة رفع الملف تكمل تاريخه
+            // الفارغ — حين يكون اللاعب وحده بهذا الاسم في الفريق، وبلا رقمٍ مدني، والاسم لا يتكرّر في
+            // الملف. ويملأ الفارغ وحده: تاريخٌ موجود لا يُصحَّح بالاسم وحده، ولو كان مقلوباً.
+            const [only] = namesakes;
+            let message = "مسجّل في هذا الفريق بالاسم نفسه (لا رقم مدني في الصف)";
+            if (birth.birth) {
+                if ((fileNames.get(folded) || 0) > 1) {
+                    message += " — والاسم مكرّر في الملف، فلم يُكمَل تاريخ ميلاده: اكتب الرقم المدني في الصف";
+                } else if (namesakes.length > 1) {
+                    message = `في هذا الفريق ${namesakes.length} لاعبين بالاسم نفسه — لم يُكمَل تاريخ الميلاد: اكتب الرقم المدني في الصف ليُعرف صاحبه`;
+                } else if (!civilKey(only.card_number) && isEmpty(only.date_birth)) {
+                    plan.fill.push({
+                        line: row.line, name, personId: only.id, storedCard: null, civil: "", byName: true,
+                        before: "", after: birth.birth, birth: birth.birth, fromValue: birth.fromValue,
+                    });
+                    plan.birthUpdated++;
+                    message = `مسجّل في هذا الفريق بالاسم نفسه — يُكمَل تاريخ ميلاده ${arabicDate(birth.birth)}`;
+                }
+            }
+            issue(plan.duplicates, birth.warning ? `${message} (${birth.warning})` : message);
+            continue;
+        }
+        // رقمٌ مدني لا نعرفه، وفي الفريق لاعبٌ بالاسم نفسه بلا رقم: يُضاف، ويُنبَّه — ولا يُملأ رقم ذاك.
+        if (civil.key && namesakes.some((person) => !civilKey(person.card_number))) {
+            issue(plan.warnings, "في الفريق لاعب بالاسم نفسه بلا رقم مدني — قد يكون هو نفسه");
+        }
 
         const notes = [civil.warning, phone.warning, birth.warning].filter(Boolean);
         notes.forEach((message) => issue(plan.warnings, message));

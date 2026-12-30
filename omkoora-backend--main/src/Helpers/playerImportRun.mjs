@@ -9,7 +9,7 @@ import { Assembly, Person, Players, SheetImportEntry, Team } from "../Models/ind
 import { openFlow } from "./requestFlowRunner.mjs";
 import { APPROVED, openingStage } from "./requestFlow.mjs";
 import { repairedBirth } from "./playerSheet.mjs";
-import { civilKey } from "./sheetImport.mjs";
+import { civilKey, civilMatchKey } from "./sheetImport.mjs";
 
 const { Op } = sequelize;
 
@@ -20,16 +20,18 @@ const { Op } = sequelize;
 export const gatherPlayerContext = async ({ read, teamId, transaction = null }) => {
     const inside = transaction ? { transaction } : {};
     const keys = [...new Set(read.rows.map((row) => civilKey(row.civilRaw)).filter((key) => /^\d+$/.test(key)))];
+    // بلا أصفار البداية في الاتجاهين: الرقم كما في الملف وبلا أصفاره، والمخزَّن الذي يبدأ بصفر أو فيه
+    // غير الأرقام يُقرأ كله ويُوحَّد (REGEXP على people: ~22 ملّي ثانية على الإنتاج).
+    const matches = new Set(keys.map(civilMatchKey));
 
     let people = [];
     if (keys.length) {
         const found = await Person.findAll({
-            where: { [Op.or]: [{ card_number: { [Op.in]: keys } }, { card_number: { [Op.regexp]: "[^0-9]" } }] },
+            where: { [Op.or]: [{ card_number: { [Op.in]: [...new Set([...keys, ...matches])] } }, { card_number: { [Op.regexp]: "^0|[^0-9]" } }] },
             attributes: ["id", "card_number", "date_birth"],
             ...inside,
         });
-        const wanted = new Set(keys);
-        people = found.filter((person) => wanted.has(civilKey(person.card_number)));
+        people = found.filter((person) => matches.has(civilMatchKey(person.card_number)));
     }
 
     const players = people.length
@@ -50,7 +52,7 @@ export const gatherPlayerContext = async ({ read, teamId, transaction = null }) 
     const teamNames = roster.length
         ? await Person.findAll({
             where: { id: { [Op.in]: roster.map((player) => player.id_person) } },
-            attributes: ["id", "first_name", "second_name", "third_name", "tribe"],
+            attributes: ["id", "first_name", "second_name", "third_name", "tribe", "card_number", "date_birth"],
             ...inside,
         })
         : [];
@@ -65,7 +67,8 @@ export const gatherPlayerContext = async ({ read, teamId, transaction = null }) 
             deleted: Boolean(player.deletedAt),
         })),
         teamNames: teamNames.map((person) => ({
-            first_name: person.first_name, second_name: person.second_name, third_name: person.third_name, tribe: person.tribe,
+            id: person.id, first_name: person.first_name, second_name: person.second_name, third_name: person.third_name, tribe: person.tribe,
+            card_number: person.card_number, date_birth: person.date_birth,
         })),
     };
 };
@@ -122,8 +125,10 @@ export const writePlayerPlan = async ({ plan, importId, team, user, transaction 
             });
             birthUpdated++;
         }
-        if (!team.id_club) continue;
-        const cards = [...new Set([fill.storedCard, fill.civil].filter(Boolean))];
+        // سجلّ العضوية يُعرف بالرقم المدني وحده (لا id_person في assemblies): ما أُكمل بالاسم لا يُلمس
+        // سجلّ عضويته — لا رابط مؤكّداً بينهما غير الاسم.
+        if (!team.id_club || fill.byName) continue;
+        const cards = [...new Set([fill.storedCard, fill.civil, civilMatchKey(fill.civil)].filter(Boolean))];
         const members = await Assembly.findAll({
             where: { card_number: { [Op.in]: cards }, id_club: team.id_club },
             attributes: ["id", "date_birth"],

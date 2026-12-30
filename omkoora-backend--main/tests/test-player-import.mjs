@@ -315,12 +315,115 @@ title("إعادة رفع الملف القديم: تملأ التواريخ ال
     ]);
     const first = (await send("manager-a", oldFile)).data?.uploadPlayersSheet;
     check("لا لاعب ولا شخص جديد", [first?.created, server.rows("Person").length, server.rows("Players").length], [0, people, players]);
-    check("الفارغ يُملأ، والمقلوب يُصحَّح، والصحيح لا يُلمس، والمخزَّن بالعربية يُكمَل",
-        ["o-1", "o-2", "o-3", "o-4"].map((id) => server.row("Person", id).date_birth), ["2008-03-25", "2008-03-05", "2009-09-09", "2010-10-10"]);
+    check("الفارغ يُملأ، والمقلوب يُصحَّح، والصحيح لا يُلمس، والمخزَّن بالعربية يُكمَل — وبلا رقمٍ مدني بالاسم",
+        ["o-1", "o-2", "o-3", "o-4", "o-5"].map((id) => server.row("Person", id).date_birth), ["2008-03-25", "2008-03-05", "2009-09-09", "2010-10-10", "2011-11-11"]);
     check("وكلّ ما تغيّر في سجلّ الاستيراد بما كان قبله", server.rows("SheetImportEntry").map((e) => [e.entity_id, JSON.parse(e.changes).date_birth]),
-        [["o-1", ["", "2008-03-25"]], ["o-2", ["2008-05-03", "2008-03-05"]], ["o-4", ["", "2010-10-10"]]]);
+        [["o-1", ["", "2008-03-25"]], ["o-2", ["2008-05-03", "2008-03-05"]], ["o-4", ["", "2010-10-10"]], ["o-5", ["", "2011-11-11"]]]);
     const second = (await send("manager-a", oldFile)).data?.uploadPlayersSheet;
     check("ورفعه مرّةً ثانية لا يغيّر شيئاً", [second?.created, second?.birthUpdated, server.rows("Person").length, server.row("Person", "o-2").date_birth], [0, 0, people, "2008-03-05"]);
+}
+
+// ══ بلا رقمٍ مدني: يُكمَل التاريخ بالاسم ══
+// 4,613 من 7,256 تاريخاً فارغاً على الإنتاج للاعبين بلا رقمٍ مدني (2026-12-30): إعادة الرفع تكملها بالاسم
+// حين لا شكّ في صاحبه — لاعبٌ واحد بهذا الاسم في الفريق، بلا رقم، وتاريخه فارغ، والاسم لا يتكرّر في الملف.
+title("صفٌّ بلا رقم مدني: يُكمَل تاريخ اللاعب الوحيد بهذا الاسم في الفريق، الفارغ وحده");
+{
+    const NAMED = () => ({
+        Person: [
+            { id: "n-empty", first_name: "سعيد", second_name: "ناصر", third_name: "حمد", tribe: "التجريبي", card_number: null, date_birth: "" },
+            { id: "n-swapped", first_name: "خالد", second_name: "ناصر", third_name: "حمد", tribe: "التجريبي", card_number: "", date_birth: "2008-05-03" },
+            { id: "n-twin-1", first_name: "علي", second_name: "سالم", third_name: "", tribe: "التجريبي", card_number: null, date_birth: "" },
+            { id: "n-twin-2", first_name: "علي", second_name: "سالم", third_name: "", tribe: "التجريبي", card_number: null, date_birth: "" },
+            { id: "n-carded", first_name: "حمود", second_name: "سالم", third_name: "", tribe: "التجريبي", card_number: "73000044", date_birth: "" },
+            { id: "n-repeat", first_name: "منصور", second_name: "سالم", third_name: "", tribe: "التجريبي", card_number: null, date_birth: "" },
+            { id: "n-other-team", first_name: "يوسف", second_name: "سالم", third_name: "", tribe: "التجريبي", card_number: null, date_birth: "" },
+        ],
+        Players: [
+            ...["n-empty", "n-swapped", "n-twin-1", "n-twin-2", "n-carded", "n-repeat"].map((id) => ({ id: `pl-${id}`, id_team: "a1", id_person: id, status: "accepted" })),
+            { id: "pl-n-other-team", id_team: "a2", id_person: "n-other-team", status: "accepted" },
+        ],
+        Assembly: [{ id: "as-named", id_club: "club-a", first_name: "سعيد", second_name: "ناصر", third_name: "حمد", tribe: "التجريبي", card_number: null, date_birth: null }],
+    });
+    const world = seed();
+    const load = () => server.load({ ...world, Person: [...world.Person, ...NAMED().Person], Players: [...world.Players, ...NAMED().Players], Assembly: [...world.Assembly || [], ...NAMED().Assembly] });
+    const named = bookOf([
+        /* 2 */ ["سعيد ناصر حمد التجريبي", "", dateCell(2009, 4, 14), ""],
+        /* 3 */ ["خالد ناصر حمد التجريبي", "", dateCell(2008, 3, 5), ""],
+        /* 4 */ ["علي سالم التجريبي", "", dateCell(2010, 1, 1), ""],
+        /* 5 */ ["حمود سالم التجريبي", "", dateCell(2010, 2, 2), ""],
+        /* 6 */ ["منصور سالم التجريبي", "", dateCell(2010, 3, 3), ""],
+        /* 7 */ ["منصور سالم التجريبي", "", dateCell(2010, 3, 3), ""],
+        /* 8 */ ["يوسف سالم التجريبي", "", dateCell(2010, 4, 4), ""],
+    ]);
+    load();
+    const people = server.rows("Person").length;
+    const preview = (await send("manager-a", named, { dryRun: true })).data?.uploadPlayersSheet;
+    check("المعاينة: يُكمَل تاريخ اللاعب الوحيد بهذا الاسم وبلا رقم وتاريخه فارغ", [preview?.birthUpdated, issueAt(preview, 2)],
+        [1, ["duplicate: مسجّل في هذا الفريق بالاسم نفسه — يُكمَل تاريخ ميلاده 14 أبريل 2009"]]);
+    check("وتاريخٌ موجود لا يُصحَّح بالاسم وحده ولو كان مقلوباً", issueAt(preview, 3), ["duplicate: مسجّل في هذا الفريق بالاسم نفسه (لا رقم مدني في الصف)"]);
+    check("ولاعبان بالاسم نفسه في الفريق: لا يُكمَل، ويُقال لماذا", issueAt(preview, 4),
+        ["duplicate: في هذا الفريق 2 لاعبين بالاسم نفسه — لم يُكمَل تاريخ الميلاد: اكتب الرقم المدني في الصف ليُعرف صاحبه"]);
+    check("ولاعبٌ بالاسم نفسه له رقمٌ مدني: لا يُكمَل بالاسم", issueAt(preview, 5), ["duplicate: مسجّل في هذا الفريق بالاسم نفسه (لا رقم مدني في الصف)"]);
+    check("والاسم مكرّر في الملف: لا يُكمَل، ويُقال لماذا", [issueAt(preview, 6), issueAt(preview, 7)],
+        [["duplicate: مسجّل في هذا الفريق بالاسم نفسه (لا رقم مدني في الصف) — والاسم مكرّر في الملف، فلم يُكمَل تاريخ ميلاده: اكتب الرقم المدني في الصف"],
+            ["duplicate: الاسم نفسه في الصف 6، ولا رقم مدني يميّزه"]]);
+    check("ولاعبٌ بالاسم نفسه في فريقٍ آخر من النادي لا يُلمس: يُضاف هنا لاعباً جديداً", [preview?.toCreate, issueAt(preview, 8)], [1, []]);
+
+    const written = (await send("manager-a", named)).data?.uploadPlayersSheet;
+    check("والكتابة هي المعاينة", [JSON.stringify(written?.issues), written?.birthUpdated, written?.created], [JSON.stringify(preview?.issues), 1, 1]);
+    check("يُكمَل الفارغ وحده، وتبقى البقية كما كانت",
+        ["n-empty", "n-swapped", "n-twin-1", "n-twin-2", "n-carded", "n-repeat", "n-other-team"].map((id) => server.row("Person", id).date_birth),
+        ["2009-04-14", "2008-05-03", "", "", "", "", ""]);
+    check("وفي سجلّ الاستيراد بما كان قبله، وسجلّ العضوية لا يُلمس — لا رابط له غير الاسم",
+        [server.rows("SheetImportEntry").filter((e) => e.action === "updated").map((e) => [e.entity_type, e.entity_id, JSON.parse(e.changes).date_birth]), server.row("Assembly", "as-named").date_birth],
+        [[["person", "n-empty", ["", "2009-04-14"]]], null]);
+    const again = (await send("manager-a", named)).data?.uploadPlayersSheet;
+    check("ورفعه مرّةً ثانية لا يغيّر شيئاً", [again?.created, again?.birthUpdated, server.row("Person", "n-empty").date_birth, server.rows("Person").length],
+        [0, 0, "2009-04-14", people + 1]);
+}
+
+// ══ الصفر في أول الرقم المدني ══
+// 461 شخصاً على الإنتاج رقمهم يبدأ بصفر، و366 منهم لهم شخصٌ آخر بالرقم نفسه بلاه (2026-12-30).
+title("الصفر في أول الرقم المدني: يُقارَن بلا أصفار البداية في الاتجاهين، ويُحفظ كما كُتب");
+{
+    const Z = () => ({
+        Person: [
+            { id: "z-stored", first_name: "صفر", second_name: "مخزّن", card_number: "07400001", date_birth: "" },
+            { id: "z-plain", first_name: "بلا", second_name: "صفر", card_number: "7400002", date_birth: "" },
+        ],
+        Players: [{ id: "pl-z-stored", id_team: "a1", id_person: "z-stored", status: "accepted" }, { id: "pl-z-plain", id_team: "a1", id_person: "z-plain", status: "accepted" }],
+    });
+    const world = seed();
+    server.load({ ...world, Person: [...world.Person, ...Z().Person], Players: [...world.Players, ...Z().Players] });
+    const people = server.rows("Person").length;
+    const zero = { t: "n", v: 7400003, z: "00000000" };
+    const file = bookOf([
+        /* 2 */ ["صفر مخزّن", 7400001, dateCell(2008, 1, 2), ""],          // خانةٌ رقمية أسقطت الصفر، والمخزَّن به
+        /* 3 */ ["بلا صفر", "07400002", dateCell(2008, 2, 3), ""],         // نصٌّ بالصفر، والمخزَّن بلاه
+        /* 4 */ ["جديد بتنسيق الأصفار", zero, "", ""],                       // خانةٌ رقمية بتنسيق «00000000»
+        /* 5 */ ["جديد بتنسيق الأصفار مكرر", "7400003", "", ""],            // ونفسه بلا صفر في الملف نفسه
+    ]);
+    const preview = (await send("manager-a", file, { dryRun: true })).data?.uploadPlayersSheet;
+    check("المعاينة: المخزَّن بصفرٍ وبلاه يُعرفان، والمكرّر بصفرٍ في الملف يُكتشف",
+        [issueAt(preview, 2), issueAt(preview, 3), issueAt(preview, 5), preview?.toCreate],
+        [["duplicate: مسجّل في هذا الفريق — يُكمَل تاريخ ميلاده 2 يناير 2008"], ["duplicate: مسجّل في هذا الفريق — يُكمَل تاريخ ميلاده 3 فبراير 2008"],
+            ["duplicate: الرقم المدني مكرّر في الملف مع الصف 4"], 1]);
+    const written = (await send("manager-a", file)).data?.uploadPlayersSheet;
+    check("والكتابة: لا شخص ثانٍ، والمخزَّن لا يتغيّر رقمه، والجديد يُحفظ كما كُتب (بصفره)",
+        [written?.created, server.rows("Person").length - people, server.row("Person", "z-stored").card_number, server.row("Person", "z-plain").card_number,
+            server.rows("Person").some((p) => p.card_number === "07400003"), server.row("Person", "z-stored").date_birth],
+        [1, 1, "07400001", "7400002", true, "2008-01-02"]);
+}
+
+title("رقمٌ مدني لا نعرفه، وفي الفريق لاعبٌ بالاسم نفسه بلا رقم: يُضاف بتنبيه");
+{
+    const world = seed();
+    server.load({ ...world, Person: [...world.Person, { id: "s-1", first_name: "سالم", second_name: "خالد", third_name: "ناصر", tribe: "التجريبي", card_number: null, date_birth: "" }],
+        Players: [...world.Players, { id: "pl-s-1", id_team: "a1", id_person: "s-1", status: "accepted" }] });
+    const preview = (await send("manager-a", bookOf([["سالم خالد ناصر التجريبي", 75500001, "", ""]]), { dryRun: true })).data?.uploadPlayersSheet;
+    check("تنبيهٌ في المعاينة، ويبقى يُضاف", [preview?.toCreate, issueAt(preview, 2)], [1, ["warning: في الفريق لاعب بالاسم نفسه بلا رقم مدني — قد يكون هو نفسه"]]);
+    await send("manager-a", bookOf([["سالم خالد ناصر التجريبي", 75500001, "", ""]]));
+    check("ولا يُملأ رقم ذاك تلقائياً", [server.row("Person", "s-1").card_number, server.rows("Person").filter((p) => p.card_number === "75500001").length], [null, 1]);
 }
 
 // ══ الأبواب ══
