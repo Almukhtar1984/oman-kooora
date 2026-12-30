@@ -26,6 +26,7 @@ import { allocateMembershipNumbers, nextMembershipNumber } from "../../Helpers/m
 import { toDateOnly } from "../../Helpers/memberSheet.mjs";
 import { muscatDate } from "../../Helpers/omanTime.mjs";
 import { cardNumberLookupValues } from "../../Helpers/PortalIdentity.mjs";
+import { tooLongError, tooLongFromDatabase, tooLongProblem } from "../../Helpers/fieldLimits.mjs";
 
 const IMAGE_TYPES = ["JPEG", "JPG", "PNG"];
 
@@ -418,6 +419,9 @@ export const resolvers = {
 
                 const problem = registrationProblem(content);
                 if (problem) return new ApolloError(problem, "INVALID_MEMBER");
+                // قبل الملفات والطلب: اسمٌ أطول من عموده كان يُسقط المعاملة كلها برسالةٍ لا تقول السبب.
+                const tooLong = tooLongProblem(Assembly, content);
+                if (tooLong) return tooLongError(tooLong);
                 const attachments = (await content.attachments) || [];
                 const club = await Club.findByPk(team.id_club, { attributes: ["id", "member_attachments", "member_eform"] });
                 const missingDocuments = documentsProblem({
@@ -478,6 +482,8 @@ export const resolvers = {
                     }));
                 } catch (error) {
                     logger.error(`Assembly.registerMember: ${error?.message || error}`);
+                    const tooLongInDatabase = tooLongFromDatabase(error, { Assembly, Attachment });
+                    if (tooLongInDatabase) return tooLongError(tooLongInDatabase);
                     return new ApolloError("تعذّر إرسال طلب التسجيل إلى النادي — لم يُسجَّل العضو، حاول مرة أخرى", "FLOW_FAILED");
                 }
                 // استمارات الطلب بعد الالتزام — ومعها استمارة العضوية (opening) — أفضل جهد لا يوقف شيئاً.
@@ -504,6 +510,8 @@ export const resolvers = {
                     teamClub: content.id_team ? await clubOfTeam(content.id_team) : null,
                 });
                 if (refused) return new ApolloError(refused.message, refused.code);
+                const tooLong = tooLongProblem(Assembly, content);
+                if (tooLong) return tooLongError(tooLong);
                 // النادي يسجّل في ناديه، والفريق في فريقه — حين لا يسمّي الطلب غيره.
                 if (caller.role === "2" && !content.id_club && !content.id_team) content.id_club = caller.idClub;
                 if (caller.role === "3" && !content.id_team) content.id_team = caller.idTeam;
@@ -597,6 +605,8 @@ export const resolvers = {
                 const caller = await callerOf(context);
                 const refused = await refuseMember(caller, id);
                 if (refused) return refused;
+                const tooLong = tooLongProblem(Assembly, content);
+                if (tooLong) return tooLongError(tooLong);
 
                 // الصورة تُستبدل بصورةٍ تُرفع، ولا تُمحى بغيابها — وكذلك الاستمارتان.
                 const [nationalID, nationalIDBack, personal_picture, membership_form, guardian_form] = await Promise.all([

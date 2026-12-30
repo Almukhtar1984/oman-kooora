@@ -17,7 +17,7 @@ import {
 } from "./../../graphql";
 import useStore from "../../store/useStore";
 import { DateInput, DatePicker } from "@mantine/dates";
-import { useForm } from '@mantine/form';
+import { useForm } from '../../lib/form';
 import dayjs from "dayjs";
 import { Dropzone, IMAGE_MIME_TYPE } from "@mantine/dropzone";
 import { Notyf } from "notyf";

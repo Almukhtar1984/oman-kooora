@@ -39,7 +39,7 @@ import { clubBulkProblem } from "../../Helpers/memberAccess.mjs";
 import { allocateMembershipNumbers, lockCounter, renumberGuards } from "../../Helpers/membershipNumber.mjs";
 import { readPlayerSheet, repairedBirth } from "../../Helpers/playerSheet.mjs";
 import {
-    cleanPhone, findHeaderCol, planMemberSheet, readMemberSheet, splitArabicName,
+    cleanPhone, findHeaderCol, longNamePart, planMemberSheet, readMemberSheet, splitArabicName,
 } from "../../Helpers/memberSheet.mjs";
 import { APPROVED, openingStage } from "../../Helpers/requestFlow.mjs";
 import {__dirname} from "../../app.mjs";
@@ -285,7 +285,7 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
 
     // خانة تاريخ الميلاد من قيمتها: عرض Excel القصير «3/25/08» كان يُقرأ يوماً/شهراً
     // فيُحفظ فارغاً أو مقلوباً (Helpers/playerSheet.mjs). وما سواها كما كان.
-    const { rows, birthAt } = readPlayerSheet(buffer);
+    const { rows, birthAt, lineAt } = readPlayerSheet(buffer);
 
     // Locate the header row (must contain a name column of some kind).
     let headerIdx = -1;
@@ -352,6 +352,9 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
 
     // Skip civil ids already present so re-runs don't duplicate people.
     let created = 0, duplicates = 0, failed = 0, total = 0;
+    // صفٌّ فيه جزءٌ من الاسم أطول من عموده لا يُضاف، ويُقال رقمه وسببه: كان يُقصّ بصمت (2026-12-30).
+    let tooLong = 0;
+    const tooLongRows = [];
     // birthUnread: خانة ميلاد مكتوبة لا تُقرأ (تُحفظ فارغة). birthUpdated: لاعبٌ في هذا
     // الفريق أصلح الملفُ تاريخه (كان فارغاً أو مقلوب اليوم والشهر).
     let birthUnread = 0, birthUpdated = 0, membersBirthUpdated = 0;
@@ -361,8 +364,8 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
       // Resolve name parts: prefer explicit split columns, else split the full name.
       let first_name, second_name, third_name, tribe;
       if (idxFirst >= 0) {
-        first_name = cap(val(row, idxFirst), 20); second_name = cap(val(row, idxSecond), 20);
-        third_name = cap(val(row, idxThird), 20); tribe = cap(val(row, idxTribe), 20);
+        first_name = val(row, idxFirst); second_name = val(row, idxSecond);
+        third_name = val(row, idxThird); tribe = val(row, idxTribe);
       } else {
         [first_name, second_name, third_name, tribe] = splitArabicName(val(row, idxFull));
       }
@@ -395,6 +398,12 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
         }
       } else if (existingNames.has(nameKey(first_name, second_name, third_name, tribe))) {
         duplicates++; continue;
+      }
+      const longName = longNamePart([first_name, second_name, third_name, tribe]);
+      if (longName) {
+        tooLong++;
+        if (tooLongRows.length < 50) tooLongRows.push(`الصف ${lineAt(i)}: ${longName.message} — لم يُضف`);
+        continue;
       }
 
       try {
@@ -430,11 +439,11 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
       }
     }
 
-    logger.info(`uploadPlayersSheet: created ${created}, duplicates ${duplicates}, failed ${failed}, total ${total}, birthUnread ${birthUnread}, birthUpdated ${birthUpdated}, membersBirthUpdated ${membersBirthUpdated}`);
+    logger.info(`uploadPlayersSheet: created ${created}, duplicates ${duplicates}, failed ${failed}, tooLong ${tooLong}, total ${total}, birthUnread ${birthUnread}, birthUpdated ${birthUpdated}, membersBirthUpdated ${membersBirthUpdated}`);
     return {
       numberOfPersonCreated: created,
-      numberOfPersonRefused: duplicates + failed,
-      created, duplicates, failed, total, birthUnread, birthUpdated,
+      numberOfPersonRefused: duplicates + failed + tooLong,
+      created, duplicates, failed, total, birthUnread, birthUpdated, tooLong, tooLongRows,
     };
   } catch (error) {
     logger.error(`uploadPlayersSheet error: ${error?.message}`);

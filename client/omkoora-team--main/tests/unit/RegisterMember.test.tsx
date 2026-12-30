@@ -95,6 +95,24 @@ describe("نافذة «تسجيل عضو جديد»", () => {
         expect(screen.getByRole("button", { name: "إرسال إلى النادي" })).toBeInTheDocument();
     });
 
+    // سجل الإنتاج 2026-12-30: الاسم كاملاً في «الاسم الأول» (والعمود 20 حرفاً) أسقط الطلب أربع مرات
+    // برسالةٍ لا تقول السبب. يُقال تحت الخانة قبل الإرسال، ولا يُرسل.
+    it("says under the field that a name is longer than its column, and sends nothing", async () => {
+        renderModal();
+        fillMember();
+        type("الاسم الأول", "عبدالرحمن بن سالم بن علي");
+        attach(formInputs()[0], pdf("membership.pdf"));
+        send();
+
+        expect(await screen.findByText("الاسم الأول 20 حرفاً على الأكثر، والمكتوب 24 حرفاً — اختصره")).toBeInTheDocument();
+        expect(h.register).not.toHaveBeenCalled();
+
+        type("الاسم الأول", "عبدالرحمن");
+        send();
+        await waitFor(() => expect(h.register).toHaveBeenCalledTimes(1));
+        expect(h.register.mock.calls[0][0].variables.content.first_name).toBe("عبدالرحمن");
+    });
+
     it("sends nothing while a required field is missing", async () => {
         renderModal();
         fireEvent.click(screen.getByRole("button", { name: "إرسال إلى النادي" }));

@@ -14,6 +14,7 @@
 
 import xlsx from "xlsx";
 import { earnsNumber, parseMembershipNumber } from "./membershipNumber.mjs";
+import { FIELD_LABELS as COLUMN_LABELS, charCount, letters } from "./fieldLimits.mjs";
 
 const toAsciiDigits = (text) => String(text ?? "")
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
@@ -26,7 +27,24 @@ const squeeze = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 const NAME_TITLES = new Set(["الشيخ", "السيد", "الدكتور", "الاستاذ", "الأستاذ", "المهندس", "الحاج", "المكرم", "معالي", "سعادة", "د", "م", "أ"]);
 // كلمةٌ لا تقوم وحدها اسماً: «عبد الله» اسمٌ واحد لا اسمان، و«آل سعيد» قبيلة واحدة.
 const NAME_PREFIXES = new Set(["عبد", "أبو", "ابو", "أم", "ام", "آل", "ال", "بن", "ابن", "بنت", "بني"]);
-const PART_LENGTH = 20;
+// أعمدة الاسم في people وassemblies: varchar(20).
+export const PART_LENGTH = 20;
+const NAME_PARTS = ["first_name", "second_name", "third_name", "tribe"];
+
+/**
+ * أول جزءٍ من الاسم أطول من عموده: { field, label, length, message } أو null. كان الجزء يُقصّ
+ * إلى 20 حرفاً بصمت، فيُحفظ اسمٌ مبتور لا يعرف أحدٌ أنه بُتر (2026-12-30).
+ */
+export const longNamePart = (parts) => {
+    for (const [index, part] of parts.entries()) {
+        const length = charCount(part);
+        if (length <= PART_LENGTH) continue;
+        const field = NAME_PARTS[index];
+        const label = COLUMN_LABELS[field];
+        return { field, label, length, message: `«${label}» في الملف ${letters(length)}، وخانته ${letters(PART_LENGTH)} على الأكثر` };
+    }
+    return null;
+};
 
 const nameTokens = (raw) => {
     const tokens = squeeze(String(raw ?? "").replace(/[/.]/g, " ")).split(" ").filter(Boolean);
@@ -34,7 +52,7 @@ const nameTokens = (raw) => {
     return tokens;
 };
 
-/** الاسم الكامل إلى [الأول، الثاني، الثالث، القبيلة]. */
+/** الاسم الكامل إلى [الأول، الثاني، الثالث، القبيلة] — كاملةً: ما زاد على عموده يقوله longNamePart. */
 export const splitArabicName = (raw) => {
     const units = [];
     let pending = [];
@@ -49,7 +67,7 @@ export const splitArabicName = (raw) => {
     const [first] = units;
     const tribe = units.length > 1 ? units[units.length - 1] : "";
     const [second = "", third = ""] = units.slice(1, -1);
-    return [first, second, third, tribe].map((part) => part.slice(0, PART_LENGTH));
+    return [first, second, third, tribe];
 };
 
 const validDate = (y, m, d) => {
@@ -246,9 +264,11 @@ const readFields = (row) => {
 const changesFor = (member, row, { fields, yearOnly }) => {
     const changes = {};
     const labels = [];
+    let longName = null;
     if (row.name && squeeze(nameTokens(row.name).join(" ")) !== squeeze(nameTokens(fullName(member)).join(" "))) {
         const parts = nameParts(row.name, member);
-        if (squeeze(parts.join(" ")) !== fullName(member)) {
+        longName = longNamePart(parts);
+        if (!longName && squeeze(parts.join(" ")) !== fullName(member)) {
             PARTS.forEach((part, index) => { changes[part] = parts[index]; });
             labels.push("name");
         }
@@ -261,7 +281,7 @@ const changesFor = (member, row, { fields, yearOnly }) => {
         changes[key] = value;
         labels.push(key);
     });
-    return { changes, labels };
+    return { changes, labels, longName };
 };
 
 /**
@@ -338,7 +358,8 @@ export const planMemberSheet = ({ rows = [], members = [], former = new Set(), h
             if (memberLine.has(member.id)) return skip(`مكرّر في الملف مع الصف ${memberLine.get(member.id)}`);
             memberLine.set(member.id, row.line);
 
-            const { changes, labels } = changesFor(member, row, read);
+            const { changes, labels, longName } = changesFor(member, row, read);
+            if (longName) note(`${longName.message} — بقي الاسم كما هو`);
             if (card && !cardKey(member.card_number)) { changes.card_number = card; labels.push("card_number"); }
             const current = parseMembershipNumber(member.membership_number) || member.membership_number || null;
             if (current && number && current !== number) note(`رقم عضويته ${current} ولا يتغيّر — لم يُؤخذ بالرقم ${number}`);
@@ -364,6 +385,8 @@ export const planMemberSheet = ({ rows = [], members = [], former = new Set(), h
         }
 
         const [first_name, second_name, third_name, tribe] = nameParts(name, null);
+        const longName = longNamePart([first_name, second_name, third_name, tribe]);
+        if (longName) return skip(`${longName.message} — صحّح الاسم في الملف ثم ارفعه`);
         const { fields } = read;
         return plan.create.push({
             line: row.line,

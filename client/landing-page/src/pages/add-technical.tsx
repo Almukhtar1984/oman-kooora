@@ -21,7 +21,7 @@ import TextInput from "../component/Input/TextInput";
 import Modal, { Props as ModalProps } from "../component/Modal/Modal";
 import {useAddTechnical, useAllClub, useAllTeams} from "@/graphql";
 import {DateInput, DatePicker} from "@mantine/dates";
-import { useForm } from '@mantine/form';
+import { useForm } from '../lib/form';
 import dayjs from "dayjs";
 import {Notyf} from "notyf";
 import Head from "next/head";

@@ -8,7 +8,7 @@ import { MeetingScopeField } from "../Permissions/MeetingScopeField";
 import { scopeFromStored, scopeProblem } from "../../lib/helpers/meetingScope";
 import useStore from "../../store/useStore";
 import {DateInput, DatePicker} from "@mantine/dates";
-import { useForm } from "@mantine/form";
+import { useForm } from "../../lib/form";
 import dayjs from "dayjs";
 // الفارغ يُرسَل null، لا «Invalid Date» ولا تاريخ اليوم (lib/helpers/date: dateForSave).
 import { dateForSave } from "../../lib/helpers/date";

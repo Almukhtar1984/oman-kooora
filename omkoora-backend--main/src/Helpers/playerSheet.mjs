@@ -45,7 +45,10 @@ export const readPlayerSheet = (buffer) => {
         return { text, birth: toDateOnly(text), fromValue: false };
     };
 
-    return { rows, birthAt };
+    /** رقم الصف i كما يراه المستخدم في Excel. */
+    const lineAt = (i) => start.r + i + 1;
+
+    return { rows, birthAt, lineAt };
 };
 
 const pad = (n) => String(n).padStart(2, "0");

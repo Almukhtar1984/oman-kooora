@@ -4,6 +4,7 @@ import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
 import { membershipStartProblem, personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
+import { firstTooLong, tooLongError } from "../../Helpers/fieldLimits.mjs";
 
 import {Members, Person, Players, Team, TechnicalApparatus, AttachmentPerson} from '../../Models/index.mjs';
 import {
@@ -108,6 +109,8 @@ export const resolvers = {
             // تاريخ بداية العضوية (العمود NOT NULL): يُرفض قبل أي كتابة، لا بعد حفظ الشخص.
             const startProblem = membershipStartProblem(content, { creating: true });
             if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
+            const tooLong = firstTooLong([Person, content?.person], [TechnicalApparatus, content]);
+            if (tooLong) return tooLongError(tooLong);
 
             try {
                 const onePerson = await Person.findOne({ where: {card_number: content.person.card_number, phone: content.person.phone} })
@@ -156,6 +159,8 @@ export const resolvers = {
             // تاريخ بداية العضوية (العمود NOT NULL): يُرفض قبل أي كتابة، لا بعد حفظ الشخص.
             const startProblem = membershipStartProblem(content, { creating: false });
             if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
+            const tooLong = firstTooLong([Person, content?.person], [TechnicalApparatus, content]);
+            if (tooLong) return tooLongError(tooLong);
             keepTeam(context, content, row);
             const idPerson = row ? row.id_person : asked;
 

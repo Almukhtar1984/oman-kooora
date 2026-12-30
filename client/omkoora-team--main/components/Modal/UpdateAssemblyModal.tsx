@@ -2,7 +2,7 @@ import {Box, Button, Col, FileInput, Grid, Group, Loader, Overlay, Select, Stack
 import { Notyf } from "notyf";
 import {Calendar, Check, ChevronDown, Paperclip, X} from "tabler-icons-react";
 import React, {useEffect, useRef, useState} from "react";
-import { useForm } from "@mantine/form";
+import { useForm } from "../../lib/form";
 import TextInput from "../Input/TextInput";
 import Modal, { Props as ModalProps } from "./Modal";
 import {AllAssembly, useAddAssembly, useMemberAttachmentRequirements, useUpdateAssembly} from "../../graphql";

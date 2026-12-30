@@ -4,6 +4,7 @@ import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
 import { personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
+import { firstTooLong, tooLongError } from "../../Helpers/fieldLimits.mjs";
 
 import {Club, ClubManagement, Members, Person, User} from '../../Models/index.mjs';
 import {alreadyExistUser, hashPassword} from "../../Helpers/index.mjs";
@@ -82,6 +83,8 @@ export const resolvers = {
             const id_club = await clubForNewRecord(context, content.id_club);
             // والنادي يضيف مشرفين، والمدير يعيّنه السوبر أدمن.
             const role = callerRole(context) === CLUB ? SUPERVISOR : content.role;
+            const tooLong = firstTooLong([Person, content?.user?.person], [User, content?.user]);
+            if (tooLong) return tooLongError(tooLong);
 
             try {
                 const onePerson = await Person.findOne({ where: {card_number: content.user.person.card_number} })
@@ -133,6 +136,8 @@ export const resolvers = {
             const record = await managementInScope(context, id);
             const idPerson = record.id_person;
             const wanted = content.user || {};
+            const tooLong = firstTooLong([Person, wanted.person], [User, wanted]);
+            if (tooLong) return tooLongError(tooLong);
             // البريد المستعمل يُرفض هنا، قبل أن يُكتب شيء.
             const { patch: userPatch } = await credentialsPatch(idPerson, CLUB, wanted);
 

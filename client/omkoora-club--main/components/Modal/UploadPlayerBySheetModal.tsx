@@ -206,6 +206,11 @@ export const UploadPlayerBySheetModal = ({
             <Alert color="green" variant="light" mb={8}>
               {`عدد الأشخاص المضافين: ${uploadData.uploadPlayersSheet.numberOfPersonCreated} | عدد الأشخاص المرفوضين (موجودين): ${uploadData.uploadPlayersSheet.numberOfPersonRefused}`}
             </Alert>
+            {uploadData.uploadPlayersSheet.tooLongRows?.length ? (
+              <Alert color="orange" variant="light" title="لم يُضف لأن اسمه أطول من خانته">
+                {uploadData.uploadPlayersSheet.tooLongRows.map((row: string) => <div key={row}>{row}</div>)}
+              </Alert>
+            ) : null}
           </Box>
         )}
       </Box>

@@ -118,7 +118,13 @@ export const AddListPlayers = ({ data, ...props }: Props) => {
                             {typeof result.total === "number" ? <List.Item>إجمالي الصفوف: <b>{result.total}</b></List.Item> : null}
                             {result.birthUpdated ? <List.Item>حُدّث تاريخ الميلاد: <b>{result.birthUpdated}</b></List.Item> : null}
                             {result.birthUnread ? <List.Item>تاريخ ميلاد لم يُقرأ (حُفظ فارغاً): <b>{result.birthUnread}</b></List.Item> : null}
+                            {result.tooLong ? <List.Item>لم يُضف لأن اسمه أطول من خانته: <b>{result.tooLong}</b></List.Item> : null}
                         </List>
+                        {result.tooLongRows?.length ? (
+                            <List spacing={2} size="xs" mt={6} withPadding>
+                                {result.tooLongRows.map((row: string) => <List.Item key={row}>{row}</List.Item>)}
+                            </List>
+                        ) : null}
                         <Text size="xs" color="gray.6" mt={6}>افتح صفحة الفريق ← تبويب «الأعضاء» ← «اللاعبين» لمشاهدة القائمة المستوردة.</Text>
                         <Text size="xs" color="orange.8" mt={4}>إعادة رفع الملف نفسه لا تكرّر اللاعبين، وتُكمل تاريخ الميلاد الناقص.</Text>
                     </Box>

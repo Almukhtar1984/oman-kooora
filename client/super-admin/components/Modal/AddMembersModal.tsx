@@ -6,7 +6,7 @@ import Modal, { Props as ModalProps } from "./Modal";
 import {AllClubs, useAddClubManagement} from "../../graphql";
 import useStore from "../../store/useStore";
 import {DatePicker} from "@mantine/dates";
-import { useForm } from "@mantine/form";
+import { useForm } from "../../lib/form";
 import dayjs from "dayjs";
 
 type Props = {

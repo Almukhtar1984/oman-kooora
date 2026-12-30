@@ -6,7 +6,7 @@ import Modal, { Props as ModalProps } from "./Modal";
 import {AllMembers, AllTechnicals, useMember, useChangeStatusMember, useUpdateMember} from "../../graphql";
 import useStore from "../../store/useStore";
 import {DateInput, DatePicker} from "@mantine/dates";
-import { useForm } from '@mantine/form';
+import { useForm } from '../../lib/form';
 import dayjs from "dayjs";
 import { Notyf } from "notyf";
 import { dateForSave, parseDate, membershipStartError } from "../../lib/helpers/date";

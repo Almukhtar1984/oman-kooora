@@ -19,7 +19,7 @@ import {
 import {Calendar, Check, Copy, Refresh, X} from "tabler-icons-react";
 import React, {useEffect, useState} from "react";
 import {DateInput} from "@mantine/dates";
-import {useForm} from "@mantine/form";
+import { useForm } from "../../lib/form";
 import dayjs from "dayjs";
 import {Notyf} from "notyf";
 

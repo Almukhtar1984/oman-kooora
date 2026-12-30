@@ -19,7 +19,7 @@ import TextInput from "../component/Input/TextInput";
 import Modal, { Props as ModalProps } from "../component/Modal/Modal";
 import {useAddPlayer, useAllTeams, useAllClub} from "@/graphql";
 import {DateInput, DatePicker} from "@mantine/dates";
-import { useForm } from '@mantine/form';
+import { useForm } from '../lib/form';
 import dayjs from "dayjs";
 import {Dropzone, IMAGE_MIME_TYPE} from "@mantine/dropzone";
 import {dateDiff } from "date-differencer";

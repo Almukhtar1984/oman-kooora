@@ -37,6 +37,16 @@ describe("AddListPlayers — تواريخ الميلاد في النتيجة", (
         expect(screen.getByText(/تاريخ ميلاد لم يُقرأ/).textContent).toContain("1");
     });
 
+    // كان الملف يقصّ الاسم إلى 20 حرفاً بصمت (2026-12-30): الصفّ لا يُضاف، ويُذكر رقمه وسببه.
+    it("lists the rows left out because a name is longer than its field", async () => {
+        await importWith({
+            created: 1, duplicates: 0, failed: 0, total: 2, tooLong: 1,
+            tooLongRows: ["الصف 3: «القبيلة» في الملف 26 حرفاً، وخانته 20 حرفاً على الأكثر — لم يُضف"],
+        });
+        expect(screen.getByText(/لم يُضف لأن اسمه أطول من خانته/).textContent).toContain("1");
+        expect(screen.getByText("الصف 3: «القبيلة» في الملف 26 حرفاً، وخانته 20 حرفاً على الأكثر — لم يُضف")).toBeInTheDocument();
+    });
+
     it("stays silent about birth dates when nothing happened to them", async () => {
         await importWith({ created: 3, duplicates: 0, failed: 0, total: 3, birthUpdated: 0, birthUnread: 0 });
         expect(screen.queryByText(/حُدّث تاريخ الميلاد/)).not.toBeInTheDocument();

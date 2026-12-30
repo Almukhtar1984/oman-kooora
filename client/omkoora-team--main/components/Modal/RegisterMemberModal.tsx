@@ -1,7 +1,7 @@
 import {Alert, Box, Button, Col, FileInput, Grid, Group, Loader, Overlay, Select, Stack, Text} from "@mantine/core";
 import {Calendar, Check, ChevronDown, InfoCircle, Paperclip, X} from "tabler-icons-react";
 import React, {useRef, useState} from "react";
-import {useForm} from "@mantine/form";
+import { useForm } from "../../lib/form";
 import {DateInput} from "@mantine/dates";
 import {Dropzone, IMAGE_MIME_TYPE} from "@mantine/dropzone";
 import dayjs from "dayjs";

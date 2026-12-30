@@ -97,6 +97,9 @@ type UploadPlayersSheetResult {
   birthUnread: Int
   # لاعبٌ في الفريق نفسه بالرقم المدني نفسه: كان تاريخه فارغاً أو مقلوب اليوم والشهر فأصلحه الملف.
   birthUpdated: Int
+  # صفوفٌ فيها جزءٌ من الاسم أطول من خانته (20 حرفاً): لم تُضف — وأسبابها في tooLongRows (أول 50).
+  tooLong: Int
+  tooLongRows: [String!]
 }
 
 type UploadAssemblySheetResult {

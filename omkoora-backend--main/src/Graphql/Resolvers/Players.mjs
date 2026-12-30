@@ -4,6 +4,7 @@ import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
 import { personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
+import { firstTooLong, tooLongError } from "../../Helpers/fieldLimits.mjs";
 
 import {AttachmentPerson, Club, Members, Person, TechnicalApparatus,Players, Team, Transfer,Sanction,ParticipatingPlayers,ParticipatingTeams,League,ScorerMatch,ParticipatingPlayersMatch} from '../../Models/index.mjs';
 import { removeFile, savePrivateUpload } from "../../Helpers/privateFiles.mjs";
@@ -560,6 +561,8 @@ export const resolvers = {
                 // the player belongs to the club through his team.
                 const idChosenClub = content.id_club;
                 delete content.id_club;
+                const tooLong = firstTooLong([Person, content.person], [Players, content]);
+                if (tooLong) return tooLongError(tooLong);
 
                 if (content.id_team) {
                     // The team must be one of the caller's own: identical team
@@ -798,6 +801,8 @@ export const resolvers = {
             const idPerson = row ? row.id_person : asked;
 
             try {
+                const tooLong = firstTooLong([Person, content.person], [Players, content]);
+                if (tooLong) return tooLongError(tooLong);
 
                 const nationalID = content.nationalID;
                 const nationalIDBack = content.nationalIDBack;

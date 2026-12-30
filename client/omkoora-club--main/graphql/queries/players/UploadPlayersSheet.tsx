@@ -11,6 +11,8 @@ export const UploadPlayersSheet = gql`
       total
       birthUnread
       birthUpdated
+      tooLong
+      tooLongRows
     }
   }
 `;

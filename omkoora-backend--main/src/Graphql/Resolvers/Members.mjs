@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 
 import logger from "../../Config/logger.mjs";
 import { membershipStartProblem, personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
+import { firstTooLong, tooLongError } from "../../Helpers/fieldLimits.mjs";
 import db from "../../Config/DBContact.mjs";
 
 import {Assembly, Members, Person, Players, Team, User, TechnicalApparatus, Permission} from '../../Models/index.mjs';
@@ -214,6 +215,8 @@ export const resolvers = {
             // تاريخ بداية العضوية (العمود NOT NULL): يُرفض قبل أي كتابة، لا بعد حفظ الشخص.
             const startProblem = membershipStartProblem(content, { creating: true });
             if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
+            const tooLong = firstTooLong([Person, content?.person], [Members, content]);
+            if (tooLong) return tooLongError(tooLong);
 
             try {
                 const onePerson = await Person.findOne({ where: {card_number: content.person.card_number, phone: content.person.phone} })
@@ -265,6 +268,8 @@ export const resolvers = {
             // تاريخ بداية العضوية (العمود NOT NULL): يُرفض قبل أي كتابة، لا بعد حفظ الشخص.
             const startProblem = membershipStartProblem(content, { creating: true });
             if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
+            const tooLong = firstTooLong([Person, content?.user?.person], [User, content?.user], [Members, content]);
+            if (tooLong) return tooLongError(tooLong);
 
             // والحساب يعمل للفريق الذي يُكتب فيه، فلا يكتبه النادي في فريق غيره.
             await assertTeamScope(context, content?.id_team);
@@ -354,6 +359,8 @@ export const resolvers = {
             // تاريخ بداية العضوية (العمود NOT NULL): يُرفض قبل أي كتابة، لا بعد حفظ الشخص.
             const startProblem = membershipStartProblem(content, { creating: false });
             if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
+            const tooLong = firstTooLong([Person, content?.user?.person], [User, content?.user], [Members, content]);
+            if (tooLong) return tooLongError(tooLong);
 
             const { account, patch: userPatch } = await credentialsPatch(idPerson, TEAM, content.user || {});
             const byClub = callerRole(context) === CLUB;
@@ -412,6 +419,8 @@ export const resolvers = {
             // تاريخ بداية العضوية (العمود NOT NULL): يُرفض قبل أي كتابة، لا بعد حفظ الشخص.
             const startProblem = membershipStartProblem(content, { creating: false });
             if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
+            const tooLong = firstTooLong([Person, content?.person], [Members, content]);
+            if (tooLong) return tooLongError(tooLong);
             keepTeam(context, content, row);
             const idPerson = row ? row.id_person : asked;
 

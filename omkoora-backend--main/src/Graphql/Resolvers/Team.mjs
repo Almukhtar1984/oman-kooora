@@ -9,6 +9,7 @@ import db from "../../Config/DBContact.mjs";
 
 import {Club, Members, Person, Players, Team, User,TechnicalApparatus, Stadium, Permission} from '../../Models/index.mjs';
 import { findTeamNameClash } from "../../Helpers/teamNaming.mjs";
+import { firstTooLong, tooLongError } from "../../Helpers/fieldLimits.mjs";
 import { formatActivities, teamActivities } from "../../Helpers/activities.mjs";
 import { openFlow } from "../../Helpers/requestFlowRunner.mjs";
 import { openingStage } from "../../Helpers/requestFlow.mjs";
@@ -335,6 +336,9 @@ export const resolvers = {
             const badPeriod = periodProblem({ start: team?.registration_start, end: team?.registration_end });
             if (badPeriod) return new ApolloError(badPeriod, "BAD_REGISTRATION_PERIOD");
             normalizePeriod(team);
+            // اسم المدير أطول من عموده كان يُسقط المعاملة كلها — بعد أن يُكتب شعار الفريق.
+            const tooLong = firstTooLong([Team, team], [Person, manager?.person], [Members, manager], [User, manager]);
+            if (tooLong) return tooLongError(tooLong);
 
             // Pre-check duplicates outside the transaction so the user gets
             // a clear, recoverable error before we touch anything.

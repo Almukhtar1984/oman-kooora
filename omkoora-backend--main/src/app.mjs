@@ -28,7 +28,9 @@ import { FILE_ROUTE as MEETING_FILE_ROUTE, meetingFileHandler } from './Helpers/
 import { signedFileHandler } from './Helpers/privateFiles.mjs'
 import { resizedImage } from './Helpers/resizedImage.mjs'
 import { mountPaymobWebhook } from './Helpers/paymobWebhook.mjs'
+import * as Models from './Models/index.mjs'
 import { MeetingFile } from './Models/index.mjs'
+import { tooLongFromDatabase } from './Helpers/fieldLimits.mjs'
 import { numberUnnumberedMembers } from './Helpers/membershipNumber.mjs'
 import {
     corsOptionsDelegate,
@@ -159,6 +161,19 @@ let socket = null;
             formatError: (formattedError) => {
                 // Log the full error server-side for diagnostics regardless of env.
                 logger.error(`GraphQL error: ${formattedError.message}`);
+
+                // ما فات فحص الخانات فرفضته القاعدة («Data too long for column…»): يُقال بالعربية،
+                // باسم الخانة وحدّها، لا «Internal server error» ولا نصّ القاعدة.
+                const code0 = formattedError.extensions?.code;
+                const tooLong = !code0 || code0 === 'INTERNAL_SERVER_ERROR'
+                    ? tooLongFromDatabase(formattedError.message, Models) : null;
+                if (tooLong) {
+                    return {
+                        message: tooLong.message,
+                        path: formattedError.path,
+                        extensions: { code: 'FIELD_TOO_LONG', field: tooLong.field },
+                    };
+                }
 
                 if (!isProduction) {
                     return formattedError;
