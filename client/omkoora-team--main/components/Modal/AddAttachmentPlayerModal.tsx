@@ -10,6 +10,7 @@ import { useForm } from '@mantine/form';
 import dayjs from "dayjs";
 import {Dropzone, IMAGE_MIME_TYPE, PDF_MIME_TYPE} from "@mantine/dropzone";
 import {Notyf} from "notyf";
+import { fileRejected } from "../../lib/uploadGuard";
 
 type Props = {
     id: any
@@ -100,6 +101,7 @@ export const AddAttachmentPlayerModal = (props: Props) => {
                                 onDrop={(file) => setAttachments(file)}
                                 styles={{ inner: { pointerEvents: 'all' } }}
                                 maxSize={3 * 1024 ** 2}
+                                onReject={fileRejected(3 * 1024 ** 2)}
                                 accept={[...IMAGE_MIME_TYPE, ...PDF_MIME_TYPE]}
                             >
                                 <Group position="center">

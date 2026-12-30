@@ -7,6 +7,8 @@ import useStore from "../../store/useStore";
 import { useForm } from '@mantine/form';
 import {Notyf} from "notyf";
 import {Dropzone, IMAGE_MIME_TYPE, PDF_MIME_TYPE, MS_WORD_MIME_TYPE, MS_EXCEL_MIME_TYPE} from "@mantine/dropzone";
+import { fileRejected } from "../../lib/uploadGuard";
+import { MAX_UPLOAD_SIZE } from "../../lib/helpers/uploadLimits";
 
 type Props = {
     data?: any;
@@ -111,7 +113,8 @@ export const AddExpenseModal = ({ data, ...props }: Props) => {
                                 multiple={false}
                                 onDrop={(file) => setAttachment(file)}
                                 styles={{ inner: { pointerEvents: 'all' } }}
-                                maxSize={20 * 1024 ** 2}
+                                maxSize={MAX_UPLOAD_SIZE}
+                                onReject={fileRejected(MAX_UPLOAD_SIZE)}
                                 accept={[...IMAGE_MIME_TYPE, ...PDF_MIME_TYPE, ...MS_WORD_MIME_TYPE, ...MS_EXCEL_MIME_TYPE]}
                             >
                                 <Group position="center">

@@ -3,6 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { v4 as UUID } from "uuid";
 import { ApolloError } from "apollo-server-express";
+import { writeUpload } from "./uploadLimits.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -53,14 +54,8 @@ export const saveUpload = async (
     const storedName = `${UUID()}.${ext}`;
     const target = path.join(dir, storedName);
 
-    await new Promise((resolve, reject) => {
-        const readStream = createReadStream();
-        const writeStream = createWriteStream(target, { mode: fileMode });
-        readStream.on("error", reject);
-        writeStream.on("error", reject);
-        writeStream.on("finish", resolve);
-        readStream.pipe(writeStream);
-    });
+    // ملفٌ أكبر من الحدّ يُرفض بـ FILE_TOO_LARGE ويُمحى ما كُتب منه (uploadLimits.mjs).
+    await writeUpload(createReadStream(), target, { mode: fileMode, name: filename });
 
     return storedName;
 };

@@ -11,6 +11,7 @@ import {__dirname} from "../../app.mjs";
 import {createWriteStream} from "fs";
 import { callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { CLUB, SUPER_ADMIN, TEAM, assertOwnersScope, assertRole, assertStatusByCaller, callerRole } from "../../Helpers/accessScope.mjs";
+import { writeUpload } from "../../Helpers/uploadLimits.mjs";
 
 dotenv.config();
 
@@ -190,7 +191,7 @@ export const resolvers = {
                         const pathName = path.join(__dirname,   `./../uploads/${imgUniqName}`);
 
                         const stream = createReadStream();
-                        await stream.pipe( createWriteStream(pathName) );
+                        await writeUpload(stream, pathName, { name: filename });
 
                         await AttachmentBlog.create({content: imgUniqName, id_blog: blog.id})
                     }
@@ -237,7 +238,7 @@ export const resolvers = {
                         const pathName = path.join(__dirname,   `./../uploads/${imgUniqName}`);
 
                         const stream = createReadStream();
-                        await stream.pipe( createWriteStream(pathName) );
+                        await writeUpload(stream, pathName, { name: filename });
 
                         await AttachmentBlog.create({content: imgUniqName, id_blog: id})
                     }

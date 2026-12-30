@@ -47,6 +47,7 @@ import Superscript from '@tiptap/extension-superscript';
 import SubScript from '@tiptap/extension-subscript';
 import { MessagePreview } from "../Messages/MessagePreview";
 import { MESSAGE_PRIORITIES, messageSenderName, replySubject } from "../../lib/helpers/messages";
+import { MAX_UPLOAD_SIZE } from "../../lib/helpers/uploadLimits";
 
 type Props = {
     setSelectedData?: (id: string) => void;
@@ -74,7 +75,8 @@ const ATTACHMENT_MIME_TYPES = [
     ...MS_EXCEL_MIME_TYPE,
     ...MS_POWERPOINT_MIME_TYPE,
 ];
-const MAX_ATTACHMENT_SIZE = 10 * 1024 ** 2; // graphqlUploadExpress maxFileSize
+// حدّ الخادم (graphqlUploadExpress): أصغر من عشرة ملايين بايت — كان 10 × 1024² فيمرّ ما يرفضه الخادم.
+const MAX_ATTACHMENT_SIZE = MAX_UPLOAD_SIZE;
 
 const PRIORITIES = MESSAGE_PRIORITIES.map(({ label, value }) => ({ label, value }));
 

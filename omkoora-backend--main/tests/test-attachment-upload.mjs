@@ -102,7 +102,9 @@ console.log(`${c.cyan}▶ Resolver uses the safe helper${c.reset}`);
 console.log(`${c.cyan}▶ Upload helper awaits + ensures the directory${c.reset}`);
 {
     const helper = readSrc("omkoora-backend--main", "src", "Helpers", "Upload.mjs");
-    assert(/new Promise\(/.test(helper) && /"finish"/.test(helper) && /reject/.test(helper),
+    // الكتابة نفسها في writeUpload (uploadLimits.mjs): تنتظر تمامها، وترفض على الخطأ، وتمحو المبتور.
+    const writer = readSrc("omkoora-backend--main", "src", "Helpers", "uploadLimits.mjs");
+    assert(/await writeUpload\(/.test(helper) && /new Promise\(/.test(writer) && /"finish"/.test(writer) && /reject/.test(writer),
         "helper awaits the write via a finish/error promise");
     assert(/mkdir\([^)]*recursive:\s*true/.test(helper), "helper ensures the uploads dir exists");
 }

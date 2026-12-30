@@ -5,6 +5,7 @@ import path from "path";
 import { v4 as UUID } from 'uuid';
 
 import logger from "../../Config/logger.mjs";
+import { writeUpload } from "../../Helpers/uploadLimits.mjs";
 import db from "../../Config/DBContact.mjs";
 
 import {Club, Members, Person, Players, Team, User,TechnicalApparatus, Stadium, Permission} from '../../Models/index.mjs';
@@ -299,7 +300,7 @@ export const resolvers = {
                     const pathName = path.join(__dirname,   `./../uploads/${imgUniqName}`);
 
                     const stream = createReadStream();
-                    await stream.pipe( createWriteStream(pathName) );
+                    await writeUpload(stream, pathName, { name: filename });
 
                     await Team.update({logo: imgUniqName}, { where: { id: team.id } })
                 }
@@ -373,7 +374,7 @@ export const resolvers = {
                 logoFileName = `${UUID()}.${ext}`;
                 const pathName = path.join(__dirname, `./../uploads/${logoFileName}`);
                 const stream = file.createReadStream();
-                await stream.pipe(createWriteStream(pathName));
+                await writeUpload(stream, pathName, { name: file.filename });
             }
 
             try {
@@ -500,7 +501,7 @@ export const resolvers = {
                     const pathName = path.join(__dirname,   `./../uploads/${imgUniqName}`);
 
                     const stream = createReadStream();
-                    await stream.pipe( createWriteStream(pathName) );
+                    await writeUpload(stream, pathName, { name: filename });
 
                     await Team.update({logo: imgUniqName}, { where: { id } })
                 }

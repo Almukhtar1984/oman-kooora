@@ -43,7 +43,8 @@ export const isPdfName = (name?: string | null) => /\.pdf$/i.test(String(name ??
 export const pdfProblem = (file?: { name?: string; size?: number } | null): string | null => {
     if (!file) return "أرفق ملف اللائحة (PDF)";
     if (!isPdfName(file.name)) return "ملف اللائحة يجب أن يكون PDF — حوّله إلى PDF ثم ارفعه";
-    if ((file.size ?? 0) > MAX_PDF_BYTES) return "حجم الملف أكبر من 10 ميغابايت";
+    // busboy يقطع الملف حين يبلغ الحدّ نفسه: ما يُقبل أصغر منه.
+    if ((file.size ?? 0) >= MAX_PDF_BYTES) return "حجم الملف أكبر من 10 ميغابايت";
     return null;
 };
 

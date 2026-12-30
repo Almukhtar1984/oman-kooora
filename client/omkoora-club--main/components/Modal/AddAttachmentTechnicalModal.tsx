@@ -5,6 +5,7 @@ import Modal, { Props as ModalProps } from "./Modal";
 import {AllTechnicals, useAddAttachmentTechnical} from "../../graphql";
 import {Dropzone, IMAGE_MIME_TYPE, PDF_MIME_TYPE} from "@mantine/dropzone";
 import {Notyf} from "notyf";
+import { fileRejected } from "../../lib/uploadGuard";
 
 type Props = {
     id: any
@@ -94,6 +95,7 @@ export const AddAttachmentTechnicalModal = (props: Props) => {
                                 onDrop={(file) => setAttachments(file)}
                                 styles={{ inner: { pointerEvents: 'all' } }}
                                 maxSize={3 * 1024 ** 2}
+                                onReject={fileRejected(3 * 1024 ** 2)}
                                 accept={[...IMAGE_MIME_TYPE, ...PDF_MIME_TYPE]}
                             >
                                 <Group position="center">

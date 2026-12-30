@@ -6,6 +6,7 @@ import useStore from "../../store/useStore";
 import { Dropzone, MS_EXCEL_MIME_TYPE } from "@mantine/dropzone";
 import { Notyf } from "notyf";
 import { useUploadAssemblySheet } from "../../graphql";
+import { MAX_UPLOAD_SIZE } from "../../lib/helpers/uploadLimits";
 
 type Props = {
   opened: boolean;
@@ -109,7 +110,7 @@ export const UploadAssemblyBySheetModal = ({ opened, onClose, onImported, ...pro
             onDrop={choose}
             onReject={() => setErrorMsg(`اختر ملف Excel واحداً لا يزيد على ${MAX_FILE_MB} ميغابايت`)}
             styles={{ inner: { pointerEvents: "all" } }}
-            maxSize={MAX_FILE_MB * 1000 * 1000}
+            maxSize={MAX_UPLOAD_SIZE}
             accept={MS_EXCEL_MIME_TYPE}
             disabled={loading}
           >

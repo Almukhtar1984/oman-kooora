@@ -8,6 +8,7 @@ import { useAllTeams, useUploadPlayersSheet } from "../../graphql";
 import { useForm } from "@mantine/form";
 import { Dropzone } from "@mantine/dropzone";
 import useStore from "../../store/useStore";
+import { fileRejected } from "../../lib/uploadGuard";
 
 type Props = {
   opened: boolean;
@@ -167,6 +168,7 @@ export const UploadPlayerBySheetModal = ({
                 multiple={false}
                 accept={[".xlsx", ".xls", ".csv"]}
                 maxSize={6 * 1024 ** 2}
+                onReject={fileRejected(6 * 1024 ** 2)}
                 disabled={uploading}
                 styles={{ inner: { pointerEvents: 'all' } }}
               >

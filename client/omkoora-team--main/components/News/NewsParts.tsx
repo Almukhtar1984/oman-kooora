@@ -4,6 +4,7 @@ import { RichTextEditor } from "@mantine/tiptap";
 import { Editor } from "@tiptap/react";
 import React from "react";
 import { AlertCircle, Check, Paperclip, Upload } from "tabler-icons-react";
+import { fileRejected } from "../../lib/uploadGuard";
 
 // قطعٌ مشتركة لصفحتي «الأخبار» و«الاستمارات» ونوافذهما، بأسلوب «الاجتماعات»:
 // عناوين الأقسام، وأزرار النافذة، وحالات القائمة (تحميل، خطأ، فراغ). الملف نفسه في اللوحتين.
@@ -136,7 +137,7 @@ type DropProps = {
 /** منطقة الإفلات، وأسماء ما اختير تحتها. */
 export const FilesDrop = ({ files, onDrop, accept, multiple = false, label, hint }: DropProps) => (
     <Box>
-        <Dropzone onDrop={onDrop} multiple={multiple} maxSize={3 * 1024 ** 2} accept={accept} radius="md" p="md">
+        <Dropzone onDrop={onDrop} multiple={multiple} maxSize={3 * 1024 ** 2} onReject={fileRejected(3 * 1024 ** 2)} accept={accept} radius="md" p="md">
             <Group position="center" spacing="sm" sx={{ pointerEvents: "none" }} noWrap>
                 <ThemeIcon size={40} radius="md" variant="light"><Upload size={20} /></ThemeIcon>
                 <Box>

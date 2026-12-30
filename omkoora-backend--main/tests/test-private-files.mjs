@@ -237,7 +237,8 @@ await check("ملف الطلب: الصورة الشخصية عامة، والب�
 await check("من يكتب في المجلد العام معدودون", () => {
     const dir = path.join(backend, "src/Graphql/Resolvers");
     const writers = readdirSync(dir).filter((name) => name.endsWith(".mjs")
-        && /pipe\(\s*createWriteStream|[^e]saveUpload\(|\bsaveUpload :/.test(readFileSync(path.join(dir, name), "utf8")));
+        // writeUpload (uploadLimits.mjs) حلّ محلّ pipe(createWriteStream) غير المنتظَر (2026-12-30).
+        && /pipe\(\s*createWriteStream|[^e]saveUpload\(|\bsaveUpload :|\bwriteUpload\(stream, pathName/.test(readFileSync(path.join(dir, name), "utf8")));
     assert.deepEqual(writers.sort(), ["Academy.mjs", "Assembly.mjs", "Blog.mjs", "Club.mjs", "Event.mjs", "Portal.mjs",
         "Stadium.mjs", "Store.mjs", "Team.mjs", "User.mjs"]);
 });

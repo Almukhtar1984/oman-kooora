@@ -37,6 +37,7 @@ import {__dirname} from "../../app.mjs";
 import {createWriteStream} from "fs";
 import {bookingPrice, buildTimeSlots, durationMinutes} from "../../Helpers/timeSlots.mjs";
 import { CLUB, TEAM, assertRole, assertTeamScope, callerRole, forbid, mayManageTeam, sameId } from "../../Helpers/accessScope.mjs";
+import { writeUpload } from "../../Helpers/uploadLimits.mjs";
 
 // الملعب لمالكه (دور 6)، أو لفريقه ونادي ذلك الفريق، أو للسوبر أدمن — وحجوزه معه.
 const assertStadiumScope = async (context, idStadium) => {
@@ -297,7 +298,7 @@ export const resolvers = {
                         const pathName = path.join(__dirname,   `./../uploads/${imgUniqName}`);
 
                         const stream = createReadStream();
-                        await stream.pipe( createWriteStream(pathName) );
+                        await writeUpload(stream, pathName, { name: filename });
 
                         imagesUpload.push(imgUniqName)
                     }
@@ -348,7 +349,7 @@ export const resolvers = {
                         const pathName = path.join(__dirname,   `./../uploads/${imgUniqName}`);
 
                         const stream = createReadStream();
-                        await stream.pipe( createWriteStream(pathName) );
+                        await writeUpload(stream, pathName, { name: filename });
 
                         imagesUpload.push(imgUniqName)
                     }

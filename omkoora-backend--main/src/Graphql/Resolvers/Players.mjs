@@ -5,6 +5,7 @@ import dotenv from 'dotenv'
 import logger from "../../Config/logger.mjs";
 import { personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
 import { firstTooLong, tooLongError } from "../../Helpers/fieldLimits.mjs";
+import { readUploadBuffer } from "../../Helpers/uploadLimits.mjs";
 
 import {AttachmentPerson, Club, Members, Person, TechnicalApparatus,Players, Team, Transfer,Sanction,ParticipatingPlayers,ParticipatingTeams,League,ScorerMatch,ParticipatingPlayersMatch} from '../../Models/index.mjs';
 import { removeFile, savePrivateUpload } from "../../Helpers/privateFiles.mjs";
@@ -623,12 +624,7 @@ export const resolvers = {
                 console.log("nationalID",nationalID)
                 const { createReadStream, filename, mimetype, encoding } = await  nationalID;
         
-                const stream = createReadStream();
-                const chunks = [];
-                for await (const chunk of stream) {
-                    chunks.push(chunk);
-                }
-                const buffer = Buffer.concat(chunks);
+                const buffer = await readUploadBuffer(createReadStream(), { name: filename });
         
                 const isTextIdentical = true; // await isIdentical(buffer, content.person.card_number);
         

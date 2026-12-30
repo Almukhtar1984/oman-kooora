@@ -30,7 +30,8 @@ import { resizedImage } from './Helpers/resizedImage.mjs'
 import { mountPaymobWebhook } from './Helpers/paymobWebhook.mjs'
 import * as Models from './Models/index.mjs'
 import { MeetingFile } from './Models/index.mjs'
-import { tooLongFromDatabase } from './Helpers/fieldLimits.mjs'
+import { friendlyError } from './Helpers/clientErrors.mjs'
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES } from './Helpers/uploadLimits.mjs'
 import { numberUnnumberedMembers } from './Helpers/membershipNumber.mjs'
 import {
     corsOptionsDelegate,
@@ -162,18 +163,10 @@ let socket = null;
                 // Log the full error server-side for diagnostics regardless of env.
                 logger.error(`GraphQL error: ${formattedError.message}`);
 
-                // ما فات فحص الخانات فرفضته القاعدة («Data too long for column…»): يُقال بالعربية،
-                // باسم الخانة وحدّها، لا «Internal server error» ولا نصّ القاعدة.
-                const code0 = formattedError.extensions?.code;
-                const tooLong = !code0 || code0 === 'INTERNAL_SERVER_ERROR'
-                    ? tooLongFromDatabase(formattedError.message, Models) : null;
-                if (tooLong) {
-                    return {
-                        message: tooLong.message,
-                        path: formattedError.path,
-                        extensions: { code: 'FIELD_TOO_LONG', field: tooLong.field },
-                    };
-                }
+                // خانةٌ أطول من عمودها رفضتها القاعدة، أو ملفٌ أكبر من الحدّ، وصلا ملفوفين في خطأٍ
+                // عامّ: يُقالان بالعربية وبكودهما، لا «Internal server error» (Helpers/clientErrors.mjs).
+                const friendly = friendlyError(formattedError, Models);
+                if (friendly) return friendly;
 
                 if (!isProduction) {
                     return formattedError;
@@ -239,9 +232,10 @@ let socket = null;
 
         await apolloServer.start();
 
+        // الحدّ نفسه في رسائل الخطأ وفي فحص الواجهات قبل الرفع (Helpers/uploadLimits.mjs).
         app.use(graphqlUploadExpress({
-            maxFileSize: 10000000, // 10 MB
-            maxFiles: 10,
+            maxFileSize: MAX_UPLOAD_BYTES, // 10 MB
+            maxFiles: MAX_UPLOAD_FILES,
             maxFieldSize: 10000000 // 10 MB
         }));
 

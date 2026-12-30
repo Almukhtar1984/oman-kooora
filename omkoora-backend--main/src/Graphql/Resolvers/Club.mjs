@@ -43,6 +43,7 @@ import {
 } from "../../Helpers/memberSheet.mjs";
 import { APPROVED, openingStage } from "../../Helpers/requestFlow.mjs";
 import {__dirname} from "../../app.mjs";
+import { readUploadBuffer, writeUpload } from "../../Helpers/uploadLimits.mjs";
 
 
 dotenv.config();
@@ -277,11 +278,8 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
     if (!file) throw new ApolloError("لم يتم رفع أي ملف", "NO_FILE");
     if (!teamId) throw new ApolloError("لم يتم اختيار الفريق", "NO_TEAM");
 
-    const { createReadStream } = await file;
-    const stream = createReadStream();
-    const chunks = [];
-    for await (const chunk of stream) chunks.push(chunk);
-    const buffer = Buffer.concat(chunks);
+    const { createReadStream, filename } = await file;
+    const buffer = await readUploadBuffer(createReadStream(), { name: filename });
 
     // خانة تاريخ الميلاد من قيمتها: عرض Excel القصير «3/25/08» كان يُقرأ يوماً/شهراً
     // فيُحفظ فارغاً أو مقلوباً (Helpers/playerSheet.mjs). وما سواها كما كان.
@@ -468,10 +466,8 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
                 if (refused) throw new ApolloError(refused.message, refused.code);
                 if (!targetClubId) throw new ApolloError("لم يتم تحديد النادي", "NO_CLUB");
 
-                const { createReadStream } = await file;
-                const chunks = [];
-                for await (const chunk of createReadStream()) chunks.push(chunk);
-                const rows = readMemberSheet(Buffer.concat(chunks));
+                const { createReadStream, filename } = await file;
+                const rows = readMemberSheet(await readUploadBuffer(createReadStream(), { name: filename }));
 
                 const planFor = async (transaction) => {
                     const members = await Assembly.findAll({
@@ -573,7 +569,7 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
                     const pathName = path.join(__dirname,   `./../uploads/${imgUniqName}`);
 
                     const stream = createReadStream();
-                    await stream.pipe( createWriteStream(pathName) );
+                    await writeUpload(stream, pathName, { name: filename });
 
                     await Club.update({logo: imgUniqName}, { where: { id: club.id } })
                 }
@@ -623,7 +619,7 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
                     const pathName = path.join(__dirname,   `./../uploads/${imgUniqName}`);
 
                     const stream = createReadStream();
-                    await stream.pipe( createWriteStream(pathName) );
+                    await writeUpload(stream, pathName, { name: filename });
 
                     await Club.update({logo: imgUniqName}, { where: { id } })
                 }

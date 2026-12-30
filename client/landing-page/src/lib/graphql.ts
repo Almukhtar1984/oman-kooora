@@ -1,5 +1,6 @@
 import {ApolloClient, from, fromPromise, InMemoryCache} from "@apollo/client";
 import { createUploadLink } from "apollo-upload-client";
+import { uploadGuardLink } from "./uploadGuard";
 import { onError } from "@apollo/client/link/error";
 import { setContext } from "@apollo/client/link/context";
 import {apiUrl} from "./config";
@@ -36,7 +37,8 @@ const httpLink = createUploadLink({
 });
 
 export const client = new ApolloClient({
-    link: from([errorLink, authLink, httpLink]),
+    // ملفٌ يبلغ حدّ الخادم لا يُرسل (lib/uploadGuard.ts).
+    link: from([uploadGuardLink, errorLink, authLink, httpLink]),
     cache: new InMemoryCache(),
     credentials: "include"
 });

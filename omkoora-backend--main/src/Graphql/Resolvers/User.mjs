@@ -7,6 +7,7 @@ import { createHash } from "crypto";
 import { v4 as UUID } from 'uuid';
 
 import logger from "../../Config/logger.mjs";
+import { writeUpload } from "../../Helpers/uploadLimits.mjs";
 import {
     refreshCookieOptions,
     refreshCookieName,
@@ -495,7 +496,7 @@ export const resolvers = {
                 const pathName = path.join(__dirname,   `./../uploads/${imgUniqName}`);
 
                 const stream = createReadStream();
-                await stream.pipe( createWriteStream(pathName) );
+                await writeUpload(stream, pathName, { name: filename });
 
                 await Person.update({personal_picture: imgUniqName}, { where: { id } })
 

@@ -8,6 +8,7 @@ import useStore from "../../store/useStore";
 import { Dropzone, IMAGE_MIME_TYPE } from "@mantine/dropzone";
 import { Notyf } from "notyf";
 import { TimeInput } from '@mantine/dates';
+import { fileRejected } from "../../lib/uploadGuard";
 
 type Props = {
     setSelectedData?: (id: string) => void;
@@ -224,6 +225,7 @@ export const UpdateStadium = (props: Props) => {
                                 onDrop={(file) => setImages(file)}
                                 styles={{ inner: { pointerEvents: 'all' } }}
                                 maxSize={3 * 1024 ** 2}
+                                onReject={fileRejected(3 * 1024 ** 2)}
                                 accept={IMAGE_MIME_TYPE}
                             >
                                 <Group position="center">

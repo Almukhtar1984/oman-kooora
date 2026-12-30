@@ -15,6 +15,7 @@ const imageType = (filename) => {
     return type;
 };
 import { isPlainFileName } from "../../Helpers/privateFiles.mjs";
+import { writeUpload } from "../../Helpers/uploadLimits.mjs";
 
 export const resolvers = {
     Query: {
@@ -98,7 +99,7 @@ export const resolvers = {
                         const pathName = path.join(folderPath, imgUniqName);
 
                         const stream = createReadStream();
-                        await stream.pipe(createWriteStream(pathName));
+                        await writeUpload(stream, pathName, { name: filename });
                     }
                 }
 
@@ -171,7 +172,7 @@ export const resolvers = {
                         const pathName = path.join(folderPath, imgUniqName);
 
                         const stream = createReadStream();
-                        await stream.pipe(createWriteStream(pathName));
+                        await writeUpload(stream, pathName, { name: filename });
                     }
                     payload.images = folderName;
                 }

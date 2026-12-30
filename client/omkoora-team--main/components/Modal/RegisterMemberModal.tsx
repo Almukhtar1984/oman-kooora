@@ -16,6 +16,7 @@ import {
 import {
     OtherAttachment, buildAttachments, cleanRequirements, missingRequired, otherProblem,
 } from "../../lib/helpers/memberRequirements";
+import { fileRejected } from "../../lib/uploadGuard";
 
 /** أخطاء المرفقات الأخرى تُمحى حين تتغيّر القائمة — فالترتيب تغيّر. */
 const withoutOtherErrors = (errors: Record<string, string | null>) =>
@@ -156,6 +157,7 @@ export const RegisterMemberModal = ({idTeam, onRegistered, ...props}: Props) => 
                 onDrop={setFiles}
                 styles={{inner: {pointerEvents: "all"}}}
                 maxSize={3 * 1024 ** 2}
+                onReject={fileRejected(3 * 1024 ** 2)}
                 accept={IMAGE_MIME_TYPE}
                 p="xs"
             >

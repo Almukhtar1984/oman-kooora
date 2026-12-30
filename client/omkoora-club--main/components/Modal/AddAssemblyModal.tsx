@@ -10,6 +10,7 @@ import {DateInput} from "@mantine/dates";
 import {Dropzone, IMAGE_MIME_TYPE} from "@mantine/dropzone";
 import {Notyf} from "notyf";
 import { parseDate } from "../../lib/helpers/date";
+import { fileRejected } from "../../lib/uploadGuard";
 
 type Props = {
     setSelectedData?: (id: string) => void;
@@ -293,6 +294,7 @@ export const AddAssemblyModal = (props: Props) => {
                                 onDrop={(file) => setPersonalPicture(file)}
                                 styles={{ inner: { pointerEvents: 'all' } }}
                                 maxSize={3 * 1024 ** 2}
+                                onReject={fileRejected(3 * 1024 ** 2)}
                                 accept={IMAGE_MIME_TYPE}
                             >
                                 <Group position="center">
@@ -320,6 +322,7 @@ export const AddAssemblyModal = (props: Props) => {
                                 onDrop={(file) => setNationalID(file)}
                                 styles={{ inner: { pointerEvents: 'all' } }}
                                 maxSize={3 * 1024 ** 2}
+                                onReject={fileRejected(3 * 1024 ** 2)}
                                 accept={IMAGE_MIME_TYPE}
                             >
                                 <Group position="center">
@@ -346,6 +349,7 @@ export const AddAssemblyModal = (props: Props) => {
                                 onDrop={(file) => setNationalIDBack(file)}
                                 styles={{ inner: { pointerEvents: 'all' } }}
                                 maxSize={3 * 1024 ** 2}
+                                onReject={fileRejected(3 * 1024 ** 2)}
                                 accept={IMAGE_MIME_TYPE}
                             >
                                 <Group position="center">

@@ -6,6 +6,8 @@ import { Dropzone, MS_EXCEL_MIME_TYPE } from "@mantine/dropzone";
 import { Notyf } from "notyf";
 import { useUploadPlayersSheet } from "../../graphql";
 import { useApolloClient } from "@apollo/client";
+import { fileRejected } from "../../lib/uploadGuard";
+import { MAX_UPLOAD_SIZE } from "../../lib/helpers/uploadLimits";
 
 type Props = {
     // team id (passed from the team card)
@@ -90,7 +92,8 @@ export const AddListPlayers = ({ data, ...props }: Props) => {
                     multiple={false}
                     onDrop={(files) => { setFile(files[0]); setResult(null); }}
                     styles={{ inner: { pointerEvents: "all" } }}
-                    maxSize={20 * 1024 ** 2}
+                    maxSize={MAX_UPLOAD_SIZE}
+                    onReject={fileRejected(MAX_UPLOAD_SIZE)}
                     accept={MS_EXCEL_MIME_TYPE}
                     style={{ borderColor: file ? "green" : "#9ca3af", background: file ? "#0080002e" : "#fff" }}
                 >

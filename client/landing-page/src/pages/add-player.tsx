@@ -26,6 +26,7 @@ import {dateDiff } from "date-differencer";
 import {Notyf} from "notyf";
 import Head from "next/head";
 import {NavBar} from "@/component/Header";
+import { fileRejected } from "../lib/uploadGuard";
 
 type Props = {} & ModalProps;
 
@@ -354,6 +355,7 @@ export default function AddPlayer (props: Props) {
                                     onDrop={(file) => setNationalID(file)}
                                     styles={{ inner: { pointerEvents: 'all' } }}
                                     maxSize={3 * 1024 ** 2}
+                                    onReject={fileRejected(3 * 1024 ** 2)}
                                     accept={IMAGE_MIME_TYPE}
                                 >
                                     <Group position="center">
@@ -377,6 +379,7 @@ export default function AddPlayer (props: Props) {
                                     onDrop={(file) => setNationalIDBack(file)}
                                     styles={{ inner: { pointerEvents: 'all' } }}
                                     maxSize={3 * 1024 ** 2}
+                                    onReject={fileRejected(3 * 1024 ** 2)}
                                     accept={IMAGE_MIME_TYPE}
                                 >
                                     <Group position="center">

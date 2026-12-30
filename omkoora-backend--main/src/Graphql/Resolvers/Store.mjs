@@ -10,6 +10,7 @@ import { User, Permission, Store, Product, Order, OrderItem, Notification } from
 import { hashPassword } from "../../Helpers/index.mjs";
 import { sendPushToUser } from "../../Config/firebase.mjs";
 import { __dirname } from "../../app.mjs";
+import { writeUpload } from "../../Helpers/uploadLimits.mjs";
 
 dotenv.config();
 
@@ -31,7 +32,7 @@ const saveImage = async (upload) => {
     const imgUniqName = `${UUID()}.${imgType}`;
     const pathName = path.join(__dirname, `./../uploads/${imgUniqName}`);
     const stream = createReadStream();
-    await stream.pipe(createWriteStream(pathName));
+    await writeUpload(stream, pathName, { name: filename });
     return imgUniqName;
 };
 

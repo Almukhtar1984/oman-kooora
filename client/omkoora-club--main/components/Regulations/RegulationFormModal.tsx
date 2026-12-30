@@ -131,7 +131,7 @@ export const RegulationFormModal = ({ opened, onClose, regulation, idClub, canPu
                         openRef={openRef}
                         activateOnClick={false}
                         multiple={false}
-                        maxSize={MAX_PDF_BYTES}
+                        maxSize={MAX_PDF_BYTES - 1}
                         accept={PDF_ACCEPT}
                         onDrop={pick}
                         onReject={(rejected) => pick(rejected.map((item) => item.file))}
