@@ -2010,8 +2010,6 @@ export const resolvers = {
         updateMatch: async (obj, { id, content }, context, info) => {
             await assertMatches(context, id)
 
-            console.log('content:', content);
-
             try {
                 await assertMatchesLeagueNotEnded(id)
                 // A match official may only update the one match assigned to them.

@@ -11,6 +11,7 @@ import db from "../../Config/DBContact.mjs";
 import {Club, Members, Person, Players, Team, User,TechnicalApparatus, Stadium, Permission} from '../../Models/index.mjs';
 import { findTeamNameClash } from "../../Helpers/teamNaming.mjs";
 import { firstTooLong, tooLongError } from "../../Helpers/fieldLimits.mjs";
+import { futureBirthProblem } from "../../Helpers/personDates.mjs";
 import { formatActivities, teamActivities } from "../../Helpers/activities.mjs";
 import { openFlow } from "../../Helpers/requestFlowRunner.mjs";
 import { openingStage } from "../../Helpers/requestFlow.mjs";
@@ -340,6 +341,9 @@ export const resolvers = {
             // اسم المدير أطول من عموده كان يُسقط المعاملة كلها — بعد أن يُكتب شعار الفريق.
             const tooLong = firstTooLong([Team, team], [Person, manager?.person], [Members, manager], [User, manager]);
             if (tooLong) return tooLongError(tooLong);
+            // تاريخ ميلاد مدير الفريق في المستقبل لا يُحفظ (2026-12-30).
+            const futureBirth = futureBirthProblem(manager?.person?.date_birth);
+            if (futureBirth) return new ApolloError(futureBirth, "BIRTH_DATE_IN_FUTURE");
 
             // Pre-check duplicates outside the transaction so the user gets
             // a clear, recoverable error before we touch anything.

@@ -3,7 +3,8 @@ import sequelize from 'sequelize';
 import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
-import { personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
+import { futureBirthProblem, personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
+import db from "../../Config/DBContact.mjs";
 import { firstTooLong, tooLongError } from "../../Helpers/fieldLimits.mjs";
 import { readUploadBuffer } from "../../Helpers/uploadLimits.mjs";
 
@@ -564,6 +565,9 @@ export const resolvers = {
                 delete content.id_club;
                 const tooLong = firstTooLong([Person, content.person], [Players, content]);
                 if (tooLong) return tooLongError(tooLong);
+                // تاريخ ميلادٍ في المستقبل لا يُحفظ (2026-12-30).
+                const futureBirth = futureBirthProblem(content.person?.date_birth);
+                if (futureBirth) return new ApolloError(futureBirth, "BIRTH_DATE_IN_FUTURE");
 
                 if (content.id_team) {
                     // The team must be one of the caller's own: identical team
@@ -621,7 +625,6 @@ export const resolvers = {
                 if (!nationalIDBack) {
                     return new ApolloError("National ID Back is missing", "MISSING_NATIONAL_BACK_ID");
                 }
-                console.log("nationalID",nationalID)
                 const { createReadStream, filename, mimetype, encoding } = await  nationalID;
         
                 const buffer = await readUploadBuffer(createReadStream(), { name: filename });
@@ -631,10 +634,19 @@ export const resolvers = {
                 if (!isTextIdentical) {
                     return new ApolloError("Card number does not match", "CARD_NUMBER_DONT_MATCH");
                 }
-        
-                // Reuse the person we already know instead of creating a second
-                // record for the same human being.
-                let person = verdict ? onePerson : await Person.create(personCreateDates(content.person));
+
+                // أنواع الملفات قبل أي كتابة (2026-12-30): كانت تُفحص بعد حفظ الشخص واللاعب، فملفٌّ
+                // بصيغةٍ خاطئة يترك لاعباً بلا بطاقته، وإعادة المحاولة تُرفض «مسجّلٌ من قبل».
+                const validImageTypes = ["JPEG", "JPG", "PNG"];
+                const typeOf = async (upload) => String((await upload)?.filename || "").split(".").pop().toUpperCase();
+                const frontType = await typeOf(nationalID);
+                const backType = await typeOf(nationalIDBack);
+                if (!validImageTypes.includes(frontType) || !validImageTypes.includes(backType)) {
+                    return new ApolloError("National ID is not image", "NATIONAL_ID_NOT_IMAGE");
+                }
+                if (parentApproval && (await typeOf(parentApproval)) !== "PDF") {
+                    return new ApolloError("The Parent Approval is not pdf", "PARENT_APPROVAL_NOT_PDF");
+                }
         
                 if (content.nationalID) delete content.nationalID;
                 if (content.nationalIDBack) delete content.nationalIDBack;
@@ -644,49 +656,33 @@ export const resolvers = {
                 // يُفعَّل بذلك: يبدأ مقبولاً مبدئياً ويمرّ برسوم فريقه واعتماده.
                 const byClub = context?.user?.role === CLUB_ADMIN_ROLE;
                 content.status = byClub ? "waiting_club" : "waiting";
-        
-                let result = null;
-                if (verdict?.action === ATTACH) {
-                    // A player record hanging on no team: put them on the team the
-                    // club picked and refresh their details from the form.
-                    await Players.update({ ...content, id_person: person.id }, { where: { id: existingPlayer.id } });
-                    result = await Players.findByPk(existingPlayer.id);
-                } else if (person) {
-                    result = await Players.create({ ...content, id_person: person.id });
-                }
-        
-                const validImageTypes = ["JPEG", "JPG", "PNG"];
-        
-                if (result && nationalID) {
-                    const fileType = filename.split(".").pop().toUpperCase();
-                    if (!validImageTypes.includes(fileType)) {
-                        return new ApolloError("National ID is not image", "NATIONAL_ID_NOT_IMAGE");
-                    }
-        
-                    const uniqName = await savePrivateUpload(nationalID, { allowed: [fileType] });
-                    await Players.update({ nationalID: uniqName }, { where: { id: result.id } });
-                }
-        
-                if (result && nationalIDBack) {
-                    const { filename } = await nationalIDBack;
-                    const fileType = filename.split(".").pop().toUpperCase();
-                    if (!validImageTypes.includes(fileType)) {
-                        return new ApolloError("National ID is not image", "NATIONAL_ID_NOT_IMAGE");
-                    }
-        
-                    const uniqName = await savePrivateUpload(nationalIDBack, { allowed: [fileType] });
-                    await Players.update({ nationalIDBack: uniqName }, { where: { id: result.id } });
-                }
-        
-                if (result && parentApproval) {
-                    const { filename } = await parentApproval;
-                    const fileType = filename.split(".").pop().toUpperCase();
-                    if (fileType !== "PDF") {
-                        return new ApolloError("The Parent Approval is not pdf", "PARENT_APPROVAL_NOT_PDF");
-                    }
 
-                    const uniqName = await savePrivateUpload(parentApproval, { allowed: [fileType] });
-                    await Players.update({ parentApproval: uniqName }, { where: { id: result.id } });
+                // الملفات تُحفظ أولاً، ثم الشخص واللاعب معاً في معاملةٍ واحدة — وإن فشلت مُحيت الملفات:
+                // كان فشل حفظ اللاعب يترك شخصاً بلا أي دور.
+                const saved = [];
+                const keep = async (upload, allowed) => { const name = await savePrivateUpload(upload, { allowed }); saved.push(name); return name; };
+                let result = null;
+                try {
+                    const files = {
+                        nationalID: await keep(nationalID, [frontType]),
+                        nationalIDBack: await keep(nationalIDBack, [backType]),
+                        ...(parentApproval ? { parentApproval: await keep(parentApproval, ["PDF"]) } : {}),
+                    };
+                    result = await db.transaction(async (transaction) => {
+                        // Reuse the person we already know instead of creating a second
+                        // record for the same human being.
+                        const person = verdict ? onePerson : await Person.create(personCreateDates(content.person), { transaction });
+                        if (verdict?.action === ATTACH) {
+                            // A player record hanging on no team: put them on the team the
+                            // club picked and refresh their details from the form.
+                            await Players.update({ ...content, ...files, id_person: person.id }, { where: { id: existingPlayer.id }, transaction });
+                            return Players.findByPk(existingPlayer.id, { transaction });
+                        }
+                        return Players.create({ ...content, ...files, id_person: person.id }, { transaction });
+                    });
+                } catch (writeError) {
+                    for (const name of saved) await removeFile(name).catch(() => {});
+                    throw writeError;
                 }
 
                 if (result && content.id_team) {
@@ -708,85 +704,17 @@ export const resolvers = {
                             });
                         }
                     } catch (notifyErr) {
-                        console.error("createPlayer: notification failed", notifyErr);
+                        logger.error(`Players.createPlayer: notification failed: ${notifyErr?.message || notifyErr}`);
                     }
                 }
 
                 return result;
             } catch (error) {
-                console.error(error);
+                // الرسالة وحدها: الخطأ كاملاً يحمل قيم الصفّ (الاسم والهاتف والرقم المدني) إلى السجلّ.
+                logger.error(`Players.createPlayer: ${error?.message || error}`);
                 return new ApolloError(error.message || "Internal server error", "INTERNAL_SERVER_ERROR");
             }
         },
-        
-
-        // لا شاشة تستعملها: الاستيراد من uploadPlayersSheet، وفيه طريق الطلبات ونطاق الفريق.
-        createListPlayer: async (obj, { content }, context, info) => {
-            assertRole(context, [SUPER_ADMIN], "استورد اللاعبين من «رفع ملف»");
-            console.log("**** create list player");
-            console.log("content", content);
-            try {
-                let allResults = [];
-                let alreadyExistsCount = 0; // already-in-DB (by civil id / phone)
-                let failedCount = 0;        // rows that couldn't be inserted
-
-                const clean = (v) => (v === null || v === undefined ? "" : String(v).trim());
-
-                for (let index = 0; index < content.length; index++) {
-                    const element = content[index] || {};
-                    const src = element.person || {};
-
-                    // NOT-NULL person columns: coerce missing values to "" so
-                    // incomplete rows (no phone / birth date) still import
-                    // instead of aborting the whole batch.
-                    const person = {
-                        first_name:  clean(src.first_name),
-                        second_name: clean(src.second_name),
-                        third_name:  clean(src.third_name),
-                        tribe:       clean(src.tribe),
-                        phone:       clean(src.phone),
-                        date_birth:  clean(src.date_birth),
-                        card_number: clean(src.card_number) || null,
-                        personal_picture: src.personal_picture || null,
-                    };
-
-                    // Need at least a name to create a person.
-                    if (!person.first_name && !person.second_name) { failedCount++; continue; }
-
-                    // Duplicate check: by civil id, and by phone ONLY when it is
-                    // non-empty (otherwise every blank-phone row would match).
-                    const orConds = [];
-                    if (person.card_number) orConds.push({ card_number: person.card_number });
-                    if (person.phone) orConds.push({ phone: person.phone });
-                    if (orConds.length) {
-                        const onePerson = await Person.findOne({ where: { [Op.or]: orConds } });
-                        if (onePerson) { alreadyExistsCount++; continue; }
-                    }
-
-                    try {
-                        const created = await Person.create(person);
-                        const { person: _p, ...playerFields } = element;
-                        if (!playerFields.type) playerFields.type = "internal";
-                        const result = await Players.create({ ...playerFields, id_person: created.id });
-                        allResults.push(result);
-                    } catch (rowErr) {
-                        logger?.error?.(`createListPlayer row failed: ${rowErr.message}`);
-                        failedCount++;
-                    }
-                }
-
-                // Return the created players as an array to match the schema
-                // ([Player!]). Skipped/duplicate rows are not errors — the valid
-                // players are saved and returned.
-                logger?.info?.(`createListPlayer: created ${allResults.length}, duplicates ${alreadyExistsCount}, failed ${failedCount}, total ${content.length}`);
-                return allResults;
-            } catch (error) {
-                console.log("error", error);
-                throw new ApolloError(error.message, error.code || "INTERNAL_SERVER_ERROR");
-            }
-        }
-        
-        ,
         
 
         updatePlayer: async (obj, { id, idPerson: asked, content }, context, info) => {
@@ -799,6 +727,12 @@ export const resolvers = {
             try {
                 const tooLong = firstTooLong([Person, content.person], [Players, content]);
                 if (tooLong) return tooLongError(tooLong);
+                // تاريخ ميلادٍ في المستقبل لا يُحفظ — وسجلٌّ قديم أُرسل تاريخه كما هو لا يُسأل عنه.
+                if (content?.person?.date_birth !== undefined) {
+                    const stored = await Person.findByPk(idPerson, { attributes: ["id", "date_birth"] });
+                    const futureBirth = futureBirthProblem(content.person.date_birth, { stored: stored?.date_birth ?? null });
+                    if (futureBirth) return new ApolloError(futureBirth, "BIRTH_DATE_IN_FUTURE");
+                }
 
                 const nationalID = content.nationalID;
                 const nationalIDBack = content.nationalIDBack;
@@ -1056,23 +990,22 @@ export const resolvers = {
                 }
 
              
-                // Create new Technical Apparatus record
-                const technical = await TechnicalApparatus.create({
-                    id_person: player.id_person, // Link to the same person
-                    id_team: player.id_team, // Link to the same team
-                    classification,
-                    membership_date,
-                    membership_date_end,
-                    occupation: player.job, // Automatically use the player's job
-                    testimony_experience: "", 
+                // السجلّ الجديد وحذف القديم معاً (2026-12-30): كان فشل الحذف يُبقي الشخص لاعباً وفنياً.
+                return await db.transaction(async (transaction) => {
+                    const technical = await TechnicalApparatus.create({
+                        id_person: player.id_person, // Link to the same person
+                        id_team: player.id_team, // Link to the same team
+                        classification,
+                        membership_date,
+                        membership_date_end,
+                        occupation: player.job, // Automatically use the player's job
+                        testimony_experience: "",
+                    }, { transaction });
+                    await Players.destroy({ where: { id: idPlayer }, transaction });
+                    return technical;
                 });
-
-                // Remove player record (optional)
-                await Players.destroy({ where: { id: idPlayer } });
-
-                return technical;
             } catch (error) {
-                console.error("Error converting player to technical:", error);
+                logger.error(`Players.convertPlayerToTechnical: ${error?.message || error}`);
                 throw new ApolloError("Failed to convert player to technical", "CONVERSION_FAILED");
             }
         },
@@ -1090,24 +1023,22 @@ export const resolvers = {
                     throw new ApolloError("Technical Apparatus not found", "TECHNICAL_NOT_FOUND");
                 }
         
-                // Create a new Player record
-                const player = await Players.create({
-                    id_person: technical.id_person, // Link to the same person
-                    id_team: technical.id_team, // Link to the same team
-                    activity,
-                    player_center,
-                    class: playerClass,
-                    job: technical.occupation, // Automatically use the technical's job
-                    status: "waiting"
+                // السجلّ الجديد وحذف القديم معاً (2026-12-30): كان فشل الحذف يُبقي الشخص فنياً ولاعباً.
+                return await db.transaction(async (transaction) => {
+                    const player = await Players.create({
+                        id_person: technical.id_person, // Link to the same person
+                        id_team: technical.id_team, // Link to the same team
+                        activity,
+                        player_center,
+                        class: playerClass,
+                        job: technical.occupation, // Automatically use the technical's job
+                        status: "waiting"
+                    }, { transaction });
+                    await TechnicalApparatus.destroy({ where: { id: idTechnical }, transaction });
+                    return player;
                 });
-        
-                // Remove the Technical Apparatus record
-                await TechnicalApparatus.destroy({ where: { id: idTechnical } });
-        
-                // Return the newly created player
-                return player;
             } catch (error) {
-                console.error("Error converting technical to player:", error);
+                logger.error(`Players.convertTechnicalToPlayer: ${error?.message || error}`);
                 throw new ApolloError("Failed to convert technical to player", "CONVERSION_FAILED");
             }
         },

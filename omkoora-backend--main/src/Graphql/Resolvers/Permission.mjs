@@ -286,14 +286,11 @@ export const resolvers = {
             }
         },
 
+        // لا يحذف شيئاً (الحذف معلَّق منذ زمن). وكان يقرأ شخصاً بالمعرّف نفسه ويطبعه كاملاً — رقمه
+        // المدني وهاتفه — في سجلّ الخادم لأيّ حسابٍ مسجّل (2026-12-30).
         deletePermission: async (obj, {id}, context, info) =>  {
-            console.log("id:",id)
             try {
-                const Power = await Permission.findByPk(id)
                 //const expense = await Permission.destroy({ where: { id } })
-                const person = await Person.findByPk(id)
-                console.log("Power",Power)
-                console.log("person",person)
                 return {
                     //status: expense === 1
                     status: true

@@ -27,6 +27,7 @@ import { toDateOnly } from "../../Helpers/memberSheet.mjs";
 import { muscatDate } from "../../Helpers/omanTime.mjs";
 import { cardNumberLookupValues } from "../../Helpers/PortalIdentity.mjs";
 import { tooLongError, tooLongFromDatabase, tooLongProblem } from "../../Helpers/fieldLimits.mjs";
+import { futureBirthProblem } from "../../Helpers/personDates.mjs";
 
 const IMAGE_TYPES = ["JPEG", "JPG", "PNG"];
 
@@ -422,6 +423,9 @@ export const resolvers = {
                 // قبل الملفات والطلب: اسمٌ أطول من عموده كان يُسقط المعاملة كلها برسالةٍ لا تقول السبب.
                 const tooLong = tooLongProblem(Assembly, content);
                 if (tooLong) return tooLongError(tooLong);
+                // تاريخ ميلادٍ في المستقبل لا يُحفظ (2026-12-30).
+                const futureBirth = futureBirthProblem(content.date_birth);
+                if (futureBirth) return new ApolloError(futureBirth, "BIRTH_DATE_IN_FUTURE");
                 const attachments = (await content.attachments) || [];
                 const club = await Club.findByPk(team.id_club, { attributes: ["id", "member_attachments", "member_eform"] });
                 const missingDocuments = documentsProblem({
@@ -512,6 +516,8 @@ export const resolvers = {
                 if (refused) return new ApolloError(refused.message, refused.code);
                 const tooLong = tooLongProblem(Assembly, content);
                 if (tooLong) return tooLongError(tooLong);
+                const futureBirth = futureBirthProblem(content.date_birth);
+                if (futureBirth) return new ApolloError(futureBirth, "BIRTH_DATE_IN_FUTURE");
                 // النادي يسجّل في ناديه، والفريق في فريقه — حين لا يسمّي الطلب غيره.
                 if (caller.role === "2" && !content.id_club && !content.id_team) content.id_club = caller.idClub;
                 if (caller.role === "3" && !content.id_team) content.id_team = caller.idTeam;
@@ -607,6 +613,12 @@ export const resolvers = {
                 if (refused) return refused;
                 const tooLong = tooLongProblem(Assembly, content);
                 if (tooLong) return tooLongError(tooLong);
+                // وسجلٌّ قديم أُرسل تاريخه كما هو لا يُسأل عنه.
+                if (content.date_birth !== undefined) {
+                    const stored = await Assembly.findByPk(id, { attributes: ["id", "date_birth"] });
+                    const futureBirth = futureBirthProblem(content.date_birth, { stored: stored?.date_birth ?? null });
+                    if (futureBirth) return new ApolloError(futureBirth, "BIRTH_DATE_IN_FUTURE");
+                }
 
                 // الصورة تُستبدل بصورةٍ تُرفع، ولا تُمحى بغيابها — وكذلك الاستمارتان.
                 const [nationalID, nationalIDBack, personal_picture, membership_form, guardian_form] = await Promise.all([

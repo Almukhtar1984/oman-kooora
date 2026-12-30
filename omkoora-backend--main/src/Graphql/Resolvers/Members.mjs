@@ -6,6 +6,8 @@ import logger from "../../Config/logger.mjs";
 import { membershipStartProblem, personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
 import { firstTooLong, tooLongError } from "../../Helpers/fieldLimits.mjs";
 import db from "../../Config/DBContact.mjs";
+// تاريخ ميلادٍ في المستقبل لا يُحفظ (2026-12-30).
+import { futureBirthProblem } from "../../Helpers/personDates.mjs";
 
 import {Assembly, Members, Person, Players, Team, User, TechnicalApparatus, Permission} from '../../Models/index.mjs';
 import { callerClubId, callerTeamId, isForeignTeam } from "../../Helpers/clubScope.mjs";
@@ -217,6 +219,8 @@ export const resolvers = {
             if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
             const tooLong = firstTooLong([Person, content?.person], [Members, content]);
             if (tooLong) return tooLongError(tooLong);
+            const futureBirth = futureBirthProblem(content?.person?.date_birth);
+            if (futureBirth) return new ApolloError(futureBirth, "BIRTH_DATE_IN_FUTURE");
 
             try {
                 const onePerson = await Person.findOne({ where: {card_number: content.person.card_number, phone: content.person.phone} })
@@ -228,17 +232,14 @@ export const resolvers = {
                     }
                 }
 
-                let person = await Person.create(personCreateDates(content.person))
-
-                let result = null
-                if (person) {
+                // الشخص والعضو معاً (2026-12-30): كان فشل حفظ العضو يترك شخصاً بلا أي دور.
+                return await db.transaction(async (transaction) => {
+                    const person = await Person.create(personCreateDates(content.person), { transaction })
                     const memberPayload = { ...content };
                     if (!memberPayload.membership_date_end) memberPayload.membership_date_end = null;
                     if (!memberPayload.membership_date) memberPayload.membership_date = null;
-                    result = await Members.create({...memberPayload, id_person: person.id})
-                }
-
-                return result
+                    return Members.create({...memberPayload, id_person: person.id}, { transaction })
+                })
             } catch (error) {
                 logger.error(`Members.createMember: ${error?.message || error}`)
                 throw new ApolloError(error)
@@ -270,6 +271,8 @@ export const resolvers = {
             if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
             const tooLong = firstTooLong([Person, content?.user?.person], [User, content?.user], [Members, content]);
             if (tooLong) return tooLongError(tooLong);
+            const futureBirth = futureBirthProblem(content?.user?.person?.date_birth);
+            if (futureBirth) return new ApolloError(futureBirth, "BIRTH_DATE_IN_FUTURE");
 
             // والحساب يعمل للفريق الذي يُكتب فيه، فلا يكتبه النادي في فريق غيره.
             await assertTeamScope(context, content?.id_team);
@@ -361,6 +364,12 @@ export const resolvers = {
             if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
             const tooLong = firstTooLong([Person, content?.user?.person], [User, content?.user], [Members, content]);
             if (tooLong) return tooLongError(tooLong);
+            // وسجلٌّ قديم أُرسل تاريخه كما هو لا يُسأل عنه.
+            if (content?.user?.person?.date_birth !== undefined) {
+                const stored = await Person.findByPk(idPerson, { attributes: ["id", "date_birth"] });
+                const futureBirth = futureBirthProblem(content.user.person.date_birth, { stored: stored?.date_birth ?? null });
+                if (futureBirth) return new ApolloError(futureBirth, "BIRTH_DATE_IN_FUTURE");
+            }
 
             const { account, patch: userPatch } = await credentialsPatch(idPerson, TEAM, content.user || {});
             const byClub = callerRole(context) === CLUB;
@@ -423,6 +432,12 @@ export const resolvers = {
             if (tooLong) return tooLongError(tooLong);
             keepTeam(context, content, row);
             const idPerson = row ? row.id_person : asked;
+            // تاريخ ميلادٍ في المستقبل لا يُحفظ — وسجلٌّ قديم أُرسل تاريخه كما هو لا يُسأل عنه.
+            if (content?.person?.date_birth !== undefined) {
+                const stored = await Person.findByPk(idPerson, { attributes: ["id", "date_birth"] });
+                const futureBirth = futureBirthProblem(content.person.date_birth, { stored: stored?.date_birth ?? null });
+                if (futureBirth) return new ApolloError(futureBirth, "BIRTH_DATE_IN_FUTURE");
+            }
 
             try {
 

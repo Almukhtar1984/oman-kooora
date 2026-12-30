@@ -101,7 +101,7 @@ export const presetOf = (stored) => {
 export const MODULE_MUTATIONS = {
     teams: [
         "createTeam", "createTeamWithAdmin", "updateTeam", "deleteTeam", "uploadPlayersSheet",
-        "createPlayer", "createListPlayer", "updatePlayer", "changeStatusPlayer", "changeStatusPlayersBulk",
+        "createPlayer", "updatePlayer", "changeStatusPlayer", "changeStatusPlayersBulk",
         "deletePlayer", "addAttachmentPlayer", "updateAttachmentPlayer", "deleteAttachmentPlayer",
         "convertPlayerToTechnical", "convertTechnicalToPlayer", "associatePlayer",
         "createTechnicalApparatus", "updateTechnicalApparatus", "changeStatusTechnicalApparatus",

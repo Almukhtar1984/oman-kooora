@@ -24,7 +24,6 @@ export const typeDefs = gql`
 
     extend type Mutation {
         createPlayer(content: contentPlayer!): Player! # عامّ: نموذج التسجيل في الموقع (بلا توكن)
-        createListPlayer(content: [contentPlayer!]): [Player!] @auth(requires: user)
 
         updatePlayer (id: ID!, idPerson: ID!, content: contentPlayer!): statusUpdate @auth(requires: user)
 

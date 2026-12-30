@@ -3,7 +3,8 @@ import sequelize from 'sequelize';
 import dotenv from 'dotenv'
 
 import logger from "../../Config/logger.mjs";
-import { membershipStartProblem, personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
+import { futureBirthProblem, membershipStartProblem, personCreateDates, personPatchDates } from "../../Helpers/personDates.mjs";
+import db from "../../Config/DBContact.mjs";
 import { firstTooLong, tooLongError } from "../../Helpers/fieldLimits.mjs";
 
 import {Members, Person, Players, Team, TechnicalApparatus, AttachmentPerson} from '../../Models/index.mjs';
@@ -111,45 +112,47 @@ export const resolvers = {
             if (startProblem) return new ApolloError(startProblem, "MEMBERSHIP_DATE_REQUIRED");
             const tooLong = firstTooLong([Person, content?.person], [TechnicalApparatus, content]);
             if (tooLong) return tooLongError(tooLong);
+            // تاريخ ميلادٍ في المستقبل لا يُحفظ (2026-12-30).
+            const futureBirth = futureBirthProblem(content?.person?.date_birth);
+            if (futureBirth) return new ApolloError(futureBirth, "BIRTH_DATE_IN_FUTURE");
 
             try {
-                const onePerson = await Person.findOne({ where: {card_number: content.person.card_number, phone: content.person.phone} })
+                // الرقم المدني وحده يعرّف الشخص: كان البحث بالرقم والهاتف معاً، فرقمٌ مسجَّلٌ بهاتفٍ آخر
+                // يُنشئ شخصاً ثانياً بالرقم نفسه (2026-12-30). والهاتف المشترك (أبٌ وابنه) لا يمنع.
+                const onePerson = content.person?.card_number
+                    ? await Person.findOne({ where: { card_number: content.person.card_number } })
+                    : null
                 if (onePerson) {
-                    if (onePerson.card_number === content.person.card_number) {
-                        return new ApolloError("card number already exists", "CARD_NUMBER_ALREADY_EXISTS")
-                    } else if (onePerson.phone === content.person.phone) {
-                        return new ApolloError("phone number already exists", "PHONE_NUMBER_ALREADY_EXISTS")
-                    }
+                    return new ApolloError("card number already exists", "CARD_NUMBER_ALREADY_EXISTS")
                 }
 
-                let person = await Person.create(personCreateDates(content.person))
+                // نوع الشهادة قبل أي كتابة، والملف قبل المعاملة: كان ملفٌّ ليس PDF يُرفض بعد حفظ الشخص،
+                // وفشل حفظ الجهاز الفني يتركه — شخصاً بلا أي دور.
+                let uniqName = "";
+                if (content.testimony_experience) {
+                    const { filename } = await content.testimony_experience;
+                    const fileType = filename.split(".")[filename.split(".").length-1].toUpperCase()
+                    if(fileType !== "PDF") { return new ApolloError("This file is not pdf") }
+                    uniqName = await savePrivateUpload(content.testimony_experience, { allowed: ["PDF"] });
+                }
 
-                let result = null
-                if (person) {
-                    let uniqName = "";
-
-                    if (content.testimony_experience) {
-                        const { filename } = await content.testimony_experience;
-
-                        const fileType = filename.split(".")[filename.split(".").length-1].toUpperCase()
-
-                        if(fileType !== "PDF") { return new ApolloError("This file is not pdf") }
-
-                        uniqName = await savePrivateUpload(content.testimony_experience, { allowed: ["PDF"] });
-                    }
-
-                    result = await TechnicalApparatus.create({
-                        ...content,
-                        testimony_experience: uniqName,
-                        id_person: person.id
+                try {
+                    return await db.transaction(async (transaction) => {
+                        const person = await Person.create(personCreateDates(content.person), { transaction })
+                        return TechnicalApparatus.create({
+                            ...content,
+                            testimony_experience: uniqName,
+                            id_person: person.id
+                        }, { transaction })
                     })
+                } catch (writeError) {
+                    if (uniqName) await removeFile(uniqName).catch(() => {})
+                    throw writeError
                 }
-
-                return result
             } catch (error) {
-                console.log({ error })
-                // logger.error(`TechnicalApparatus.createTechnicalApparatus: ${error?.message || error}`)
-                throw new ApolloError(error)
+                // الرسالة وحدها: الخطأ كاملاً يحمل قيم الصفّ (الاسم والهاتف والرقم المدني) إلى السجلّ.
+                logger.error(`TechnicalApparatus.createTechnicalApparatus: ${error?.message || error}`)
+                throw new ApolloError(error?.message || "تعذّر حفظ عضو الجهاز الفني")
             }
         },
 
@@ -163,6 +166,12 @@ export const resolvers = {
             if (tooLong) return tooLongError(tooLong);
             keepTeam(context, content, row);
             const idPerson = row ? row.id_person : asked;
+            // تاريخ ميلادٍ في المستقبل لا يُحفظ — وسجلٌّ قديم أُرسل تاريخه كما هو لا يُسأل عنه.
+            if (content?.person?.date_birth !== undefined) {
+                const stored = await Person.findByPk(idPerson, { attributes: ["id", "date_birth"] });
+                const futureBirth = futureBirthProblem(content.person.date_birth, { stored: stored?.date_birth ?? null });
+                if (futureBirth) return new ApolloError(futureBirth, "BIRTH_DATE_IN_FUTURE");
+            }
 
             try {
 

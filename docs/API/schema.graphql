@@ -1502,7 +1502,6 @@ extend type Query {
 
 extend type Mutation {
   createPlayer(content: contentPlayer!): Player!
-  createListPlayer(content: [contentPlayer!]): [Player!] @auth(requires: user)
   updatePlayer(id: ID!, idPerson: ID!, content: contentPlayer!): statusUpdate @auth(requires: user)
   changeStatusPlayer(id: ID!, status: String!, note: String): statusUpdate @auth(requires: user)
   changeStatusPlayersBulk(ids: [ID!]!, status: String!, note: String): bulkStatusResult @auth(requires: user)

@@ -11,6 +11,9 @@
 // وتواريخ العضوية (membership_date…) ينظّفها النموذج نفسه (sanitizeDate في ClubManagement
 // وMembers وTechnicalApparatus): «Invalid Date» والفارغ null.
 
+import { formatBirthDate } from "./birthDate.mjs";
+import { muscatDate } from "./omanTime.mjs";
+
 const BROKEN = /^(invalid date|nan(-nan)*|undefined|null)$/i;
 
 /** هل هذا نصّ تاريخٍ مكسور مما تنتجه نافذة؟ («Invalid Date»، «NaN-NaN-NaN»، Date غير صالح) */
@@ -65,4 +68,25 @@ export const membershipStartProblem = (content, { creating = false } = {}) => {
         && content.membership_date !== undefined;
     if (!sent) return creating ? MEMBERSHIP_START_MISSING : null;
     return readableDate(content.membership_date) ? null : MEMBERSHIP_START_MISSING;
+};
+
+// ── تاريخ ميلادٍ في المستقبل (2026-12-30) ──
+//
+// نافذةٌ كانت تحفظ تاريخ ميلادٍ في المستقبل (اختيارٌ خاطئ في التقويم، أو سنةٌ قُلبت)، فيُحسب
+// للشخص عمرٌ سالب وفئةٌ عمرية خاطئة. يُرفض قبل أي كتابة برسالةٍ عربية — دون أن يمنع تعديل سجلٍّ
+// قديم لم يُلمس تاريخه: ما أُرسل كما هو مخزَّنٌ لا يُسأل عنه.
+
+
+export const BIRTH_IN_FUTURE = "تاريخ الميلاد في المستقبل — اختر تاريخ الميلاد الصحيح ثم احفظ";
+
+/**
+ * لماذا لا يُحفظ تاريخ الميلاد هذا — أو null. stored: المخزَّن الآن (في التعديل)؛ إن أُرسل هو نفسه
+ * لا يُسأل عنه. والفارغ والمكسور وما لا يُقرأ لا يُسأل عنها هنا (لها قواعدها أعلاه).
+ */
+export const futureBirthProblem = (sent, { stored = undefined, today = muscatDate() } = {}) => {
+    if (sent === undefined || sent === null || empty(sent) || isBrokenDate(sent)) return null;
+    const date = formatBirthDate(sent);
+    if (!date) return null;
+    if (stored !== undefined && stored !== null && formatBirthDate(stored) === date) return null;
+    return date > today ? BIRTH_IN_FUTURE : null;
 };

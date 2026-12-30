@@ -65,9 +65,8 @@ const getPName = async (Category, id) => {
                 });
                 
                 if (player && player.person) {
-                    let msg = player.person.first_name +  " " + player.person.second_name +  " " + player.person.third_name;
-                    console.log(msg)
-                    return msg
+                    // الاسم يُبنى للإشعار ولا يُطبع في السجلّ (2026-12-30).
+                    return player.person.first_name +  " " + player.person.second_name +  " " + player.person.third_name;
                 } else {
                     return "";
                 }
@@ -143,7 +142,6 @@ export const CreateNotificationTeam = async (Category , FunctionType ,id_team,id
                 break
             case "sanction":
                 let name = await getPName("player",id_Player)
-                console.log( name)
                 BodyText = " تم "+ functionType +" عقوبة على اللاعب "+  name
                 break
             case "memeber":
@@ -220,7 +218,6 @@ export const CreateNotificationMessage = async (Category , FunctionType ,id_team
                 break
             case "sanction":
                 let name = await getPName("player",id_Player)
-                console.log( name)
                 BodyText = " تم "+ functionType +" عقوبة على اللاعب "+  name
                 break
             case "memeber":
@@ -270,7 +267,6 @@ export const CreateNotificationPlayer = async (Category , FunctionType ,id_team,
     let BodyText = ''
     try {
         let team = await Team.findByPk(id_team)
-        console.log(team)
         switch (Category){
             case "player":
                 BodyText = " تم "+ functionType +" لاعب في فريق " +getPName()

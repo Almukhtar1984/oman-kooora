@@ -9,7 +9,6 @@ export * from "./useUpdateTransfer";
 export * from "./useUpdatePlayer";
 export * from "./useAllPlayersClubLoan";
 export * from "./useCreateTransfer";
-export * from "./useAddListPlayer";
 export * from "./useAddAttachmentPlayer";
 export * from "./useDeleteAttachmentPlayer";
 export * from "./useStatPlayer"

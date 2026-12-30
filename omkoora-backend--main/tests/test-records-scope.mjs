@@ -85,7 +85,7 @@ await door("changeStatusPlayersBulk: من فريقين", "mutation ($ids: [ID!]!
     { ids: ["pl-w1", "pl-a2"] }, CLUB_A);
 await door("deletePlayer: منتظر", "mutation { deletePlayer(id: \"pl-w1\") { status } }", {}, [...CLUB_A, ...TEAM_A1]);
 await door("deletePlayer: معتمد", "mutation { deletePlayer(id: \"pl-a1\") { status } }", {}, CLUB_A);
-await door("createListPlayer", "mutation { createListPlayer(content: [{id_team: \"a1\", person: {first_name: \"س\", card_number: \"lst\"}}]) { id } }", {}, OWNER);
+// createListPlayer حُذفت (2026-12-30): لا شاشة تستعملها، وكانت تطبع الملف كله في السجلّ — test-entry-doors.mjs.
 const attach = "mutation ($id: ID!, $files: [Upload!]) { addAttachmentPlayer(idPlayer: $id, attachments: $files) { id } }";
 await door("addAttachmentPlayer: لاعبٌ معتمد", attach, async () => ({ id: "pl-a1", files: [await server.upload("doc.pdf")] }), [...CLUB_A, ...TEAM_A1]);
 await door("deleteAttachmentPlayer", "mutation { deleteAttachmentPlayer(id: \"att-pl\") { status } }", {}, [...CLUB_A, ...TEAM_A1]);
