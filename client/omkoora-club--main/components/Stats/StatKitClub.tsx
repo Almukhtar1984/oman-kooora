@@ -88,8 +88,10 @@ export const DonutSummary = ({
     const items = (data || []).filter((d) => d.count > 0);
     const total = items.reduce((s, d) => s + d.count, 0);
     if (!total) return <Text size="sm" color="gray.5">لا توجد بيانات</Text>;
+    // على الهاتف تنزل الأسماء تحت الدائرة بعرضها كله: «الفريق الأولمبي» و«الفريق الأول»
+    // لا يُقصّان معاً إلى «الفريق…».
     return (
-        <Group align="center" spacing="xl" noWrap>
+        <Group align="center" spacing="xl" sx={{ flexWrap: "wrap", justifyContent: "center" }}>
             <RingProgress
                 size={150}
                 thickness={16}
@@ -104,7 +106,7 @@ export const DonutSummary = ({
                     </Center>
                 }
             />
-            <Flex direction="column" gap={8} sx={{ flex: 1 }}>
+            <Flex direction="column" gap={8} sx={{ flex: 1, minWidth: 190 }}>
                 {items.map((d, i) => (
                     <Group key={d.name} position="apart" noWrap>
                         <Group spacing={8} noWrap>

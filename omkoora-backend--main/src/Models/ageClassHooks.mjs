@@ -2,9 +2,18 @@
 // أو يعدّل تاريخ ميلاده — فلا تعود قيمةٌ يدوية تخالف عمره. والمهمة الليلية
 // (Schedule/ageClassRefresh.mjs) تنقله إلى الفئة التالية يوم يكمل سنته.
 // من لا يُفهم تاريخ ميلاده تبقى فئته كما أُرسلت.
+//
+// ولا تكتب شيئاً قبل ترحيل 2026-12-30_age_classes.sql (Helpers/ageClassSchema.mjs):
+// الـENUM القديم يرفض «buds» فيسقط إنشاء اللاعب نفسه.
+//
+// تعمل مع create وbulkCreate وupdate، وداخل معاملة: تقرأ تاريخ الميلاد بمعاملة العملية
+// نفسها (options.transaction)، فترى الشخص الذي أُنشئ قبل لحظة في المعاملة ذاتها.
 import { ageClassFromBirth } from "../Helpers/ageClass.mjs";
+import { ageClassSchema } from "../Helpers/ageClassSchema.mjs";
 
 export const installAgeClassHooks = ({ Players, Person }) => {
+    const ready = async () => (await ageClassSchema(Players.sequelize)).enum;
+
     const birthsOf = async (ids, transaction) => {
         const unique = [...new Set(ids.filter(Boolean))];
         if (!unique.length) return new Map();
@@ -20,16 +29,19 @@ export const installAgeClassHooks = ({ Players, Person }) => {
     };
 
     Players.addHook("beforeCreate", "ageClassFromBirth", async (player, options) => {
+        if (!await ready()) return;
         applyTo(player, await birthsOf([player.id_person], options?.transaction));
     });
 
     Players.addHook("beforeBulkCreate", "ageClassFromBirth", async (players, options) => {
+        if (!players?.length || !await ready()) return;
         const births = await birthsOf(players.map((p) => p.id_person), options?.transaction);
         players.forEach((p) => applyTo(p, births));
     });
 
     Players.addHook("beforeUpdate", "ageClassFromBirth", async (player, options) => {
         if (!player.changed("class") && !player.changed("id_person")) return;
+        if (!await ready()) return;
         applyTo(player, await birthsOf([player.id_person], options?.transaction));
     });
 
@@ -40,13 +52,15 @@ export const installAgeClassHooks = ({ Players, Person }) => {
         }
     });
 
+    // تغيّر عمره لا يعدّل اللاعب نفسه: silent يترك updatedAt كما هو.
     const refreshPlayersOf = async (people, transaction) => {
+        if (!people.length || !await ready()) return;
         for (const person of people) {
             const derived = ageClassFromBirth(person.date_birth);
             if (!derived) continue;
             await Players.update(
                 { class: derived },
-                { where: { id_person: person.id }, transaction, hooks: false },
+                { where: { id_person: person.id }, transaction, hooks: false, silent: true },
             );
         }
     };

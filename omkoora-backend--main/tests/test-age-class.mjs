@@ -67,5 +67,44 @@ check("صفة الاجتماع بالفئات الجديدة باسمها", ["bu
     ["البراعم", "الأشبال", "الناشئون", "الشباب", "الفريق الأولمبي", "الفريق الأول"]);
 check("والقديمة كما كانت", ["member", "manager", "young", "أمين السر"].map(roleTitle), ["عضو", "مدير الفريق", "تحت 18 سنة", "أمين السر"]);
 
+// ─── الحارس: لا كتابة قبل الترحيل ونسخة الرجوع (Helpers/ageClassSchema.mjs) ───
+const { ageClassSchema, AGE_CLASS_SNAPSHOT_TABLE } = await import("../src/Helpers/ageClassSchema.mjs");
+const fakeDb = (answers) => {
+    const db = { calls: 0, sql: [], query: async (sql, opts) => {
+        db.calls++; db.sql.push([sql, opts]);
+        const next = answers.shift();
+        if (next instanceof Error) throw next;
+        return [next];
+    } };
+    return db;
+};
+{
+    const db = fakeDb([{ enum_ready: 0, snapshot_ready: 0 }]);
+    check("قبل الترحيل: لا ENUM ولا نسخة", await ageClassSchema(db), { enum: false, snapshot: false });
+    check("ويسأل عن نسخة 2026_12_30 وعن olympic في الـENUM",
+        [db.sql[0][1].replacements.snapshot, /olympic/.test(db.sql[0][0])], ["players_class_before_age_2026_12_30", true]);
+    check("ولا يعيد السؤال في كل إنشاء لاعب", [await ageClassSchema(db), db.calls], [{ enum: false, snapshot: false }, 1]);
+}
+{
+    const db = fakeDb([{ enum_ready: 0, snapshot_ready: 0 }, { enum_ready: 1, snapshot_ready: 1 }]);
+    await ageClassSchema(db);
+    check("fresh يسأل الآن (المهمة الليلية)", await ageClassSchema(db, { fresh: true }), { enum: true, snapshot: true });
+    check("وما اكتمل لا يُسأل عنه بعدها", [await ageClassSchema(db, { fresh: true }), db.calls], [{ enum: true, snapshot: true }, 2]);
+}
+{
+    const db = fakeDb([{ enum_ready: "1", snapshot_ready: "0" }]);
+    check("الـENUM وحده (قاعدة sync محلية بلا نسخة): الـhooks تكتب، والمهمة لا", await ageClassSchema(db), { enum: true, snapshot: false });
+}
+{
+    const db = fakeDb([new Error("ECONNREFUSED")]);
+    check("قاعدةٌ لا تجيب: لا كتابة، ولا خطأ يُسقط إنشاء اللاعب", await ageClassSchema(db), { enum: false, snapshot: false });
+}
+check("اسم النسخة في الترحيل والرجوع نفسه، وبلا CREATE TABLE … SELECT (GTID)", await (async () => {
+    const fs = await import("node:fs");
+    const mig = fs.readFileSync(new URL("../deploy/sql/2026-12-30_age_classes.sql", import.meta.url), "utf8");
+    const rb = fs.readFileSync(new URL("../deploy/rollback/2026-12-30_age_classes.sql", import.meta.url), "utf8");
+    return [mig.includes(AGE_CLASS_SNAPSHOT_TABLE), rb.includes(AGE_CLASS_SNAPSHOT_TABLE), /'CREATE TABLE[^']*\bSELECT\b/i.test(mig)];
+})(), [true, true, false]);
+
 console.log(`\n${pass} نجح، ${fail} فشل`);
 process.exit(fail ? 1 : 0);

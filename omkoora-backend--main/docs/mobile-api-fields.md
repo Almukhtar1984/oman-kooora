@@ -131,6 +131,11 @@ query { globalSearch(query: "مسقط") {
   clubs { id name logo } teams { id name } players { id person { first_name card_number } } competitions { id name }
 } }
 ```
+**الفئة العمرية (`Player.class`، وأيضاً `ageCategory` أعلاه)** نصٌّ يحسبه الخادم من تاريخ الميلاد (`docs/age-classes.md`):
+`buds` البراعم · `cubs` الأشبال · `juniors` الناشئون · `youth` الشباب · `olympic` الفريق الأولمبي · `firstDegree` الفريق الأول.
+ومن لا يُفهم تاريخ ميلاده قد تبقى له قيمةٌ قديمة: `young` تحت 18 · `rookies` تحت 16 · `secondDegree` تحت 23.
+اعرض `ageLabel` كما يرسله الخادم. وقاموسٌ في التطبيق للقيم القديمة الأربع وحدها لن يجد فيه القيم الجديدة.
+
 قوائم موجودة أصلًا ✅: `allClub`, `allMembers(idTeam)`, `allMembersClub(idClub)`, `allTechnicalApparatus(idTeam)`, `allClubManagement(idClub)`, `allReservations(idStadium)`, `allEvents(idTeam)`.
 
 ---

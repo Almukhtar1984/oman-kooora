@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { AGE_CLASS_FILTER_OPTIONS, playerAgeClass } from "../../lib/helpers/ageClass";
+import { AGE_CLASS_FILTER_OPTIONS, ageFromBirth, playerAgeClass } from "../../lib/helpers/ageClass";
 import { AgeClassBadge } from "../Card/AgeClassBadge";
 
 import { useTheme } from '@table-library/react-table-library/theme';
@@ -10,13 +10,20 @@ import { usePagination } from '@table-library/react-table-library/pagination';
 import {ActionIcon, Avatar, Badge, Checkbox, Group, Menu, Pagination, Text, Tooltip} from '@mantine/core';
 import {DotsVertical, FileCertificate, Id, Printer, Upload, Paperclip, EditCircle, Trash,ChartDots,TransferOut,LockOpen} from "tabler-icons-react";
 import {Filter} from "tabler-icons-react";
-import dayjs from "dayjs";
 import {useEffect, useState} from "react";
 import { Modal } from "@mantine/core";
 import { openPrint } from "../../lib/helpers/openPrint";
 import { DataLoading, DataEmpty } from "../Loading/DataState";
 
 const mantineTheme = getTheme(DEFAULT_OPTIONS);
+
+// تاريخ الميلاد وعمره: بلا تاريخ «—»، وتاريخٌ لا يُقرأ يُعرض كما كُتب بلا عمر (لا «NaN أعوام»).
+export const birthCell = (birth?: string | null) => {
+    const text = String(birth ?? "").trim();
+    if (!text) return "—";
+    const age = ageFromBirth(text);
+    return age === null ? text : `${text} (${age} سنة)`;
+};
 
 interface Props {
     loading?: boolean;
@@ -318,7 +325,7 @@ export const PlayersTable = ({ loading, list, search, setOpenEditModal, setOpenV
                                     <Cell>{`${item?.person?.first_name} ${item?.person?.second_name} ${item?.person?.third_name} ${item?.person?.tribe}`}</Cell>
                                     <Cell>{item?.person?.phone}</Cell>
                                     <Cell>{item?.person?.card_number}</Cell>
-                                    <Cell>{item?.person?.date_birth} ({dayjs(item?.person?.date_birth).locale("ar").fromNow(true)})</Cell>
+                                    <Cell>{birthCell(item?.person?.date_birth)}</Cell>
                                     <Cell>
                                         <AgeClassBadge player={item} />
                                     </Cell>
