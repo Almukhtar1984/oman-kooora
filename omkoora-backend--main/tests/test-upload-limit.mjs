@@ -8,11 +8,13 @@
 // هنا الطريق نفسه: HTTP حقيقي، وgraphql-upload بحدّه، والمخطط الحقيقي بأبوابه. والمطلوب:
 //   1) لا سقوط: الخادم يجيب الطلب الذي بعده.
 //   2) جوابٌ مفهوم: FILE_TOO_LARGE بالعربية وبالحدّ، وباسم الملف حيث يُعرف.
-//   3) لا ملفٌ مبتور يبقى على القرص. وما في الحدّ تماماً (10,000,000 بايت) يُحفظ.
+//   3) لا ملفٌ مبتور يبقى على القرص. وأكبر ما يمرّ (9,999,999 بايت) يُحفظ كاملاً.
+//   4) وكذلك رفعٌ ينقطع في منتصفه، وطلبٌ بأكثر من عشرة ملفات، وجسم JSON فوق حدّه (خارج الرفع).
 //
 //   node tests/test-upload-limit.mjs
 
 import fs from "node:fs";
+import nodeHttp from "node:http";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -56,6 +58,8 @@ const apollo = new ApolloServer({
     csrfPrevention: false,
 });
 await apollo.start();
+// كما في app.mjs: جسم JSON بحدّه، ثم graphql-upload بحدّه.
+app.use(express.json({ limit: "2mb" }));
 app.use(graphqlUploadExpress({ maxFileSize: MAX_UPLOAD_BYTES, maxFiles: MAX_UPLOAD_FILES }));
 apollo.applyMiddleware({ app, path: "/graphql" });
 const http = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
@@ -123,6 +127,56 @@ title("والحدّ نفسه: busboy يقطع ما بلغه، فأكبر ملف�
     answer = await send("coach-a1", doors[0][2], {}, "variables.image", { bytes: MAX_UPLOAD_BYTES - 1, name: "fits.png" });
     check("9,999,999 بايت: تُحفظ الصورة كاملة", [answer.code, Boolean(answer.data?.addPersonImage?.url), filesIn(uploads).map((file) => fs.statSync(file).size)],
         [null, true, [MAX_UPLOAD_BYTES - 1]]);
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+title("رفعٌ ينقطع في منتصفه: المتصفح أُغلق أو انقطعت الشبكة");
+for (const [label, as, query, variables, filePath, name] of doors.slice(0, 3)) {
+    server.load(seed());
+    who = as;
+    const before = crashes.length;
+    const boundary = `----omk${Date.now()}`;
+    const head = [
+        `--${boundary}\r\nContent-Disposition: form-data; name="operations"\r\n\r\n${JSON.stringify({ query, variables })}\r\n`,
+        `--${boundary}\r\nContent-Disposition: form-data; name="map"\r\n\r\n${JSON.stringify({ 0: [filePath] })}\r\n`,
+        `--${boundary}\r\nContent-Disposition: form-data; name="0"; filename="${name}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+    ].join("");
+    const request = nodeHttp.request(URL, { method: "POST", headers: {
+        "content-type": `multipart/form-data; boundary=${boundary}`, "content-length": Buffer.byteLength(head) + 8_000_000 } });
+    request.on("error", () => {});
+    request.write(head);
+    request.write(Buffer.alloc(3_000_000, 0x41));
+    await sleep(200);
+    request.destroy();
+    await sleep(400);
+    // على القرص الصورة الكاملة من الفحص السابق وحدها.
+    check(`${label}: انقطع بعد 3 ميجا — لا يسقط الخادم ولا يبقى ملفٌ مبتور`,
+        [crashes.slice(before), await alive(), filesIn(uploads).map((file) => fs.statSync(file).size)], [[], true, [MAX_UPLOAD_BYTES - 1]]);
+}
+
+title("أكثر من عشرة ملفات في طلبٍ واحد");
+{
+    server.load(seed());
+    who = "coach-a1";
+    const before = crashes.length;
+    const form = new FormData();
+    const images = Array.from({ length: MAX_UPLOAD_FILES + 1 }, () => null);
+    form.append("operations", JSON.stringify({ query: doors[2][2], variables: { c: { ...doors[2][3].c, images } } }));
+    form.append("map", JSON.stringify(Object.fromEntries(images.map((_, index) => [index, [`variables.c.images.${index}`]]))));
+    images.forEach((_, index) => form.append(String(index), new Blob([Buffer.alloc(200_000, 0x41)]), `photo-${index}.jpg`));
+    let status;
+    try { status = (await fetch(URL, { method: "POST", body: form, signal: AbortSignal.timeout(8000) })).status; }
+    catch (error) { status = `NETWORK ${error?.cause?.code || error?.name}`; }
+    check("11 ملفاً: يُرفض الطلب ولا يسقط الخادم", [typeof status === "number" && status < 500, crashes.slice(before), await alive()], [true, [], true]);
+}
+
+title("وجسم JSON فوق حدّه (2 ميجا) — خارج الرفع");
+{
+    const before = crashes.length;
+    const res = await fetch(URL, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ query: "{ __typename }", variables: { pad: "x".repeat(3_000_000) } }), signal: AbortSignal.timeout(8000) });
+    check("413 ولا يسقط الخادم", [res.status, crashes.slice(before), await alive()], [413, [], true]);
 }
 
 title("formatError: ما وصل ملفوفاً يُقال بالعربية وبكوده");
