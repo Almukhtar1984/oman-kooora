@@ -5,6 +5,7 @@ import {cleanUp as stopTeamsWhoseRegistrationEnded} from "./teamRegistrationExpi
 import { sendDueReminders as remindUpcomingMeetings } from "./meetingReminders.mjs"
 import { sendDecisionNotices as remindDecisionOwners } from "./decisionReminders.mjs"
 import { openMissingMemberFlows } from "./memberFlowRepair.mjs"
+import { cleanUp as removeOldImportFiles } from "./importFilesCleanup.mjs"
 
 // A stand-by instance (started during a zero-downtime deploy) must not run the
 // nightly clean-up as well, or expired loans/sanctions get processed twice.
@@ -29,4 +30,12 @@ if (process.env.DISABLE_CRON === "true") {
         // وقرارات الاجتماعات: اقتراب الاستحقاق، والتأخير.
         remindDecisionOwners();
     });
+}
+
+// ملفات استيراد Excel الأصلية: تُحذف بعد 12 شهراً، ويبقى سجلّ الاستيراد (2026-12-30). في 03:40 بتوقيت
+// مسقط — بعيداً عن مهام منتصف الليل. ولا يُحذف إلا ما يعرفه جدول sheet_imports.
+if (process.env.DISABLE_CRON !== "true") {
+    cron.schedule('40 3 * * *', () => {
+        void removeOldImportFiles();
+    }, { timezone: 'Asia/Muscat' });
 }

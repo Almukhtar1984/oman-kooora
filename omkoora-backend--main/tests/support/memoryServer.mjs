@@ -52,11 +52,15 @@ export const memoryServer = async () => {
         // سجلّ تراجعٍ لهذه المعاملة وحدها: ما كُتب بـ{ transaction } فيها — لا ما كتبه غيرها في أثنائها
         // (استمارةٌ أو إشعارٌ يجري في الخلفية بمعاملته)، كما تعزل القاعدة المعاملات.
         transaction.__undo = [];
+        // أقفال الصفوف (findByPk/findOne بـ lock): تُفكّ حين تنتهي المعاملة، كما في القاعدة.
+        transaction.__release = [];
         try {
             return await run(transaction);
         } catch (error) {
             for (const undo of transaction.__undo.reverse()) undo();
             throw error;
+        } finally {
+            for (const release of transaction.__release) release();
         }
     };
     const { default: schema } = await load("src/Graphql/index.mjs");
@@ -84,6 +88,8 @@ export const memoryServer = async () => {
                 [Op.eq]: () => equal(value, wanted[op]), [Op.ne]: () => !equal(value, wanted[op]),
                 [Op.in]: () => holds(value, wanted[op]), [Op.notIn]: () => !holds(value, wanted[op]),
                 [Op.like]: () => like(value, wanted[op]), [Op.not]: () => !equal(value, wanted[op]),
+                // كما في القاعدة: REGEXP على NULL لا يطابق.
+                [Op.regexp]: () => value !== null && value !== undefined && new RegExp(wanted[op]).test(String(value)),
                 [Op.gt]: () => order(value, wanted[op]) > 0, [Op.gte]: () => order(value, wanted[op]) >= 0,
                 [Op.lt]: () => order(value, wanted[op]) < 0, [Op.lte]: () => order(value, wanted[op]) <= 0,
             }[op] || (() => { throw new Error(`شرطٌ لا تعرفه الذاكرة: ${String(op)}`); }))());
@@ -136,6 +142,22 @@ export const memoryServer = async () => {
         return live;
     };
 
+    // SELECT … FOR UPDATE: معاملةٌ ثانية تطلب الصف نفسه تنتظر حتى تنتهي الأولى (2026-12-30).
+    const locks = new Map();
+    const lockRows = async (name, found, options = {}) => {
+        const transaction = options.transaction;
+        if (!options.lock || !transaction?.__release) return;
+        for (const row of found) {
+            const key = `${name}:${row.id}`;
+            while (locks.has(key) && locks.get(key).owner !== transaction) await locks.get(key).done;
+            if (locks.has(key)) continue;
+            let release;
+            const done = new Promise((resolve) => { release = resolve; });
+            locks.set(key, { owner: transaction, done });
+            transaction.__release.push(() => { locks.delete(key); release(); });
+        }
+    };
+
     const known = Object.entries(models).filter(([, Model]) => Model?.rawAttributes);
     for (const [name, Model] of known) {
         const rows = (options = {}) => (tables[name] || [])
@@ -146,9 +168,16 @@ export const memoryServer = async () => {
             return row;
         };
         Object.assign(Model, {
-            findByPk: async (id, options = {}) =>
-                rows({ ...options, where: { id: id ?? "∅" } }).map((row) => instance(name, row))[0] || null,
-            findOne: async (options) => rows(options).map((row) => instance(name, row))[0] || null,
+            findByPk: async (id, options = {}) => {
+                const found = rows({ ...options, where: { id: id ?? "∅" } });
+                await lockRows(name, found, options);
+                return found.map((row) => instance(name, row))[0] || null;
+            },
+            findOne: async (options) => {
+                const found = rows(options).slice(0, 1);
+                await lockRows(name, found, options);
+                return found.map((row) => instance(name, row))[0] || null;
+            },
             findAll: async (options) => rows(options).map((row) => instance(name, row)),
             count: async (options) => rows(options).length,
             create: async (data, options) => {

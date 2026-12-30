@@ -1,6 +1,8 @@
 import { Alert, Box, Button, Group, Loader, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AlertTriangle, Check, InfoCircle, Upload, X } from "tabler-icons-react";
 import React, { useRef, useState } from "react";
+import { DateOrderChoice, SampleTable, SheetNotices } from "../Import/SheetReview";
+import { ImportHistory } from "../Import/ImportHistory";
 import Modal, { Props as ModalProps } from "./Modal";
 import useStore from "../../store/useStore";
 import { Dropzone, MS_EXCEL_MIME_TYPE } from "@mantine/dropzone";
@@ -34,18 +36,24 @@ export const UploadAssemblyBySheetModal = ({ opened, onClose, onImported, ...pro
   const [plan, setPlan] = useState<any | null>(null);
   const [done, setDone] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // ترتيب التواريخ المكتوبة نصّاً — يُسأل حين تدلّ تواريخ الملف على شهر/يوم (2026-12-30).
+  const [dateOrder, setDateOrder] = useState<string | null>(null);
   const openRef = useRef<() => void>(null);
+  // ضغطتان على «تنفيذ» لا ترسلان مرّتين.
+  const busy = useRef(false);
 
   const [uploadAssemblySheet, { loading }] = useUploadAssemblySheet();
 
-  const reset = () => { setFile(null); setPlan(null); setDone(false); setErrorMsg(null); };
+  const reset = () => { setFile(null); setPlan(null); setDone(false); setErrorMsg(null); setDateOrder(null); };
   const closeModal = () => { reset(); onClose(); };
 
-  const send = async (chosen: File, dryRun: boolean) => {
+  const send = async (chosen: File, dryRun: boolean, order: string | null = dateOrder) => {
     setErrorMsg(null);
     if (!idClub) { setErrorMsg("تعذّر تحديد النادي"); return; }
+    if (busy.current) return;
+    busy.current = true;
     try {
-      const { data } = await uploadAssemblySheet({ variables: { idClub, file: chosen, dryRun } });
+      const { data } = await uploadAssemblySheet({ variables: { idClub, file: chosen, dryRun, dateOrder: order } });
       setPlan(data?.uploadAssemblySheet);
       setDone(!dryRun);
       if (!dryRun) {
@@ -54,17 +62,25 @@ export const UploadAssemblyBySheetModal = ({ opened, onClose, onImported, ...pro
       }
     } catch (e: any) {
       setErrorMsg(e?.graphQLErrors?.[0]?.message || "تعذّر رفع الملف — تحقق من اتصالك وحاول مرة أخرى");
+    } finally {
+      busy.current = false;
     }
+  };
+
+  const chooseOrder = (order: string) => {
+    setDateOrder(order);
+    if (file) void send(file, true, order);
   };
 
   const choose = (files: File[]) => {
     if (!files[0]) return;
     reset();
     setFile(files[0]);
-    void send(files[0], true);
+    void send(files[0], true, null);
   };
 
   const writes = plan ? plan.created + (plan.updated || 0) : 0;
+  const needsOrder = Boolean(plan?.dateOrderNeeded) && !dateOrder;
   const issues: any[] = plan?.issues || [];
   const confirmLabel = !plan || !writes ? "تنفيذ"
     : [plan.created ? `إضافة ${plan.created}` : "", plan.updated ? `تحديث ${plan.updated}` : ""].filter(Boolean).join(" و");
@@ -82,8 +98,8 @@ export const UploadAssemblyBySheetModal = ({ opened, onClose, onImported, ...pro
               {done ? "إغلاق" : "إلغاء"}
             </Button>
             {!done && (
-              <Button rightIcon={<Check size={15} />} onClick={() => file && send(file, false)} loading={loading && !!plan} disabled={!plan || !writes || loading}>
-                {confirmLabel}
+              <Button rightIcon={<Check size={15} />} onClick={() => file && send(file, false)} loading={loading && !!plan} disabled={!plan || !writes || loading || needsOrder}>
+                {needsOrder ? "اختر ترتيب التاريخ أولاً" : confirmLabel}
               </Button>
             )}
           </Group>
@@ -143,6 +159,11 @@ export const UploadAssemblyBySheetModal = ({ opened, onClose, onImported, ...pro
               <Figure label="بلا تغيير" value={plan.unchanged || 0} color="gray.7" />
               <Figure label="لا يُطبَّق" value={plan.skipped} color="orange.7" />
             </SimpleGrid>
+            <SheetNotices notices={plan.notices} />
+            {!done && plan.dateOrderNeeded ? (
+              <DateOrderChoice question={plan.dateOrderQuestion} value={dateOrder} onChange={chooseOrder} disabled={loading} />
+            ) : null}
+            {!done ? <SampleTable sample={plan.sample} /> : null}
             {plan.changedFields?.length ? (
               <Text size="sm" color="gray.7">
                 ما يتغيّر في الموجودين: {plan.changedFields.map((f: any) => `${f.label} (${f.count})`).join("، ")}
@@ -181,6 +202,7 @@ export const UploadAssemblyBySheetModal = ({ opened, onClose, onImported, ...pro
             ) : null}
           </Stack>
         )}
+        {opened && !plan ? <ImportHistory kind="members" /> : null}
       </Stack>
     </Modal>
   );

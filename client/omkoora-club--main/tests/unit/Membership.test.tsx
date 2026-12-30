@@ -18,6 +18,7 @@ vi.mock("../../graphql", () => ({
     useClubMembershipExport: () => [h.exportRows],
     useAddClubPeopleToAssembly: () => [h.addPeople, { loading: false }],
     useUploadAssemblySheet: () => [h.upload, { loading: false }],
+    useSheetImports: () => ({ data: { sheetImports: [] } }),
     useOpenTransferMembership: () => [h.openMembership, { loading: false }],
     useClubFormerMembers: () => [h.loadFormer, { data: { allAssemblyClub: h.former }, loading: false }],
     // «الرقم التالي» (NextNumber.test يختبره): هنا يظهر فقط.
@@ -100,6 +101,27 @@ describe("العضوية الموحّدة", () => {
         await screen.findByText("تم الاستيراد");
         expect(h.upload.mock.calls[1][0].variables.dryRun).toBe(false);
     });
+
+    // على قواعد ملف اللاعبين (2026-12-30): أول الصفوف كما قرأها النظام، وسؤال ترتيب التاريخ.
+    it("الاستيراد: أول الصفوف باسم الشهر، وترتيب التاريخ يُسأل قبل التأكيد", async () => {
+        h.upload.mockImplementation(({ variables }: any) => Promise.resolve({ data: { uploadAssemblySheet: {
+            dryRun: variables.dryRun, created: 1, updated: 0, unchanged: 0, skipped: 0, totalRows: 1, message: "تم", changedFields: [],
+            issues: [], issuesTotal: 0, notices: [], dateOrderNeeded: true, dateOrder: variables.dateOrder ?? null,
+            dateOrderQuestion: "في عمود تاريخ الميلاد تواريخ مكتوبة شهراً ثم يوماً («3/25/1990») — اختر كيف كُتبت تواريخ الملف",
+            sample: [{ line: 2, name: "عضو تجربة", civil: "73000101", birth: variables.dateOrder === "mdy" ? "25 مارس 1990" : null, birthNote: null, phone: null }],
+        } } }));
+        show();
+        fireEvent.click(screen.getByRole("button", { name: "استيراد من إكسل" }));
+        fireEvent.click(await screen.findByText("أفلت الملف"));
+        await screen.findByTestId("date-order");
+        expect(screen.getByRole("button", { name: "اختر ترتيب التاريخ أولاً" })).toBeDisabled();
+        fireEvent.click(screen.getByLabelText("شهر/يوم/سنة (3/25/2008)"));
+        await waitFor(() => expect(h.upload.mock.calls[1][0].variables).toMatchObject({ dryRun: true, dateOrder: "mdy" }));
+        expect(await screen.findByText("25 مارس 1990")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "إضافة 1" }));
+        await screen.findByText("تم الاستيراد");
+        expect(h.upload.mock.calls[2][0].variables).toMatchObject({ dryRun: false, dateOrder: "mdy" });
+    }, 15000);  // ثلاث جولات (معاينة، معاينة بالترتيب، كتابة): أبطأ من غيره حين يكون الجهاز مشغولاً
 
     it("من لا يملك الإضافة لا يرى الاستيراد، ويبقى له التصدير", () => {
         h.user = { person: { clubManagement: { role: "2", club: { id: "c1" } } }, permission: { assembly: "1" } };

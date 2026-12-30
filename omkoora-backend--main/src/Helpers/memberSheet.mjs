@@ -12,9 +12,20 @@
 //   — الخانة الفارغة لا تمحو شيئاً، والعمود الغائب كذلك.
 //   — رقم العضوية لا يتغيّر أبداً، والرقم المدني المسجَّل لا يُستبدل من ملف.
 
+//
+// وعلى قواعد ملف اللاعبين (sheetImport.mjs، 2026-12-30): الرقم المدني بأرقامٍ إنجليزية بلا فواصل،
+// وفيه حروف يُتخطّى صفّه؛ والهاتف موحَّداً؛ وتاريخ ميلادٍ في المستقبل أو بعمرٍ غير معقول لا يُكتب؛
+// وتواريخ نصّية شهراً/يوماً يُسأل عن ترتيبها؛ وأوراقٌ أخرى فيها بيانات يُنبَّه إليها؛ وCSV بترميز
+// windows-1256 يُقرأ صحيحاً.
+
 import xlsx from "xlsx";
 import { earnsNumber, parseMembershipNumber } from "./membershipNumber.mjs";
 import { FIELD_LABELS as COLUMN_LABELS, charCount, letters } from "./fieldLimits.mjs";
+import {
+    DAY_FIRST, MONTH_FIRST, UNREADABLE_ENCODING, arabicDate, birthVerdict, civilKey, dateOrderEvidence, dateOrderQuestion,
+    isYearOnly, openBook, orderedDateText, otherSheetsNotice, readCivil, readPhone, yearOnlyNotice,
+} from "./sheetImport.mjs";
+import { muscatDate } from "./omanTime.mjs";
 
 const toAsciiDigits = (text) => String(text ?? "")
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
@@ -155,16 +166,15 @@ const cellText = (cell, date1904) => {
  * نصوصاً كما كُتبت، وline رقم الصف كما يراه المستخدم في Excel.
  * يرمي Error برسالة عربية حين لا يُقرأ الملف.
  */
-export const readMemberSheet = (buffer) => {
-    let workbook;
+export const readMemberFile = (buffer) => {
+    let book;
     try {
-        workbook = xlsx.read(buffer, { type: "buffer", cellNF: true });
-    } catch {
-        throw new Error("تعذّر قراءة الملف — ارفع ملف Excel بصيغة ‎.xlsx أو ‎.xls");
+        book = openBook(buffer);
+    } catch (error) {
+        throw new Error(error?.message === UNREADABLE_ENCODING ? UNREADABLE_ENCODING : "تعذّر قراءة الملف — ارفع ملف Excel بصيغة ‎.xlsx أو ‎.xls");
     }
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const { sheet, date1904 } = book;
     if (!sheet?.["!ref"]) throw new Error("الملف فارغ");
-    const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
     const range = xlsx.utils.decode_range(sheet["!ref"]);
 
     const textRow = (r) => {
@@ -188,10 +198,23 @@ export const readMemberSheet = (buffer) => {
         const row = Object.fromEntries(Object.entries(at).map(([key, index]) => [key, index >= 0 ? cells[index] : ""]));
         if (row.name || row.number || row.card) rows.push({ line: r + 1, ...row });
     }
-    return rows;
+    return { rows, sheetName: book.sheetName, otherSheets: book.otherSheets, encoding: book.encoding };
 };
 
+/** صفوف الملف وحدها (readMemberFile). */
+export const readMemberSheet = (buffer) => readMemberFile(buffer).rows;
+
+/**
+ * هل تدلّ التواريخ المكتوبة نصّاً في الملف على شهر/يوم؟ خانة التاريخ الحقيقية تُقرأ «سنة-شهر-يوم»
+ * (cellText) فلا تدخل في الحساب؛ والنصّ «3/25/2008» يدخل.
+ */
+export const memberDateEvidence = (rows = []) =>
+    dateOrderEvidence(rows.flatMap((row) => [row.birth, row.joined, row.subscribed]).filter(Boolean));
+
 // ── الخطة ────────────────────────────────────────────────────────────────
+
+// أول الصفوف كما قرأها النظام — في المعاينة.
+const SAMPLE_ROWS = 10;
 
 const PARTS = ["first_name", "second_name", "third_name", "tribe"];
 const FIELD_LABELS = {
@@ -199,8 +222,9 @@ const FIELD_LABELS = {
     type: "نوع العضوية", membership_date: "تاريخ الانتساب", subscription_date: "تاريخ الاشتراك", gender: "الجنس",
 };
 
-const cardKey = (value) => toAsciiDigits(value).replace(/\s+/g, "").trim();
-const isCard = (card) => /^[A-Za-z0-9/-]{4,20}$/.test(card);
+// الرقم المدني كما يُقارَن ويُحفظ (sheetImport.civilKey): أرقامٌ إنجليزية بلا مسافاتٍ ولا فواصل —
+// للملف وللمخزَّن معاً، فيُعرف العضو المخزَّن رقمه بأرقامٍ عربية أو بمسافات.
+const cardKey = (value) => civilKey(value);
 
 const fullName = (member) => squeeze(PARTS.map((part) => member[part] || "").join(" "));
 /** الاسم كما يُقارَن شخصاً بشخص: «أحمد» و«احمد» واحد، و«بن» لا تفرّق. */
@@ -231,21 +255,28 @@ const nameParts = (name, member) => {
 
 const YEAR_ONLY = /^(\d{2}|\d{4})$/;
 
-/** ما في الصف من حقول، مقروءةً — وما لم يُقرأ منها. */
-const readFields = (row) => {
+/** ما في الصف من حقول، مقروءةً — وما لم يُقرأ منها، وما يُنبَّه إليه. */
+const readFields = (row, { order = DAY_FIRST, today = muscatDate() } = {}) => {
     const unread = [];
+    const notes = [];
     const date = (raw, label) => {
         if (!raw) return null;
-        const value = toDateOnly(raw);
+        const value = toDateOnly(orderedDateText(raw, order));
         if (!value) unread.push(label);
         return value;
     };
     const gender = row.gender ? GENDERS[squeeze(row.gender).toLowerCase()] || null : null;
     if (row.gender && !gender) unread.push(FIELD_LABELS.gender);
+    // تاريخ ميلادٍ في المستقبل أو بعمرٍ غير معقول لا يُكتب (2026-12-30).
+    const verdict = birthVerdict(date(row.birth, FIELD_LABELS.date_birth), { today });
+    if (verdict.warning) notes.push(verdict.warning);
+    const phone = readPhone(row.phone, { max: 20 });
+    if (phone.warning) notes.push(phone.warning);
     return {
+        notes,
         fields: {
-            phone: cleanPhone(row.phone),
-            date_birth: date(row.birth, FIELD_LABELS.date_birth),
+            phone: phone.value,
+            date_birth: verdict.birth,
             type: normMemberType(row.type),
             membership_date: date(row.joined, FIELD_LABELS.membership_date),
             subscription_date: date(row.subscribed, FIELD_LABELS.subscription_date),
@@ -298,7 +329,11 @@ const changesFor = (member, row, { fields, yearOnly }) => {
  *   issues: { line:number, name:string, message:string, skipped:boolean }[],
  * }}
  */
-export const planMemberSheet = ({ rows = [], members = [], former = new Set(), held = new Set() } = {}) => {
+export const planMemberSheet = ({
+    rows = [], members = [], former = new Set(), held = new Set(), dateOrder = null, today = muscatDate(), sheet = null,
+} = {}) => {
+    const order = dateOrder === MONTH_FIRST ? MONTH_FIRST : DAY_FIRST;
+    const evidence = memberDateEvidence(rows);
     const byCard = new Map(), byNumber = new Map(), byName = new Map();
     // الحيّ يسبق المحذوف: من حُذف ثم أُعيد تسجيله يُحدَّث سجلّه الحيّ.
     [...members].sort((a, b) => Number(Boolean(a.deleted)) - Number(Boolean(b.deleted))).forEach((member) => {
@@ -310,7 +345,12 @@ export const planMemberSheet = ({ rows = [], members = [], former = new Set(), h
         if (!member.deleted && !member.left && name) byName.set(name, [...(byName.get(name) || []), member]);
     });
 
-    const plan = { create: [], update: [], unchanged: 0, issues: [] };
+    const plan = {
+        create: [], update: [], unchanged: 0, issues: [], sample: [],
+        sheetName: sheet?.sheetName ?? null,
+        notices: [otherSheetsNotice(sheet?.sheetName, sheet?.otherSheets)].filter(Boolean),
+        dateOrder: { needed: evidence.needed, question: dateOrderQuestion(evidence), chosen: dateOrder || null },
+    };
     const counts = new Map();
     const cardLine = new Map(), numberLine = new Map(), memberLine = new Map();
 
@@ -319,8 +359,19 @@ export const planMemberSheet = ({ rows = [], members = [], former = new Set(), h
         const note = (message) => plan.issues.push({ line: row.line, name, message, skipped: false });
         const skip = (message) => plan.issues.push({ line: row.line, name, message, skipped: true });
 
-        let card = cardKey(row.card);
-        if (card && !isCard(card)) { note("الرقم المدني غير صالح — لم يُحفظ"); card = ""; }
+        // الرقم المدني فيه حروف: الصف لا يُطبَّق (كان يُطبَّق بلا رقمه). وطولٌ غير معتاد تنبيه.
+        const civil = readCivil(row.card);
+        const card = civil.key;
+        const read = readFields(row, { order, today });
+        if (plan.sample.length < SAMPLE_ROWS) {
+            plan.sample.push({
+                line: row.line, name, civil: card || null, phone: read.fields.phone,
+                birth: read.fields.date_birth ? arabicDate(read.fields.date_birth) : null,
+                birthNote: read.notes.find((text) => /الميلاد|هجرية|العمر/.test(text)) || null,
+            });
+        }
+        if (civil.reject) return skip(civil.reject);
+        if (civil.warning) note(civil.warning);
         let number = parseMembershipNumber(row.number);
         if (number === false) { note("رقم العضوية غير صالح (أرقامٌ، ستّ خانات على الأكثر) — لم يُؤخذ به"); number = null; }
         if (number && former.has(number) && !byNumber.has(number)) {
@@ -347,8 +398,9 @@ export const planMemberSheet = ({ rows = [], members = [], former = new Set(), h
             member = ofNumber;
         }
 
-        const read = readFields(row);
         if (read.unread.length) note(`لم يُقرأ: ${read.unread.join("، ")} — ${member ? "بقي كما هو" : "تُرك فارغاً"}`);
+        read.notes.forEach((text) => note(text));
+        if (!member && read.fields.date_birth && isYearOnly(row.birth)) note(yearOnlyNotice(read.fields.date_birth));
 
         if (member) {
             if (member.deleted) return skip("عضوٌ محذوف من العضوية — أضفه من «إضافة عضو» إن أردت إعادته");

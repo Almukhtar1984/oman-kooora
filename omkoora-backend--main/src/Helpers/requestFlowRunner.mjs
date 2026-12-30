@@ -95,12 +95,16 @@ export const openFlow = async ({
     fee_waived = false, quiet = false,
     // معاملة المستدعي (2026-12-29): الطلب وسجلّه يُكتبان معاً أو لا يُكتب شيء — كان عضوٌ يُكتب
     // «بانتظار النادي» بلا طلبٍ يراه النادي. داخلها يرمي الخطأ (فتُلغى المعاملة) بدل أن يُبتلع،
-    // ولا تُولَّد الاستمارة: يولّدها المستدعي بعد الالتزام. وللطلب «المقدَّم» وحده.
+    // ولا تُولَّد الاستمارة: يولّدها المستدعي بعد الالتزام. وللطلب «المقدَّم» وحده — أو المعتمد
+    // سلفاً المعفى بلا إشعار (استيراد النادي من Excel في معاملته، 2026-12-30): لا مطالبة له ولا إعلان.
     transaction = null,
 }) => {
     const inside = transaction ? { transaction } : undefined;
     try {
-        if (transaction && stage !== SUBMITTED) throw new Error("openFlow: a transaction opens a submitted flow only");
+        const importedApproved = stage === APPROVED && fee_waived && quiet;
+        if (transaction && stage !== SUBMITTED && !importedApproved) {
+            throw new Error("openFlow: a transaction opens a submitted (or imported approved) flow only");
+        }
         if (!requestTypeInfo(request_type) || !entity_type || !entity_id) return null;
 
         const existing = await RequestFlow.findOne({ where: { entity_type, entity_id }, ...inside });
@@ -117,6 +121,10 @@ export const openFlow = async ({
         if (!transaction) void syncFlowForms(flow, { opening: true });
         // طلبٌ فتحه النادي بنفسه يبدأ «مقبولاً مبدئياً»، فسجلّه يتبعه من الآن،
         // ويُخبَر الفريق الذي سيسدّد — وبسعر النادي يُطالَب فوراً (autoBillAmount).
+        if (stage !== SUBMITTED && transaction) {
+            await mirrorLegacy(flow, { transaction });
+            return flow;
+        }
         if (stage !== SUBMITTED) {
             await mirrorLegacy(flow);
             const amount = await autoBillAmount(flow);
@@ -136,15 +144,17 @@ export const openFlow = async ({
 };
 
 /** يكتب الحالة القديمة في سجلّ الطلب نفسه — إن كانت لنوعه حالة تُكتب. */
-const mirrorLegacy = async (flow) => {
+// وداخل معاملة المستدعي يُكتب فيها، ويرمي الخطأ فتُلغى كلها.
+const mirrorLegacy = async (flow, { transaction = null } = {}) => {
     try {
         const status = legacyStatusFor(flow.entity_type, flow.stage);
         if (!status) return;
         const Model = ENTITY_MODELS[flow.entity_type];
         if (!Model) return;
-        await Model.update({ status }, { where: { id: flow.entity_id } });
+        await Model.update({ status }, { where: { id: flow.entity_id }, ...(transaction ? { transaction } : {}) });
     } catch (error) {
         logger.error(`requestFlow.mirrorLegacy: ${error?.message || error}`);
+        if (transaction) throw error;
     }
 };
 

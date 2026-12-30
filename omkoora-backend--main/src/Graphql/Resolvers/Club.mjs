@@ -8,7 +8,7 @@ import logger from "../../Config/logger.mjs";
 import db from "../../Config/DBContact.mjs";
 import {
     Club, ClubManagement, Members, Person, Team, User, Players, Assembly,
-    TechnicalApparatus, ParticipatingPlayers, ScorerMatch,
+    TechnicalApparatus, ParticipatingPlayers, ScorerMatch, SheetImport, SheetImportEntry,
 } from '../../Models/index.mjs';
 import {createWriteStream} from "fs";
 import {
@@ -32,16 +32,17 @@ const storedModules = async (club) => {
     return row?.disabled_modules ?? null;
 };
 import {pickHeadCoach} from "../../Helpers/staffRoles.mjs";
-import { addPlayerRefusal, openFlow } from "../../Helpers/requestFlowRunner.mjs";
+import { addPlayerRefusal } from "../../Helpers/requestFlowRunner.mjs";
 import { assertTeamInCallerClub, callerClubId, callerTeamId } from "../../Helpers/clubScope.mjs";
 import { CLUB, SUPER_ADMIN, TEAM, assertRole, forbid } from "../../Helpers/accessScope.mjs";
 import { clubBulkProblem } from "../../Helpers/memberAccess.mjs";
 import { allocateMembershipNumbers, lockCounter, renumberGuards } from "../../Helpers/membershipNumber.mjs";
-import { readPlayerSheet, repairedBirth } from "../../Helpers/playerSheet.mjs";
-import {
-    cleanPhone, findHeaderCol, longNamePart, planMemberSheet, readMemberSheet, splitArabicName,
-} from "../../Helpers/memberSheet.mjs";
-import { APPROVED, openingStage } from "../../Helpers/requestFlow.mjs";
+import { memberDateEvidence, planMemberSheet, readMemberFile } from "../../Helpers/memberSheet.mjs";
+import { planPlayerImport, playersSheetResult, readPlayerFile } from "../../Helpers/playerImport.mjs";
+import { gatherPlayerContext, lockTeam, writePlayerPlan } from "../../Helpers/playerImportRun.mjs";
+import { DATE_ORDERS, DATE_ORDER_MISSING } from "../../Helpers/sheetImport.mjs";
+import { dropImportFile, purgeOldImportFiles, storeImportFile } from "../../Helpers/importLog.mjs";
+import { syncFlowForms } from "../../Helpers/eFormDocuments.mjs";
 import {__dirname} from "../../app.mjs";
 import { readUploadBuffer, writeUpload } from "../../Helpers/uploadLimits.mjs";
 
@@ -101,6 +102,43 @@ const {Op, col} = sequelize;
 export const resolvers = {
     Query: {
         clubModulePresets: () => MODULE_PRESETS,
+
+        // سجلّ استيراد ملفات Excel وملفاتها الأصلية (2026-12-30): للسوبر أدمن، وللنادي في ناديه وحده.
+        // الملف برابطٍ موقّع (@privateFile)، ويُحذف بعد 12 شهراً ويبقى السجلّ.
+        sheetImports: async (obj, { idClub, idTeam, kind, limit }, context) => {
+            const role = assertRole(context, [SUPER_ADMIN, CLUB], "سجلّ الاستيراد للنادي والسوبر أدمن");
+            const where = {};
+            if (role === CLUB) {
+                const own = await callerClubId(context);
+                if (!own) forbid("حسابك غير مرتبط بنادٍ");
+                if (idClub && String(idClub) !== String(own)) forbid("سجلّ الاستيراد لناديك وحده");
+                where.id_club = own;
+            } else if (idClub) where.id_club = idClub;
+            if (idTeam) where.id_team = idTeam;
+            if (kind) where.kind = kind;
+            const rows = await SheetImport.findAll({
+                where, order: [["createdAt", "DESC"]], limit: Math.min(Math.max(Number(limit) || 20, 1), 100),
+            });
+            const teamIds = [...new Set(rows.map((row) => row.id_team).filter(Boolean))];
+            const userIds = [...new Set(rows.map((row) => row.id_user).filter(Boolean))];
+            const [teams, users] = await Promise.all([
+                teamIds.length ? Team.findAll({ where: { id: { [Op.in]: teamIds } }, attributes: ["id", "name"], paranoid: false }) : [],
+                userIds.length ? User.findAll({ where: { id: { [Op.in]: userIds } }, attributes: ["id", "id_person"] }) : [],
+            ]);
+            const personIds = users.map((u) => u.id_person).filter(Boolean);
+            const people = personIds.length
+                ? await Person.findAll({ where: { id: { [Op.in]: personIds } }, attributes: ["id", "first_name", "second_name", "third_name", "tribe"], paranoid: false })
+                : [];
+            const teamName = new Map(teams.map((team) => [team.id, team.name]));
+            const personOf = new Map(people.map((person) => [person.id, person]));
+            const userName = new Map(users.map((u) => [u.id, fullName(personOf.get(u.id_person))]));
+            return rows.map((row) => ({
+                ...row.get({ plain: true }),
+                file: row.stored_file,
+                team_name: teamName.get(row.id_team) || null,
+                uploaded_by: userName.get(row.id_user) || null,
+            }));
+        },
 
         club: async (obj, {id}, context, info) =>  {
             try {
@@ -267,74 +305,22 @@ export const resolvers = {
             }
         },
 
-uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
+uploadPlayersSheet: async (obj, { file, teamId, dryRun, dateOrder }, context, info) => {
   // الملف يُدخل لاعبين بأرقامهم المدنية: لأصحاب الفرق وحدهم. وأيّ فريقٍ لمن، أدناه.
   const importer = assertRole(context, [SUPER_ADMIN, CLUB, TEAM], "استيراد اللاعبين ليس من صلاحيات حسابك");
   if (importer !== SUPER_ADMIN && !(await callerClubId(context))) forbid("حسابك غير مرتبط بنادٍ أو فريق");
 
+  let storedFile = null;
   try {
     const { user, isAuth } = context;
     if (!isAuth || !user) throw new ApolloError("Authentication required", "UNAUTHENTICATED");
     if (!file) throw new ApolloError("لم يتم رفع أي ملف", "NO_FILE");
     if (!teamId) throw new ApolloError("لم يتم اختيار الفريق", "NO_TEAM");
-
-    const { createReadStream, filename } = await file;
-    const buffer = await readUploadBuffer(createReadStream(), { name: filename });
-
-    // خانة تاريخ الميلاد من قيمتها: عرض Excel القصير «3/25/08» كان يُقرأ يوماً/شهراً
-    // فيُحفظ فارغاً أو مقلوباً (Helpers/playerSheet.mjs). وما سواها كما كان.
-    const { rows, birthAt, lineAt } = readPlayerSheet(buffer);
-
-    // Locate the header row (must contain a name column of some kind).
-    let headerIdx = -1;
-    for (let i = 0; i < Math.min(rows.length, 15); i++) {
-      const r = (rows[i] || []).map((c) => ("" + (c ?? "")).trim());
-      if (r.includes("الاسم") || r.includes("اسم العضو") || r.includes("الاسم الكامل") || r.includes("الاسم الأول")) { headerIdx = i; break; }
-    }
-    if (headerIdx === -1) throw new ApolloError('لم يتم العثور على صف العناوين (يجب أن يحتوي عمود "الاسم").', "NO_HEADER");
-    const header = (rows[headerIdx] || []).map((c) => ("" + (c ?? "")).trim());
-
-    const idxFull   = findHeaderCol(header, ["الاسم", "اسم العضو", "الاسم الكامل"]);
-    const idxFirst  = findHeaderCol(header, ["الاسم الأول"]);
-    const idxSecond = findHeaderCol(header, ["الاسم الثاني"]);
-    const idxThird  = findHeaderCol(header, ["الاسم الثالث"]);
-    const idxTribe  = findHeaderCol(header, ["القبيلة"]);
-    const idxCivil  = findHeaderCol(header, ["الرقم المدني"]);
-    const idxBirth  = findHeaderCol(header, ["تاريخ الميلاد"]);
-    const idxPhone  = findHeaderCol(header, ["رقم الهاتف", "الهاتف", "رقم الاتف", "الجوال", "رقم الجوال"]);
-    if (idxFull === -1 && idxFirst === -1) throw new ApolloError('لم يتم العثور على عمود "الاسم" في الملف.', "NO_NAME_COL");
-
-    const cap = (v, n) => ("" + (v ?? "")).trim().slice(0, n);
-    const val = (row, idx) => (idx >= 0 && row[idx] !== undefined && row[idx] !== null ? ("" + row[idx]).trim() : "");
-
-    // Rows with no civil id can't be deduped by card_number, so match them on the
-    // full name of the players already in this team — otherwise re-importing the
-    // same file creates a fresh copy of every id-less row.
-    const nameKey = (a, b, c, d) =>
-      [a, b, c, d].map((x) => ("" + (x ?? "")).replace(/\s+/g, " ").trim()).join("|");
-    const teamPlayers = await Players.findAll({
-      where: { id_team: teamId },
-      include: { model: Person, required: true },
-    });
-    const existingNames = new Set(
-      teamPlayers
-        .filter((p) => !p.person?.card_number)
-        .map((p) => nameKey(p.person?.first_name, p.person?.second_name, p.person?.third_name, p.person?.tribe))
-    );
-
-    // من يستورد يقرّر الطريق:
-    // - النادي (أو السوبر أدمن) يرفع لاعبين مسجّلين عنده أصلاً — أنديةٌ تنضمّ
-    //   ولاعبوها مقبولون منذ سنين. فهم مقبولون مباشرة، معفَون من الرسوم، بلا طلبٍ
-    //   يعود إلى النادي نفسه: «إذا رفعنا بالأكسل يكون تم القبول» (العميل،
-    //   2026-12-04). والخطّ يُكتب معتمداً، فيُعرف من أين جاء اللاعب.
-    // - الفريق يستورد طلباتٍ على الطريق كغيرها، والنادي يقرّر.
-    const byClub = user.role === "2";
-    const byOwner = user.role === "1";
-    const acceptsDirectly = byClub || byOwner;
+    if (dateOrder && !DATE_ORDERS.includes(dateOrder)) throw new ApolloError("ترتيب التاريخ غير معروف", "BAD_DATE_ORDER");
 
     // الملف يدخل فريقاً من فرق نادي المستورِد — والفريق يستورد إلى نفسه وحده —
     // ومن الباب نفسه الذي تُغلقه إضافة اللاعبين: فريقٌ لم يُعتمد تسجيله لا يُملأ
-    // بملف ما دام لا يُملأ لاعباً لاعباً.
+    // بملف ما دام لا يُملأ لاعباً لاعباً. (قبل قراءة الملف: المعاينة لا تكشف لغير صاحبه شيئاً.)
     try {
       await assertTeamInCallerClub(context, teamId);
     } catch (e) {
@@ -345,115 +331,71 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
       throw new ApolloError("يستورد الفريق اللاعبين إلى فريقه هو", "TEAM_NOT_YOURS");
     }
     const team = await Team.findByPk(teamId, { attributes: ["id", "id_club", "enableAddPlayer"] });
+    if (!team) throw new ApolloError("الفريق غير موجود", "NO_TEAM");
     const refusal = await addPlayerRefusal(team);
     if (refusal) throw new ApolloError(refusal, "ADD_PLAYER_DISABLED");
 
-    // Skip civil ids already present so re-runs don't duplicate people.
-    let created = 0, duplicates = 0, failed = 0, total = 0;
-    // صفٌّ فيه جزءٌ من الاسم أطول من عموده لا يُضاف، ويُقال رقمه وسببه: كان يُقصّ بصمت (2026-12-30).
-    let tooLong = 0;
-    const tooLongRows = [];
-    // birthUnread: خانة ميلاد مكتوبة لا تُقرأ (تُحفظ فارغة). birthUpdated: لاعبٌ في هذا
-    // الفريق أصلح الملفُ تاريخه (كان فارغاً أو مقلوب اليوم والشهر).
-    let birthUnread = 0, birthUpdated = 0, membersBirthUpdated = 0;
-
-    for (let i = headerIdx + 1; i < rows.length; i++) {
-      const row = rows[i] || [];
-      // Resolve name parts: prefer explicit split columns, else split the full name.
-      let first_name, second_name, third_name, tribe;
-      if (idxFirst >= 0) {
-        first_name = val(row, idxFirst); second_name = val(row, idxSecond);
-        third_name = val(row, idxThird); tribe = val(row, idxTribe);
-      } else {
-        [first_name, second_name, third_name, tribe] = splitArabicName(val(row, idxFull));
-      }
-      const civil = cap(val(row, idxCivil), 50) || null;
-      if (!first_name && !civil) continue; // empty row
-      total++;
-      const { text: birthText, birth, fromValue } = birthAt(i, idxBirth);
-      if (birthText && !birth) birthUnread++;
-
-      if (civil) {
-        const exists = await Person.findOne({ where: { card_number: civil } });
-        if (exists) {
-          duplicates++;
-          // إعادة رفع الملف تصلح تاريخاً أفسده الخلل — للاعبٍ في هذا الفريق وحده، وسجلّ
-          // عضويته في نادي الفريق بالشرط نفسه. لاعبٌ في فريقٍ آخر لا يُلمس.
-          const inTeam = birth && await Players.findOne({ where: { id_person: exists.id, id_team: teamId } });
-          if (inTeam) {
-            // المقلوب يُصحَّح من خانة تاريخٍ حقيقية وحدها؛ والنصّ يملأ الفارغ فقط.
-            const fixed = repairedBirth(exists.date_birth, birth, { fromValue });
-            if (fixed) { await exists.update({ date_birth: fixed }); birthUpdated++; }
-            if ((fixed || String(exists.date_birth ?? "").trim()) === birth && team?.id_club) {
-              const members = await Assembly.findAll({ where: { card_number: civil, id_club: team.id_club } });
-              for (const member of members) {
-                const memberFixed = repairedBirth(member.date_birth, birth, { fromValue });
-                if (memberFixed) { await member.update({ date_birth: memberFixed }); membersBirthUpdated++; }
-              }
-            }
-          }
-          continue;
-        }
-      } else if (existingNames.has(nameKey(first_name, second_name, third_name, tribe))) {
-        duplicates++; continue;
-      }
-      const longName = longNamePart([first_name, second_name, third_name, tribe]);
-      if (longName) {
-        tooLong++;
-        if (tooLongRows.length < 50) tooLongRows.push(`الصف ${lineAt(i)}: ${longName.message} — لم يُضف`);
-        continue;
-      }
-
-      try {
-        const person = await Person.create({
-          first_name: first_name || "", second_name: second_name || "", third_name: third_name || "", tribe: tribe || "",
-          card_number: civil,
-          phone: cap(cleanPhone(val(row, idxPhone)) || "", 15),
-          date_birth: birth || "",
-        });
-        const player = await Players.create({
-          id_person: person.id, id_team: teamId, activity: "", player_center: "", job: "", type: "internal",
-          status: acceptsDirectly ? "accepted" : "waiting",
-        });
-        if (team?.id_club) {
-          await openFlow({
-            request_type: "player_registration",
-            entity_type: "player",
-            entity_id: player.id,
-            id_club: team.id_club,
-            id_team: teamId,
-            stage: acceptsDirectly ? APPROVED : openingStage({ byClub: false }),
-            actor: byClub ? "club" : byOwner ? "system" : "team",
-            id_user: user.id || null,
-            note: acceptsDirectly ? "مستورد من ملف Excel — مقبول مباشرة، معفى من الرسوم" : "مستورد من ملف Excel",
-            fee_waived: acceptsDirectly,
-            quiet: acceptsDirectly,
-          });
-        }
-        created++;
-      } catch (rowErr) {
-        logger.error(`uploadPlayersSheet row failed: ${rowErr.message}`);
-        failed++;
-      }
+    const { createReadStream, filename } = await file;
+    const buffer = await readUploadBuffer(createReadStream(), { name: filename });
+    let read;
+    try {
+      // خانة تاريخ الميلاد من قيمتها، والرقم المدني والهاتف من قيمتيهما (Helpers/playerImport.mjs).
+      read = readPlayerFile(buffer);
+    } catch (readError) {
+      throw new ApolloError(readError?.message || "تعذّر قراءة الملف", "PLAYERS_SHEET_UNREADABLE");
     }
+    // تواريخ نصّية مكتوبة شهراً ثم يوماً: لا يُخمَّن الترتيب، يختاره المستخدم في المعاينة.
+    if (!dryRun && read.dateOrder.needed && !dateOrder) throw new ApolloError(DATE_ORDER_MISSING, "DATE_ORDER_REQUIRED");
 
-    logger.info(`uploadPlayersSheet: created ${created}, duplicates ${duplicates}, failed ${failed}, tooLong ${tooLong}, total ${total}, birthUnread ${birthUnread}, birthUpdated ${birthUpdated}, membersBirthUpdated ${membersBirthUpdated}`);
-    return {
-      numberOfPersonCreated: created,
-      numberOfPersonRefused: duplicates + failed + tooLong,
-      created, duplicates, failed, total, birthUnread, birthUpdated, tooLong, tooLongRows,
-    };
+    const planFor = async (transaction) => planPlayerImport({
+      read, teamId, clubId: team.id_club, dateOrder,
+      ...(await gatherPlayerContext({ read, teamId, transaction })),
+    });
+
+    if (dryRun) return playersSheetResult(await planFor(), { dryRun: true });
+
+    // الملف الأصلي يُحفظ قبل المعاملة، ويُمحى إن أُلغيت.
+    storedFile = await storeImportFile(buffer, filename);
+    // READ COMMITTED: ما يُقرأ بعد قفل الفريق هو آخر ما كُتب — استيرادٌ سبقه يُرى مكرّراً.
+    const { plan, written, importRow } = await db.transaction(
+      { isolationLevel: sequelize.Transaction.ISOLATION_LEVELS.READ_COMMITTED },
+      async (transaction) => {
+        await lockTeam(teamId, transaction);
+        const plan = await planFor(transaction);
+        const importRow = await SheetImport.create({
+          kind: "players", id_club: team.id_club || null, id_team: teamId, id_user: user.id || null,
+          file_name: String(filename || "").slice(0, 255), stored_file: storedFile, date_order: dateOrder || null,
+          rows_total: plan.total, created: plan.create.length, updated: plan.birthUpdated,
+          duplicates: plan.duplicates.length, rejected: plan.rejected.length, warnings: plan.warnings.length,
+        }, { transaction });
+        const written = await writePlayerPlan({ plan, importId: importRow.id, team, user, transaction });
+        return { plan, written, importRow };
+      },
+    );
+    storedFile = null;
+    // استمارات الطلبات تُولَّد بعد الالتزام، واحداً بعد واحد — أفضل جهد لا يوقف شيئاً.
+    void (async () => { for (const flow of written.flows) await syncFlowForms(flow, { opening: true }); })();
+    void purgeOldImportFiles(SheetImport).catch((purgeError) => logger.error(`purgeOldImportFiles: ${purgeError?.message || purgeError}`));
+
+    logger.info(`uploadPlayersSheet: import ${importRow.id} team ${teamId} by ${user.id}: created ${written.created}, duplicates ${plan.duplicates.length}, rejected ${plan.rejected.length}, warnings ${plan.warnings.length}, total ${plan.total}, birthUpdated ${written.birthUpdated}, membersBirthUpdated ${written.membersBirthUpdated}`);
+    return playersSheetResult(plan, { dryRun: false, importId: importRow.id, written });
   } catch (error) {
+    if (storedFile) await dropImportFile(storedFile);
     logger.error(`uploadPlayersSheet error: ${error?.message}`);
-    throw new ApolloError(error?.message || "خطأ أثناء معالجة الملف", "PLAYERS_SHEET_FAILED");
+    if (error instanceof ApolloError) throw error;
+    // خطأ قاعدة البيانات لا يعني للنادي شيئاً — والمهمّ أن شيئاً لم يُكتب.
+    const message = error instanceof sequelize.BaseError
+      ? "تعذّر حفظ الملف — لم يُضف أي لاعب، حاول مرة أخرى"
+      : error?.message || "خطأ أثناء معالجة الملف";
+    throw new ApolloError(message, "PLAYERS_SHEET_FAILED");
   }
 }
-
 
 ,
         // ملف أعضاء النادي: يضيف الجدد بأرقام عضوية، ويحدّث الموجودين. dryRun يعيد
         // الخطة نفسها ولا يكتب شيئاً. والكتابة معاملةٌ واحدة: الملف كله أو لا شيء.
-        uploadAssemblySheet: async (obj, { file, idClub, dryRun }, context, info) => {
+        uploadAssemblySheet: async (obj, { file, idClub, dryRun, dateOrder }, context, info) => {
+            let storedFile = null;
             try {
                 const { user, isAuth } = context;
                 if (!isAuth || !user) throw new ApolloError("Authentication required", "UNAUTHENTICATED");
@@ -466,8 +408,15 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
                 if (refused) throw new ApolloError(refused.message, refused.code);
                 if (!targetClubId) throw new ApolloError("لم يتم تحديد النادي", "NO_CLUB");
 
+                if (dateOrder && !DATE_ORDERS.includes(dateOrder)) throw new ApolloError("ترتيب التاريخ غير معروف", "BAD_DATE_ORDER");
                 const { createReadStream, filename } = await file;
-                const rows = readMemberSheet(await readUploadBuffer(createReadStream(), { name: filename }));
+                const buffer = await readUploadBuffer(createReadStream(), { name: filename });
+                const sheet = readMemberFile(buffer);
+                const { rows } = sheet;
+                // تواريخ نصّية شهراً/يوماً: لا يُخمَّن الترتيب، يُختار في المعاينة (2026-12-30).
+                if (!dryRun && memberDateEvidence(rows).needed && !dateOrder) throw new ApolloError(DATE_ORDER_MISSING, "DATE_ORDER_REQUIRED");
+                // ما كان عليه كل عضوٍ قبل الكتابة — لسجلّ الاستيراد.
+                let beforeOf = new Map();
 
                 const planFor = async (transaction) => {
                     const members = await Assembly.findAll({
@@ -480,15 +429,31 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
                     });
                     // بعد إعادة ترقيم النادي: ملفٌّ قديم بأرقامٍ قديمة لا يُنشئ أعضاءً ولا يرفع العدّاد.
                     const { former, held } = await renumberGuards(db, targetClubId, transaction);
-                    return planMemberSheet({ rows, former, held, members: members.map((m) => ({ ...m, deleted: Boolean(m.deletedAt), left: Boolean(m.left_at) })) });
+                    beforeOf = new Map(members.map((m) => [m.id, m]));
+                    return planMemberSheet({
+                        rows, former, held, dateOrder, sheet,
+                        members: members.map((m) => ({ ...m, deleted: Boolean(m.deletedAt), left: Boolean(m.left_at) })),
+                    });
                 };
 
+                // الملف الأصلي يُحفظ قبل المعاملة، ويُمحى إن أُلغيت.
+                if (!dryRun) storedFile = await storeImportFile(buffer, filename);
+                let importId = null;
                 const plan = dryRun
                     ? await planFor()
                     // READ COMMITTED: ما يُقرأ بعد قفل العدّاد هو آخر ما كُتب، لا لقطةٌ سبقته.
                     : await db.transaction({ isolationLevel: sequelize.Transaction.ISOLATION_LEVELS.READ_COMMITTED }, async (transaction) => {
                         await lockCounter(db, targetClubId, transaction);
                         const ready = await planFor(transaction);
+                        const importRow = await SheetImport.create({
+                            kind: "members", id_club: targetClubId, id_team: null, id_user: user.id || null,
+                            file_name: String(filename || "").slice(0, 255), stored_file: storedFile, date_order: dateOrder || null,
+                            rows_total: rows.length, created: ready.create.length, updated: ready.update.length,
+                            duplicates: ready.unchanged, rejected: ready.issues.filter((issue) => issue.skipped).length,
+                            warnings: ready.issues.filter((issue) => !issue.skipped).length,
+                        }, { transaction });
+                        importId = importRow.id;
+                        const entries = [];
 
                         // أرقام الملف أولاً، ثم تبدأ التلقائية بعد أعلاها.
                         const writes = [...ready.create, ...ready.update.filter((u) => u.assignNumber)];
@@ -497,23 +462,36 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
                         const numbers = await allocateMembershipNumbers(db, targetClubId, unnumbered.length, transaction);
                         unnumbered.forEach((write, index) => { write.number = numbers[index]; });
 
-                        for (const { id, changes, number, assignNumber } of ready.update) {
-                            await Assembly.update(
-                                assignNumber ? { ...changes, membership_number: number } : changes,
-                                { where: { id }, transaction },
-                            );
+                        for (const { id, line, changes, number, assignNumber } of ready.update) {
+                            const patch = assignNumber ? { ...changes, membership_number: number } : changes;
+                            await Assembly.update(patch, { where: { id }, transaction });
+                            const was = beforeOf.get(id) || {};
+                            const asText = (value) => (value instanceof Date ? value.toISOString().slice(0, 10) : value ?? null);
+                            entries.push({
+                                id_import: importId, entity_type: "member", entity_id: id, action: "updated", line,
+                                changes: JSON.stringify(Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, [asText(was[key]), value]]))),
+                            });
                         }
                         const CHUNK = 500;
                         for (let i = 0; i < ready.create.length; i += CHUNK) {
-                            await Assembly.bulkCreate(
-                                ready.create.slice(i, i + CHUNK).map(({ fields, number }) => ({
+                            const slice = ready.create.slice(i, i + CHUNK);
+                            const created = await Assembly.bulkCreate(
+                                slice.map(({ fields, number }) => ({
                                     ...fields, membership_number: number, id_club: targetClubId,
                                 })),
                                 { validate: false, transaction },
                             );
+                            created.forEach((member, index) => entries.push({
+                                id_import: importId, entity_type: "member", entity_id: member.id, action: "created", line: slice[index].line,
+                            }));
+                        }
+                        for (let i = 0; i < entries.length; i += CHUNK) {
+                            await SheetImportEntry.bulkCreate(entries.slice(i, i + CHUNK), { transaction });
                         }
                         return ready;
                     });
+                storedFile = null;
+                if (!dryRun) void purgeOldImportFiles(SheetImport).catch((purgeError) => logger.error(`purgeOldImportFiles: ${purgeError?.message || purgeError}`));
 
                 const created = plan.create.length;
                 const updated = plan.update.length;
@@ -530,11 +508,19 @@ uploadPlayersSheet: async (obj, { file, teamId }, context, info) => {
                     changedFields: plan.changedFields,
                     issues: plan.issues.slice(0, MAX_SHEET_ISSUES),
                     issuesTotal: plan.issues.length,
+                    sheetName: plan.sheetName,
+                    notices: plan.notices,
+                    sample: plan.sample,
+                    dateOrderNeeded: plan.dateOrder.needed,
+                    dateOrderQuestion: plan.dateOrder.question,
+                    dateOrder: plan.dateOrder.chosen,
+                    importId,
                     message: dryRun
                         ? `سيُضاف ${created} ويُحدَّث ${updated}`
                         : `أُضيف ${created} عضو وحُدّث ${updated}` + (skipped ? ` — لم يُطبَّق ${skipped} صفاً` : ""),
                 };
             } catch (error) {
+                if (storedFile) await dropImportFile(storedFile);
                 logger.error(`uploadAssemblySheet error: ${error?.message}`);
                 if (error instanceof ApolloError) throw error;
                 // خطأ الملف يُقال كما هو؛ وخطأ قاعدة البيانات لا يعني للنادي شيئاً.

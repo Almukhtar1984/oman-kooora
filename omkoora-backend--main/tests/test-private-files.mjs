@@ -173,6 +173,8 @@ await check("حقول المستندات كلها موسومة @privateFile", ()
     "Expense.attachment", "Form.file", "Message.logo", "Person.card_image",
     "Player.nationalID", "Player.nationalIDBack", "Player.parentApproval", "PlayerRelease.letter",
     "RequestFileDocument.file", "RequestPayment.receipt", "TechnicalApparatus.testimony_experience",
+    // ملف Excel الأصلي لكل استيراد (2026-12-30): للسوبر أدمن وللنادي الذي رفعه.
+    "SheetImport.file",
 ].sort()));
 // حقلٌ جديد يشبه اسمه ملفاً يُكسر هذا الاختبار: يُوسم @privateFile، أو يُضاف هنا لأنه عامّ عن قصد.
 await check("وما سواها صورٌ عامة أو ليست ملفاً مرفوعاً", () => assert.deepEqual(fileLike.sort(), [
@@ -187,6 +189,8 @@ await check("وما سواها صورٌ عامة أو ليست ملفاً مرف
     "TeamCertificate.clubLogo", "TeamCertificate.signatureImage", "TeamCertificate.stampImage",
     // تحصيلات الفريق (2026-12-27): رقم الإيصال الإلكتروني نصٌّ (R-2612-…)، لا ملفٌ مرفوع.
     "CollectionPayer.receipt_no", "CollectionReceipt.receipt_no",
+    // سجلّ الاستيراد (2026-12-30): اسم الملف كما رفعه صاحبه، والملف نفسه في SheetImport.file.
+    "SheetImport.file_name",
 ].sort()));
 
 let schema = makeExecutableSchema({

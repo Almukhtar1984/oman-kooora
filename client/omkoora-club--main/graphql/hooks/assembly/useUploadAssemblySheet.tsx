@@ -5,6 +5,7 @@ interface VariableProps {
   idClub: string;
   file: any;
   dryRun?: boolean;
+  dateOrder?: string | null;
 }
 
 export const useUploadAssemblySheet = (): MutationTuple<any, VariableProps> => {

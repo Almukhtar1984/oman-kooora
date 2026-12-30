@@ -7,6 +7,29 @@ export const typeDefs = gql`
         allClub: [Club!] # عامّ: الموقع (بلا توكن) والجوال
         # الباقات الجاهزة فوق أقسام النادي — أزرار في لوحة السوبر أدمن.
         clubModulePresets: [ClubModulePreset!]
+        # سجلّ استيراد ملفات Excel — للسوبر أدمن، وللنادي في ناديه وحده. kind: players | members.
+        sheetImports(idClub: ID, idTeam: ID, kind: String, limit: Int): [SheetImport!]! @auth(requires: user)
+    }
+
+    type SheetImport {
+        id:              ID!
+        kind:            String!
+        id_club:         ID
+        id_team:         ID
+        team_name:       String
+        uploaded_by:     String
+        file_name:       String
+        # الملف الأصلي — رابطٌ موقّع. null بعد 12 شهراً (file_removed_at).
+        file:            String @privateFile
+        file_removed_at: Date  @date(format: "yyyy-MM-dd HH:mm")
+        date_order:      String
+        rows_total:      Int
+        created:         Int
+        updated:         Int
+        duplicates:      Int
+        rejected:        Int
+        warnings:        Int
+        createdAt:       Date  @date(format: "yyyy-MM-dd HH:mm")
     }
 
     extend type Mutation {
@@ -16,11 +39,15 @@ export const typeDefs = gql`
         updateClub (id: ID!, content: contentClub!): statusUpdate @auth(requires: user)
 
         deleteClub ( id: ID! ): statusDelete @auth(requires: user)
-        uploadPlayersSheet(teamId: ID!, file: Upload!): UploadPlayersSheetResult!
+        # ملف لاعبين: dryRun معاينةٌ لا تكتب شيئاً (الخطة نفسها التي تُكتب). dateOrder: dmy | mdy —
+        # ترتيب التواريخ المكتوبة نصّاً، يُختار في المعاينة حين تدلّ تواريخ الملف على شهر/يوم.
+        # والكتابة معاملةٌ واحدة: الملف كله أو لا شيء، ويُحفظ الملف وسجلّ الاستيراد.
+        uploadPlayersSheet(teamId: ID!, file: Upload!, dryRun: Boolean, dateOrder: String): UploadPlayersSheetResult!
         # Import a club membership register (الجمعية العمومية) from an Excel file.
         # يضيف الجدد بأرقام عضوية تلقائية (أو برقم الملف إن كان حرّاً)، ويحدّث الموجودين؛
         # رقم العضوية المسجَّل لا يتغيّر. dryRun: معاينة لا تكتب شيئاً.
-        uploadAssemblySheet(idClub: ID!, file: Upload!, dryRun: Boolean): UploadAssemblySheetResult! @auth(requires: user)
+        # dateOrder كما في ملف اللاعبين. والكتابة تحفظ الملف وسجلّ الاستيراد.
+        uploadAssemblySheet(idClub: ID!, file: Upload!, dryRun: Boolean, dateOrder: String): UploadAssemblySheetResult! @auth(requires: user)
 
         # أقسام النادي — السوبر أدمن وحده. disabled: ما يُطفأ؛ [] يعني المنصة كاملة.
         setClubModules(idClub: ID!, disabled: [String!]!): Club @auth(requires: user)
@@ -100,6 +127,43 @@ type UploadPlayersSheetResult {
   # صفوفٌ فيها جزءٌ من الاسم أطول من خانته (20 حرفاً): لم تُضف — وأسبابها في tooLongRows (أول 50).
   tooLong: Int
   tooLongRows: [String!]
+  # معاينة أم كتابة. وفي المعاينة: toCreate ما سيُضاف (created صفر).
+  dryRun: Boolean
+  toCreate: Int
+  rejected: Int
+  warnings: Int
+  # أعضاء الجمعية في نادي الفريق الذين أُكمل تاريخ ميلادهم (بعد الكتابة).
+  membersBirthUpdated: Int
+  sheetName: String
+  # ملاحظات على الملف كله: أوراقٌ أخرى فيها بيانات لم تُقرأ…
+  notices: [String!]
+  # تواريخ نصّية تدلّ على شهر/يوم: يُختار الترتيب ثم تُعاد المعاينة.
+  dateOrderNeeded: Boolean
+  dateOrderQuestion: String
+  dateOrder: String
+  # أول الصفوف كما قرأها النظام — التاريخ باسم الشهر.
+  sample: [PlayersSheetSample!]
+  # الصفوف ذات الملاحظات (أول 300): kind = rejected | duplicate | warning.
+  issues: [PlayersSheetIssue!]
+  issuesTotal: Int
+  # سجلّ الاستيراد (بعد الكتابة).
+  importId: ID
+}
+
+type PlayersSheetSample {
+  line: Int!
+  name: String
+  civil: String @pii
+  birth: String
+  birthNote: String
+  phone: String @pii
+}
+
+type PlayersSheetIssue {
+  line: Int!
+  name: String
+  kind: String!
+  message: String!
 }
 
 type UploadAssemblySheetResult {
@@ -117,6 +181,14 @@ type UploadAssemblySheetResult {
   issues: [MemberSheetIssue!]
   issuesTotal: Int
   message: String
+  sheetName: String
+  notices: [String!]
+  # أول الصفوف كما قرأها النظام — التاريخ باسم الشهر.
+  sample: [PlayersSheetSample!]
+  dateOrderNeeded: Boolean
+  dateOrderQuestion: String
+  dateOrder: String
+  importId: ID
 }
 
 type MemberSheetChange {
