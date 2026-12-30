@@ -96,6 +96,13 @@ const fakeDb = (answers) => {
     check("الـENUM وحده (قاعدة sync محلية بلا نسخة): الـhooks تكتب، والمهمة لا", await ageClassSchema(db), { enum: true, snapshot: false });
 }
 {
+    // داخل معاملة (استيراد Excel بعد قفل الفريق): يُسأل باتصال المعاملة نفسه، لا باتصالٍ ثانٍ.
+    const db = fakeDb([{ enum_ready: 1, snapshot_ready: 1 }]);
+    const transaction = { id: "t-import" };
+    await ageClassSchema(db, { transaction });
+    check("سؤال الحارس بمعاملة المستدعي", db.sql[0][1].transaction, transaction);
+}
+{
     const db = fakeDb([new Error("ECONNREFUSED")]);
     check("قاعدةٌ لا تجيب: لا كتابة، ولا خطأ يُسقط إنشاء اللاعب", await ageClassSchema(db), { enum: false, snapshot: false });
 }

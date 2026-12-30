@@ -53,7 +53,7 @@
 2. **الواجهات** في الجلسة نفسها، قبل 00:10:
    - `push.sh team club news player`.
    - الواجهة الجديدة ترسل القيم الجديدة، والـAPI القديم يرفضها. لذلك تأتي الواجهات بعد الـAPI، لا قبله.
-3. **تطبيق الطباعة** (`client/print`) يُنشر بطريقته، فهو ليس في `push.sh`. تطبيق البطولات (`client/sports-course`) لا يحتاج نشراً، لأنه لا يقرأ الفئة. انظر «ما يظهر لو نُشر الخادم وحده».
+3. **تطبيق الطباعة** (`client/print`) ليس في `push.sh`، فيُنشر باليد كما في «نشر تطبيق الطباعة» أدناه. تطبيق البطولات (`client/sports-course`) لا يحتاج نشراً، لأنه لا يقرأ الفئة. انظر «ما يظهر لو نُشر الخادم وحده».
 4. **الحساب الآن**، اختياري، بدل انتظار منتصف الليل:
    - `node scripts/refresh-age-classes.mjs --dry-run`، ثم `node scripts/refresh-age-classes.mjs`.
    - يطبع ما كتب؛ قارنه بعدد الخطوة 0.
@@ -81,6 +81,43 @@
 - لا يُحذف لاعبٌ من بطولة إلا حين تنتهي إعارته (`Helpers/LoanReturn.mjs`).
 
 **الرسوم:** «تحت 18» تُحسب من تاريخ الميلاد (`Helpers/clubFees.mjs`)، لا من الفئة.
+
+## نشر تطبيق الطباعة
+
+موقعٌ ثابت (Vite) مثل تطبيق البطولات: يُبنى على الحاسوب، ويُبدَّل مجلده على الخادم باليد. لا شيء يُحذف: القديم يبقى بجانبه.
+
+على الحاسوب، من نسخةٍ نظيفة من `origin/main` بعد الدمج:
+
+```bash
+cd client/print
+npm ci
+VITE_API_URL=https://api.omkooora.com VITE_PRINT_URL=https://print.omkooora.com npx vite build --outDir /tmp/print-build --emptyOutDir
+COPYFILE_DISABLE=1 tar -czf /tmp/print-build.tgz -C /tmp/print-build .
+scp /tmp/print-build.tgz omkoora-om:/tmp/
+```
+
+- `COPYFILE_DISABLE=1` يمنع ملفات `._` من macOS.
+- البناء جُرّب محلياً في 2026-12-30، والرابط `api.omkooora.com` في الحزمة.
+
+على الخادم:
+
+```bash
+ls -la /www/wwwroot/print      # تحقّق أولاً: المجلد الذي يخدمه nginx لـ print.omkooora.com ومالكه
+TS=$(date +%Y%m%d-%H%M)
+mkdir /www/wwwroot/print.new
+tar -xzf /tmp/print-build.tgz -C /www/wwwroot/print.new
+chown -R --reference=/www/wwwroot/print /www/wwwroot/print.new
+mv /www/wwwroot/print /www/wwwroot/print.prev-$TS
+mv /www/wwwroot/print.new /www/wwwroot/print
+curl -s -o /dev/null -w '%{http_code}\n' https://print.omkooora.com/
+```
+
+الرجوع:
+
+```bash
+mv /www/wwwroot/print /www/wwwroot/print.failed-$TS
+mv /www/wwwroot/print.prev-$TS /www/wwwroot/print
+```
 
 ## الرجوع
 
@@ -116,6 +153,15 @@
   - كودٌ جديد على قاعدةٍ قبل الترحيل: أنشأ لاعباً بلا خطأ وبفئته المرسلة.
   - المهمة الليلية والسكربت رفضا الكتابة بلا نسخة الرجوع.
 - **الـhooks:** جُرّبت مع `create` و`bulkCreate`، وداخل معاملةٍ أُنشئ فيها الشخص قبل اللاعب، وفي تعديل اللاعب، وفي تعديل تاريخ الميلاد بطريقيه.
+- **استيراد ملف اللاعبين** (`uploadPlayersSheet`، معاملة READ COMMITTED بعد قفل الفريق)، وكل ذلك بقواعد STRICT:
+  - كل لاعبٍ جديد أخذ فئة عمره.
+  - إعادة رفع الملف أكملت 20 تاريخاً، فانتقلت فئات أصحابها، ولم يتغيّر `updatedAt`.
+  - استيرادٌ أُلغيت معاملته بعد كتابة اللاعبين لم يترك لاعباً ولا فئة. وكذلك إكمال تواريخٍ أُلغي.
+  - ومثله `createPlayer` و`convertTechnicalToPlayer`.
+  - الـhooks تسأل الحارس بمعاملة العملية نفسها.
+- **الزمن:** 1,000 صف استغرقت نحو 0.74 ثانية قبل الترحيل (الـhooks متوقفة)، ونحو 0.98 ثانية بعده.
+  - الفرق استعلامٌ واحد لكل لاعبٍ جديد، يقرأ تاريخ ميلاد شخصه داخل المعاملة.
+  - ولكل تاريخٍ يُكمَل استعلامان: قراءة وتحديث.
 - **المهمة الليلية:** نقلت من تغيّرت فئته وتركت من لا يُفهم تاريخه. تشغيلها مرةً ثانية لم يغيّر شيئاً، ولم تلمس `updatedAt`.
 - **الرجوع:** أعاد كل لاعب في النسخة إلى فئته فيها، ومعهم `''`. ونقل من أُضيف بعد الترحيل إلى القيم القديمة. تشغيله مرةً ثانية لم يغيّر شيئاً.
 

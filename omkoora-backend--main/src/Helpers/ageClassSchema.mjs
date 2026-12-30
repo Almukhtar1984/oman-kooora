@@ -20,7 +20,7 @@ const RECHECK_MS = 10 * 60 * 1000;
 
 const state = new WeakMap(); // db ← { ready, checkedAt, pending }
 
-const read = async (db) => {
+const read = async (db, transaction) => {
     const [row] = await db.query(
         `SELECT
             (SELECT COUNT(*) FROM information_schema.COLUMNS
@@ -28,7 +28,7 @@ const read = async (db) => {
                 AND COLUMN_NAME = 'class' AND COLUMN_TYPE LIKE '%''olympic''%') AS enum_ready,
             (SELECT COUNT(*) FROM information_schema.TABLES
               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :snapshot) AS snapshot_ready`,
-        { replacements: { snapshot: AGE_CLASS_SNAPSHOT_TABLE }, type: QueryTypes.SELECT },
+        { replacements: { snapshot: AGE_CLASS_SNAPSHOT_TABLE }, type: QueryTypes.SELECT, ...(transaction ? { transaction } : {}) },
     );
     return { enum: Number(row?.enum_ready) > 0, snapshot: Number(row?.snapshot_ready) > 0 };
 };
@@ -37,15 +37,17 @@ const read = async (db) => {
  * @returns {Promise<{enum: boolean, snapshot: boolean}>}
  * ما اكتمل يبقى مكتملاً ما دام الخادم يعمل؛ وما لم يكتمل يُسأل عنه كل عشر دقائق،
  * أو الآن مع fresh.
+ * transaction: يُسأل باتصال المعاملة الجارية نفسه (استيراد Excel، إضافة لاعب)، فلا يحتاج
+ * الـhook اتصالاً ثانياً من المجمّع وهو داخل معاملةٍ تقفل صفّ الفريق.
  */
-export const ageClassSchema = async (db, { fresh = false } = {}) => {
+export const ageClassSchema = async (db, { fresh = false, transaction = null } = {}) => {
     let s = state.get(db);
     if (!s) { s = { ready: { enum: false, snapshot: false }, checkedAt: 0, pending: null }; state.set(db, s); }
     const complete = s.ready.enum && s.ready.snapshot;
     if (complete) return s.ready;
     if (!fresh && s.checkedAt && Date.now() - s.checkedAt < RECHECK_MS) return s.ready;
     if (!s.pending) {
-        s.pending = read(db)
+        s.pending = read(db, transaction)
             .then((ready) => { s.ready = ready; return ready; })
             .catch(() => s.ready)
             .finally(() => { s.checkedAt = Date.now(); s.pending = null; });

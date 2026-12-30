@@ -12,7 +12,8 @@ import { ageClassFromBirth } from "../Helpers/ageClass.mjs";
 import { ageClassSchema } from "../Helpers/ageClassSchema.mjs";
 
 export const installAgeClassHooks = ({ Players, Person }) => {
-    const ready = async () => (await ageClassSchema(Players.sequelize)).enum;
+    // كل قراءةٍ وكتابة هنا بمعاملة العملية نفسها، ومنها سؤال الحارس.
+    const ready = async (transaction) => (await ageClassSchema(Players.sequelize, { transaction })).enum;
 
     const birthsOf = async (ids, transaction) => {
         const unique = [...new Set(ids.filter(Boolean))];
@@ -29,19 +30,19 @@ export const installAgeClassHooks = ({ Players, Person }) => {
     };
 
     Players.addHook("beforeCreate", "ageClassFromBirth", async (player, options) => {
-        if (!await ready()) return;
+        if (!await ready(options?.transaction)) return;
         applyTo(player, await birthsOf([player.id_person], options?.transaction));
     });
 
     Players.addHook("beforeBulkCreate", "ageClassFromBirth", async (players, options) => {
-        if (!players?.length || !await ready()) return;
+        if (!players?.length || !await ready(options?.transaction)) return;
         const births = await birthsOf(players.map((p) => p.id_person), options?.transaction);
         players.forEach((p) => applyTo(p, births));
     });
 
     Players.addHook("beforeUpdate", "ageClassFromBirth", async (player, options) => {
         if (!player.changed("class") && !player.changed("id_person")) return;
-        if (!await ready()) return;
+        if (!await ready(options?.transaction)) return;
         applyTo(player, await birthsOf([player.id_person], options?.transaction));
     });
 
@@ -54,7 +55,7 @@ export const installAgeClassHooks = ({ Players, Person }) => {
 
     // تغيّر عمره لا يعدّل اللاعب نفسه: silent يترك updatedAt كما هو.
     const refreshPlayersOf = async (people, transaction) => {
-        if (!people.length || !await ready()) return;
+        if (!people.length || !await ready(transaction)) return;
         for (const person of people) {
             const derived = ageClassFromBirth(person.date_birth);
             if (!derived) continue;
