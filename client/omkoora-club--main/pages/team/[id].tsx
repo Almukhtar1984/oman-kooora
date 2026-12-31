@@ -26,6 +26,7 @@ import { EventForm } from "../../components/TeamDetails/EventForm";
 import { EventCarouselModal } from "../../components/TeamDetails/EventCarouselModal";
 import { MemberSection } from "../../components/TeamDetails/MemberSection";
 import { TeamCertificatesCard } from "../../components/Certificates/TeamCertificatesCard";
+import { PRESIDENT_LABEL, presidentText } from "../../lib/helpers/teamPresident";
 import {
     UpdatePlayerModal, UpdateTechnicalModal, UpdateMemberModal, UpdateAssemblyModal,
     DeletePlayersModal, DeleteTechnicalModal, DeleteMembersModal, DeleteAssemblyModal,
@@ -448,19 +449,10 @@ export default function TeamDetailsPage() {
                                             { label: "النشاط", value: team?.activities, icon: Activity },
                                             { label: "هاتف", value: team?.phone, icon: Phone },
                                             {
-                                                label: "مدير الفريق",
-                                                // Prefer the live admin (User → Person) chain so the row
-                                                // reflects reality. Fall back to the legacy
-                                                // teams.manager_name string only when there's no admin
-                                                // attached, so unmigrated teams still show something.
-                                                value: team?.admin?.person
-                                                    ? [
-                                                        team.admin.person.first_name,
-                                                        team.admin.person.second_name,
-                                                        team.admin.person.third_name,
-                                                        team.admin.person.tribe,
-                                                    ].filter(Boolean).join(" ")
-                                                    : (team?.manager_name ? `${team.manager_name} (بدون حساب)` : null),
+                                                label: PRESIDENT_LABEL,
+                                                // من الخادم (Team.president_name): صاحب حساب رأس الفريق — الرئيس، ثم
+                                                // الحساب الأساسي — وإلا teams.manager_name لفريقٍ بلا حساب (2026-12-31).
+                                                value: presidentText(team, { markNoAccount: true }),
                                                 icon: Users
                                             },
                                             { label: "رمز الفريق", value: team?.code, icon: Id },

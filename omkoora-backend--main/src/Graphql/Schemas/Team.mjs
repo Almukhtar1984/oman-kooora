@@ -42,6 +42,8 @@ export const typeDefs = gql`
         logo:           String @imgUrl
         phone:          String
         manager_name:   String
+        # اسم رئيس الفريق للعرض: صاحب حساب رأس الفريق، وإلا manager_name (Helpers/teamPresident.mjs).
+        president_name: String
         activities:     String
         account_status: Boolean
         code:           String

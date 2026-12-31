@@ -9,6 +9,7 @@ export const TeamDetails = gql`
             logo
             phone
             manager_name
+            president_name
             activities
             account_status
             registration_start

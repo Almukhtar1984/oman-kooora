@@ -32,6 +32,7 @@ import { useRouter } from "next/router";
 import dayjs from "dayjs";
 import { getImageUrl } from "../../lib/helpers/image";
 import { dayOf, isRegistrationOver, teamAccountState } from "../../lib/helpers/teamRegistration";
+import { PRESIDENT_LABEL } from "../../lib/helpers/teamPresident";
 
 type Props = {
     data?: any;
@@ -70,9 +71,10 @@ const CardTeam = ({
     const registrationOver = isRegistrationOver(data?.registration_end);
     const periodEnd = dayOf(data?.registration_end);
 
+    // حساب رأس الفريق (الخادم: Team.admin) واسم رئيسه (Team.president_name) — المصدر نفسه.
     const admin = data?.admin;
     const adminName = admin
-        ? [
+        ? data?.president_name || [
               admin?.person?.first_name,
               admin?.person?.second_name,
               admin?.person?.third_name,
@@ -242,7 +244,7 @@ const CardTeam = ({
                     <Stack spacing={6}>
                         <Group spacing={6} noWrap>
                             <User size={14} color={theme.colors.gray[6]} />
-                            <Tooltip label={adminName} withArrow disabled={!adminName}>
+                            <Tooltip label={`${PRESIDENT_LABEL}: ${adminName}`} withArrow disabled={!adminName}>
                                 <Text size="xs" color="gray.7" fw={500} truncate>
                                     {adminName}
                                 </Text>

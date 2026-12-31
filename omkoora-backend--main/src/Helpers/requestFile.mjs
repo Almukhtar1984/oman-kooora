@@ -219,7 +219,10 @@ export const releaseFile = (release, { extras = [], today = new Date() } = {}) =
     });
 };
 
-/** «تسجيل فريق»: بياناته كما أُدخلت. */
+/**
+ * «تسجيل فريق»: بياناته كما أُدخلت — ورئيسه كما يُعرض في اللوحتين (president_name من
+ * Helpers/teamPresident.mjs)، وإلا manager_name.
+ */
 export const teamFile = (team) => {
     const category = Number(team?.category);
     const start = dayOf(team?.registration_start);
@@ -228,7 +231,7 @@ export const teamFile = (team) => {
         photo: team?.logo,
         fields: [
             ["اسم الفريق", team?.name, true],
-            ["مدير الفريق", team?.manager_name, true],
+            ["رئيس الفريق", team?.president_name || team?.manager_name, true],
             ["رقم الهاتف", team?.phone, true],
             ["النشاط", team?.activities, false],
             ["الدرجة", category >= 1 && category <= TEAM_CATEGORY.length ? TEAM_CATEGORY[category - 1] : null, false],

@@ -46,6 +46,7 @@ import {
     PlayersLoanModal, AddImagePlayersModal, RenewAssemblyModal
 } from "../components/Modal";
 import { getImageUrl } from "../lib/helpers/image";
+import { PRESIDENT_LABEL, presidentText } from "../lib/helpers/teamPresident";
 
 dayjs.extend(relativeTime);
 
@@ -467,7 +468,8 @@ export default function Home() {
                                                 { label: "اسم الفريق", value: team?.name, icon: Shield },
                                                 { label: "النشاط", value: team?.activities, icon: Activity },
                                                 { label: "هاتف", value: team?.phone, icon: Phone },
-                                                { label: "اسم رئيس الفريق", value: team?.manager_name, icon: Users },
+                                                // رئيس الفريق من الخادم: صاحب حساب رأس الفريق، لا manager_name يوم الإنشاء (2026-12-31).
+                                                { label: PRESIDENT_LABEL, value: presidentText(team), icon: Users },
                                                 { label: "رمز الفريق", value: team?.code, icon: Id },
                                                 { label: "تاريخ الإنشاء", value: team?.createdAt ? dayjs(team.createdAt).format("YYYY-MM-DD") : null, icon: CalendarStats },
                                                 {

@@ -8,6 +8,7 @@ export const Team = gql`
             logo
             phone
             manager_name
+            president_name
             activities
             account_status
             code

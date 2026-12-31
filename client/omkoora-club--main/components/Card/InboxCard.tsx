@@ -5,6 +5,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/router";
 import dayjs from "dayjs";
 import { getImageUrl } from "../../lib/helpers/image";
+import { PRESIDENT_LABEL, presidentName } from "../../lib/helpers/teamPresident";
 
 type Props = {
     data?: any;
@@ -41,7 +42,7 @@ const InboxCard = ({ data, onEditModal, onDeleteModal, onChangeStatusModal, setO
                             <Text size={"md"} color={"gray.6"}>
                                 {`${data?.name} (${data?.activities})`}
                             </Text>
-                            <Text size={"xs"} color={"gray.5"}>{data?.manager_name}</Text>
+                            <Text size={"xs"} color={"gray.5"}>{presidentName(data)}</Text>
                         </Flex>
                     </Flex>
 
@@ -125,7 +126,7 @@ const InboxCard = ({ data, onEditModal, onDeleteModal, onChangeStatusModal, setO
                             <Text size={"sm"} color={"gray.5"}>
                                 <User size={18} color={"gray"} />
                             </Text>
-                            <Tooltip label={`المدير  (${data?.admin?.email})`} >
+                            <Tooltip label={`${PRESIDENT_LABEL} (${data?.admin?.email})`} >
                                 <Text size={"sm"} color={"gray.5"}>
                                     { `${data?.admin?.person?.first_name} ${data?.admin?.person?.second_name} ${data?.admin?.person?.third_name} ${data?.admin?.person?.tribe}`}
                                 </Text>

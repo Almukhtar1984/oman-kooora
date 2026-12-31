@@ -21,6 +21,7 @@ import {__dirname} from "../../app.mjs";
 import {CreateNotificationTeam} from "../../Helpers/index.mjs"
 import { activationProblem, dayOf, normalizePeriod, periodProblem } from "../../Helpers/teamRegistration.mjs";
 import { forgetTeamAccess } from "../../Helpers/teamAccess.mjs";
+import { teamHeadAccount, teamPresidentName } from "../../Helpers/teamPresident.mjs";
 import {
     CLUB, SUPER_ADMIN, assertRole, assertTeamScope, callerRole, clubForNewRecord, forbid, sameId,
 } from "../../Helpers/accessScope.mjs";
@@ -224,28 +225,22 @@ export const resolvers = {
     },
 
     Team: {
+        // حساب رأس الفريق (Helpers/teamPresident.mjs): الرئيس، ثم الحساب الأساسي — لا أيّ حسابٍ فرعي.
         admin: async ({id}, {}, context, info) =>  {
             try {
-                return await User.findOne({
-                    include: {
-                        model: Person,
-                        as: "person",
-                        required: true,
-                        right: true,
-                        include: {
-                            model: Members,
-                            as: "member",
-                            required: true,
-                            right: true,
-                            where: {
-                                id_team: id
-                            }
-                        }
-                    }
-                })
+                return (await teamHeadAccount(id, context))?.user ?? null
             } catch (error) {
                 logger.error(`Team.admin: ${error?.message || error}`)
                 throw new ApolloError(error)
+            }
+        },
+        // اسم رئيس الفريق للعرض: صاحب حساب الرأس، وإلا manager_name.
+        president_name: async (team, {}, context, info) =>  {
+            try {
+                return await teamPresidentName(team, context)
+            } catch (error) {
+                logger.error(`Team.president_name: ${error?.message || error}`)
+                return team?.manager_name ?? null
             }
         },
         club: async ({id_club}, {id}, context, info) =>  {

@@ -146,7 +146,10 @@ const team = teamFile({
 check("درجة الفريق", valueOf(team, "الدرجة"), "الدرجة الثانية");
 check("مدة التسجيل بالعربية لا بسهم", valueOf(team, "مدة التسجيل"), "من 2026-01-01 إلى 2026-12-31");
 check("شعاره في رأس الملف، ولا ناقص", [team.photo, team.missing], ["logo.png", []]);
-check("فريق بلا مدير ولا هاتف", teamFile({ name: "ف" }).missing, ["مدير الفريق", "رقم الهاتف"]);
+check("فريق بلا رئيس ولا هاتف", teamFile({ name: "ف" }).missing, ["رئيس الفريق", "رقم الهاتف"]);
+// رئيس الفريق كما يُعرض في اللوحتين، لا manager_name القديم (2026-12-31).
+check("رئيس الفريق من حسابه", valueOf(teamFile({ name: "ف", manager_name: "الرئيس الأول", president_name: "الرئيس الجديد" }), "رئيس الفريق"), "الرئيس الجديد");
+check("ولا حساب: manager_name", valueOf(teamFile({ name: "ف", manager_name: "الرئيس الأول" }), "رئيس الفريق"), "الرئيس الأول");
 
 // إخلاء الطرف: ما أرفقه الفريق في بطاقة اللاعب يُرى في ملف الطلب (2026-12-03).
 const releaseWithCard = releaseFile(

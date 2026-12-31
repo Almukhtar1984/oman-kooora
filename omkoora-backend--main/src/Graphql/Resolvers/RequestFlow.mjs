@@ -19,6 +19,7 @@ import { pendingApprover } from "../../Helpers/transferFlow.mjs";
 import { normalizeCardNumber } from "../../Helpers/memberRegistration.mjs";
 import { feeLabel, feeTypeFor, isPaidOnline, priceLabel } from "../../Helpers/clubFees.mjs";
 import { memberFile, playerFile, releaseFile, teamFile, transferFile } from "../../Helpers/requestFile.mjs";
+import { teamPresidentName } from "../../Helpers/teamPresident.mjs";
 import { parseRequirements } from "../../Helpers/memberRegistration.mjs";
 
 const { Op } = sequelize;
@@ -324,7 +325,7 @@ const fileOf = async ({ entity_type, entity_id }) => {
     }
     if (entity_type === "team") {
         const row = await Team.findByPk(entity_id);
-        return row ? teamFile(row.get({ plain: true })) : null;
+        return row ? teamFile({ ...row.get({ plain: true }), president_name: await teamPresidentName(row) }) : null;
     }
     return null;
 };
