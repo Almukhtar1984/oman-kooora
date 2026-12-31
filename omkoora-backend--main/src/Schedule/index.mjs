@@ -7,6 +7,7 @@ import { sendDecisionNotices as remindDecisionOwners } from "./decisionReminders
 import { openMissingMemberFlows } from "./memberFlowRepair.mjs"
 import { cleanUp as removeOldImportFiles } from "./importFilesCleanup.mjs"
 import {cleanUp as refreshAgeClasses} from "./ageClassRefresh.mjs"
+import { sendRenewalNotices } from "./renewalNotices.mjs"
 
 // A stand-by instance (started during a zero-downtime deploy) must not run the
 // nightly clean-up as well, or expired loans/sanctions get processed twice.
@@ -42,5 +43,13 @@ if (process.env.DISABLE_CRON === "true") {
 if (process.env.DISABLE_CRON !== "true") {
     cron.schedule('40 3 * * *', () => {
         void removeOldImportFiles();
+    }, { timezone: 'Asia/Muscat' });
+}
+
+// مهلة تجديد انتساب الفرق (2026-12-31): إشعارات قبل 7 أيام وقبل يوم وعند القفل، في 00:20 بتوقيت مسقط —
+// بعد بدء القفل بدقائق. والقفل نفسه لا ينتظرها: كل طلبٍ يقارن التاريخ بنفسه.
+if (process.env.DISABLE_CRON !== "true") {
+    cron.schedule('20 0 * * *', () => {
+        void sendRenewalNotices();
     }, { timezone: 'Asia/Muscat' });
 }

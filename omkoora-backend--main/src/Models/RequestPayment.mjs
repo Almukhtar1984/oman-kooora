@@ -88,6 +88,22 @@ export default (db, types) => {
             type: types.INTEGER,
             allowNull: true
         },
+        // تجديد الانتساب بمهلة (العميل، 2026-12-31 — Helpers/teamRenewal.mjs): آخر يومٍ للتجديد بتوقيت
+        // مسقط، وهل تُقفل لوحة الفريق بعده، وما أُرسل من إشعاراته («sent,7,1,locked»).
+        // والمطالبة بلا موعد — كل المطالبات القديمة — لا تقفل شيئاً.
+        due_date: {
+            type: types.DATEONLY,
+            allowNull: true
+        },
+        lock_after_due: {
+            type: types.BOOLEAN,
+            allowNull: false,
+            defaultValue: false
+        },
+        due_notices: {
+            type: types.STRING(40),
+            allowNull: true
+        },
     }, {
         tableName: 'request_payments',
         timestamps: true,

@@ -21,6 +21,9 @@ export const RequestPayments = gql`
             receipt
             note
             year
+            due_date
+            days_left
+            lock_after_due
             decision_note
             paid_at
             decided_at
@@ -46,6 +49,36 @@ export const SubmitPaymentsReceipt = gql`
         submitPaymentsReceipt(ids: $ids, reference_number: $reference_number, receipt: $receipt, amount: $amount) {
             status
             message
+        }
+    }
+`;
+
+// تجديد الانتساب بمهلةٍ وقفل (العميل، 2026-12-31): الشريط الأحمر وصفحة القفل. ويُسمح به ولوحة الفريق مقفلة.
+export const TeamRenewal = gql`
+    query TeamRenewal {
+        teamRenewal {
+            locked
+            canPay
+            message
+            claims {
+                id
+                fee_type
+                label
+                amount
+                year
+                note
+                status
+                due_date
+                days_left
+                lock_after_due
+                renewal_stage
+                decision_note
+                reference_number
+                receipt
+                payment_method
+                online_payable
+                online_test
+            }
         }
     }
 `;

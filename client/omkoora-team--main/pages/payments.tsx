@@ -17,6 +17,7 @@ import { PayOnlineButton } from "../components/OnlinePayment/PayOnlineButton";
 import DataState from "../components/Loading/DataState";
 import Modal from "../components/Modal/Modal";
 import { isFine } from "../lib/helpers/feeNotice";
+import { ltrDate } from "../lib/helpers/renewal";
 
 // المدفوعات: ما يطالب به النادي، ودليل أن الفريق دفعه.
 //
@@ -188,7 +189,7 @@ export default function Payments() {
                                                 {Number(row.amount).toLocaleString("en-US")} ر.ع
                                             </Badge>
                                             <Badge color={STATUS_COLOR[row.status] || "gray"} variant="light">
-                                                {STATUS_LABEL[row.status] || row.status}
+                                                {row.payment_method === "waived" ? "معفاة" : STATUS_LABEL[row.status] || row.status}
                                             </Badge>
                                         </Group>
                                         <Text size="xs" color="gray.6">
@@ -204,10 +205,18 @@ export default function Payments() {
                                         {row.note && (
                                             <Text size="sm" color="gray.7" mt={4}>{isFine(row) ? "سبب الغرامة" : "بيان الطلب"}: {row.note}</Text>
                                         )}
-                                        {row.decision_note && (
+                                        {row.due_date && row.status !== "accepted" && (
+                                            // تذكير تجديد الانتساب بمهلة (2026-12-31).
+                                            <Text size="sm" color="red.7" weight={600} mt={2}>
+                                                آخر موعد للتجديد: {ltrDate(row.due_date)}{row.lock_after_due ? " — وبعده تُقفل لوحة الفريق حتى التجديد" : ""}
+                                            </Text>
+                                        )}
+                                        {row.decision_note && (row.payment_method === "waived" ? (
+                                            <Text size="sm" color="teal.7" mt={2}>أعفاك النادي: {row.decision_note}</Text>
+                                        ) : row.status !== "accepted" && (
                                             // سبب رفض النادي للإيصال — يبقى ظاهراً حتى ترفع إيصالاً جديداً.
                                             <Text size="sm" color="red.7" mt={2}>سبب الرفض: {row.decision_note}</Text>
-                                        )}
+                                        ))}
                                         {row.receipt && (
                                             <Anchor href={getImageUrl(row.receipt)} target="_blank" rel="noreferrer" size="sm" mt={6}>
                                                 <Group spacing={4}><FileText size={14} /> الإيصال المرفوع</Group>

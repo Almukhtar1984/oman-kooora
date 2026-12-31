@@ -341,7 +341,8 @@ export default function Payments() {
                                             <Badge color={STATUS_COLOR[row.status] || "gray"} variant="light">
                                                 {row.status === "submitted" && isGatewayPayment(row)
                                                     ? "دفع بانتظار اعتمادك"
-                                                    : STATUS_LABEL[row.status] || row.status}
+                                                    : row.payment_method === "waived" ? "معفاة بقرار النادي"
+                                                        : STATUS_LABEL[row.status] || row.status}
                                             </Badge>
                                         </Group>
                                         <Text size="xs" color="gray.6">
@@ -357,10 +358,13 @@ export default function Payments() {
                                         {row.note && (
                                             <Text size="sm" color="gray.7" mt={4}>{row.fee_type === FINE ? "سبب الغرامة" : "بيان الطلب"}: {row.note}</Text>
                                         )}
-                                        {row.decision_note && (
+                                        {row.decision_note && (row.payment_method === "waived" ? (
+                                            // إعفاءٌ مكتوب من «تجديد انتساب الفرق» (2026-12-31): سببه، لا «سبب الرفض».
+                                            <Text size="sm" color="teal.7" mt={2}>إعفاء مكتوب: {row.decision_note}</Text>
+                                        ) : (
                                             // قرارك السابق على الإيصال — ولا يمحو بيان الطلب.
                                             <Text size="sm" color="red.7" mt={2}>سبب الرفض: {row.decision_note}</Text>
-                                        )}
+                                        ))}
                                         {row.receipt && (
                                             <Anchor href={getImageUrl(row.receipt)} target="_blank" rel="noreferrer" size="sm" mt={6}>
                                                 <Group spacing={4}><FileText size={14} /> الإيصال</Group>

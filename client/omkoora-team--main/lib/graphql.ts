@@ -7,6 +7,7 @@ import Router from "next/router";
 import useStore from "../store/useStore";
 import { REFRESH_TOKEN } from "../graphql";
 import { registerRefreshFn, runRefresh, setUnauthenticatedHandler } from "./helpers/authToken";
+import { RENEWAL_DUE_CODE } from "./helpers/renewal";
 
 const authLink = setContext((_, { headers, operationName }) => {
     const token = (useStore.getState() as any).token;
@@ -39,6 +40,13 @@ const errorLink = onError(({ graphQLErrors, operation, forward }) => {
     if (!graphQLErrors || graphQLErrors.length === 0) return;
     const first = graphQLErrors[0];
     const code = first?.extensions?.code;
+
+    // مضت مهلة تجديد الانتساب والصفحة مفتوحة (منتصف الليل بتوقيت مسقط): تُعرض صفحة التجديد وحدها.
+    if (graphQLErrors.some((error) => error?.extensions?.code === RENEWAL_DUE_CODE)) {
+        const { userData } = useStore.getState() as any;
+        if (userData && !userData.renewal_locked) useStore.setState({ userData: { ...userData, renewal_locked: true } } as any);
+        return;
+    }
 
     if (code !== "UNAUTHENTICATED") {
         if (process.env.NODE_ENV !== "production") {

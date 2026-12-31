@@ -6,6 +6,9 @@ import React from "react";
 
 import { useClubPendingRequests } from "../graphql";
 import DataState from "../components/Loading/DataState";
+import { RenewalPanel } from "../components/Renewal/RenewalPanel";
+import useStore from "../store/useStore";
+import { disabledModulesOf, isModuleOn } from "../lib/helpers/clubModules";
 
 // الطلبات: كل ما ينتظر قرار النادي في مكان واحد.
 //
@@ -14,6 +17,9 @@ import DataState from "../components/Loading/DataState";
 
 export default function Requests() {
     const { data, loading } = useClubPendingRequests();
+    // تجديد انتساب الفرق (2026-12-31) من قسم «الفرق»: نادٍ أُطفئ له لا يرى القائمة، والخادم يرفض أفعالها.
+    const userData = useStore((state: any) => state.userData);
+    const teamsOn = isModuleOn(disabledModulesOf(userData), "teams");
 
     const summary = data?.clubPendingRequests;
     const groups = summary?.groups || [];
@@ -61,6 +67,8 @@ export default function Requests() {
                         ))}
                     </Stack>
                 </DataState>
+
+                {teamsOn && <RenewalPanel />}
             </Container>
         </Box>
     );

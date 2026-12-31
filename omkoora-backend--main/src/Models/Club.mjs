@@ -39,6 +39,11 @@ export default (db, types) => {
             type: types.TEXT,
             allowNull: true
         },
+        // مهلة تجديد انتساب الفرق بالأيام (1 إلى 365) — null: 30 يوماً (Helpers/teamRenewal.mjs).
+        renewal_days: {
+            type: types.INTEGER,
+            allowNull: true
+        },
         // ما يطلبه النادي من مرفقات عند «تسجيل عضو جديد» (JSON) — null: لا شيء.
         // Helpers/memberRegistration.mjs
         member_attachments: {

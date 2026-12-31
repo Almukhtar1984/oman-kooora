@@ -49,7 +49,8 @@ import {
     resolversPaymentAccount,
     resolversTeamCollection,
     resolversEForm,
-    resolversClubBalance
+    resolversClubBalance,
+    resolversTeamRenewal
 
 } from "./Resolvers/index.mjs"
 
@@ -97,13 +98,15 @@ import {
     typeDefsPaymentAccount,
     typeDefsTeamCollection,
     typeDefsEForm,
-    typeDefsClubBalance
+    typeDefsClubBalance,
+    typeDefsTeamRenewal
 
 
 } from "./Schemas/index.mjs"
 
 import {dateDirectiveTransformer, authDirectiveTransformer, imgUrlDirectiveTransformer, piiDirectiveTransformer, privateFileDirectiveTransformer} from "./Directives/index.mjs"
 import { clubModuleGuardTransformer } from "../Helpers/clubModuleGuard.mjs"
+import { teamRenewalGuardTransformer } from "../Helpers/teamRenewalAccess.mjs"
 
 const typeDefs = gql`
     directive @date(format: String = "dd/mm/yyyy HH:MM:ss") on FIELD_DEFINITION
@@ -198,7 +201,7 @@ let schema = makeExecutableSchema({
         typeDefsForm, typeDefsPermission, typeDefsStadium, typeDefsLeague,typeSanction,typeActionLogs,typeNotification,typeExternal,typeStat,
         typeDefsEvent, typeCommittee, typeMemberPayment, typePortal, typeMobileStats, typeDefsAcademy, typeDefsStore, typeDefsAi,
         typeDefsPlayerRelease, typeDefsPendingRequests, typeDefsMembership, typeDefsClubFees, typeDefsRequestFlow,
-        typeDefsSignature, typeDefsTeamCertificate, typeDefsOnlinePayment, typeDefsClubRegulation, typeDefsPaymentAccount, typeDefsTeamCollection, typeDefsEForm, typeDefsClubBalance
+        typeDefsSignature, typeDefsTeamCertificate, typeDefsOnlinePayment, typeDefsClubRegulation, typeDefsPaymentAccount, typeDefsTeamCollection, typeDefsEForm, typeDefsClubBalance, typeDefsTeamRenewal
     ],
     resolvers: [
         resolvers, resolversUser, resolversClub, resolversTeam, resolversMembers, resolversPlayers, resolversTechnicalApparatus, resolversBlog,
@@ -206,7 +209,7 @@ let schema = makeExecutableSchema({
         resolversForm, resolversPermission, resolversStadium, resolversLeague,resolversSanction,resolversActionLogs,resolversNotification,resolversExternal,resolversStat,
         resolversEvent, resolversCommittee, resolversMemberPayment, resolversPortal, resolversMobileStats, resolversAcademy, resolversStore, resolversAi,
         resolversPlayerRelease, resolversPendingRequests, resolversMembership, resolversClubFees, resolversRequestFlow,
-        resolversSignature, resolversTeamCertificate, resolversOnlinePayment, resolversClubRegulation, resolversPaymentAccount, resolversTeamCollection, resolversEForm, resolversClubBalance
+        resolversSignature, resolversTeamCertificate, resolversOnlinePayment, resolversClubRegulation, resolversPaymentAccount, resolversTeamCollection, resolversEForm, resolversClubBalance, resolversTeamRenewal
     ],
 });
  
@@ -219,6 +222,8 @@ schema = privateFileDirectiveTransformer(schema)
 schema = piiDirectiveTransformer(schema)
 // أقسام النادي: عمليات القسم المُطفأ تُرفض لحسابات النادي وفرقه.
 schema = clubModuleGuardTransformer(schema)
+// تجديد الانتساب (2026-12-31): حساب فريقٍ مضت مهلة تجديده لا يطلب إلا صفحة التجديد (Helpers/teamRenewalAccess.mjs).
+schema = teamRenewalGuardTransformer(schema)
 
 export default schema
 

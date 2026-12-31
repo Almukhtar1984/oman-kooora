@@ -6,6 +6,9 @@ import { ModuleGate } from "./ModuleGate";
 import { useDisclosure } from '@mantine/hooks';
 import {useRouter} from "next/router";
 import useStore from "../../store/useStore";
+import { RenewalBanner } from "../Renewal/RenewalBanner";
+import { RenewalLockPage } from "../Renewal/RenewalLockPage";
+import { isLockExempt } from "../../lib/helpers/renewal";
 
 const useStyles = createStyles((theme) => ({
     navbar: {
@@ -41,6 +44,15 @@ const Layout = (props: Props) => {
     // Auth routes where layout is simplified
     const isAuthRoute = ["/login", "/login/changePassword/[token]", "/login/forGotPassword", "/login/verification/[token]"].includes(router.pathname);
 
+    // مهلة تجديد الانتساب مضت (2026-12-31): لا قائمة ولا قسم — صفحة التجديد وحدها، إلا نتيجة الدفع
+    // الإلكتروني بعد العودة من صفحة البوابة. والخادم يرفض ما سواها أيضاً (TEAM_RENEWAL_DUE).
+    const userData = useStore((state: any) => state.userData);
+    if (!isAuthRoute && userData?.renewal_locked) {
+        return isLockExempt(router.pathname)
+            ? <Box bg="gray.0" sx={{ minHeight: '100vh' }} p="xl" dir="rtl">{props.children}</Box>
+            : <RenewalLockPage />;
+    }
+
     return (
         <Box sx={(theme) => ({ backgroundColor: theme.colors.gray[0], minHeight: '100vh' })}>
             {!isAuthRoute && (
@@ -51,7 +63,7 @@ const Layout = (props: Props) => {
             )}
             {isAuthRoute
                 ? <Box dir="rtl">{props.children}</Box>
-                : <Box p={"xl"} dir="rtl"><ModuleGate app="team">{props.children}</ModuleGate></Box>
+                : <Box p={"xl"} dir="rtl"><RenewalBanner /><ModuleGate app="team">{props.children}</ModuleGate></Box>
             }
         </Box>
     );

@@ -7,6 +7,8 @@ export const CURRENT_USER = gql`
       email
       role
       activation
+      # لوحة الفريق مقفلة حتى يجدّد انتسابه (2026-12-31): لا تُعرض إلا صفحة التجديد.
+      renewal_locked
       createdAt
       updatedAt
 

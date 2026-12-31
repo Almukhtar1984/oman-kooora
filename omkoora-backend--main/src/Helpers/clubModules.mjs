@@ -124,6 +124,8 @@ export const MODULE_MUTATIONS = {
         "signTeamCertificates", "issueTeamCertificate", "cancelTeamCertificate", "saveClubCertificateInfo",
         // استمارة الطلب الموقّعة (العميل، 2026-12-20): جزءٌ من طلب المسار، كرسومه.
         "signEForm",
+        // تجديد انتساب الفرق بمهلةٍ وقفل (العميل، 2026-12-31): من «الطلبات» في «الفرق»، كمطالباتها.
+        "saveRenewalDays", "sendRenewalReminders", "extendRenewal", "waiveRenewal", "withdrawRenewalReminder",
     ],
     members: [
         "createAssembly", "registerMember", "updateAssembly", "deleteMemberAttachment", "removeMemberDocument", "deleteAssembly", "addClubPeopleToAssembly",
