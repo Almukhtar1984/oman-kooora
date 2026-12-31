@@ -4,16 +4,18 @@
 // المعاملة وتاريخها». الطباعة من إطارٍ معزول مخفي — لا نافذة منبثقة يمنعها
 // المتصفح — والرسالة غير الموقّعة تُطبع بلا توقيع ولا ختم، لأن الخادم لا يرسل
 // صورتيهما إلا لرسالةٍ وُقّعت برمزها.
+// وحجم الخط 14 أو 16 أو 18 نقطة يُختار بجانب زر الطباعة، ويتذكّره المتصفح (العميل، 2026-12-31).
 // الملف نفسه في لوحتَي النادي والفريق.
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Box, Button, Group, Paper, Text, Tooltip } from "@mantine/core";
+import { Alert, Badge, Box, Button, Group, Paper, SegmentedControl, Text, Tooltip } from "@mantine/core";
 import { AlertCircle, Eye, EyeOff, FileText, Printer, Signature } from "tabler-icons-react";
 
 import { useOfficialLetter } from "../../graphql";
 import { getImageUrl } from "../../lib/helpers/image";
 import {
-    LETTER_SANDBOX, letterDate, officialLetterHtml, OfficialLetterData, printHtmlDocument, showsSignature,
+    DEFAULT_LETTER_FONT_SIZE, LETTER_FONT_SIZES, LETTER_SANDBOX, letterDate, officialLetterHtml, OfficialLetterData,
+    printHtmlDocument, readLetterFontSize, saveLetterFontSize, showsSignature,
 } from "../../lib/helpers/officialLetter";
 import { errorMessage } from "../../lib/helpers/signaturePin";
 import { SignMessageModal } from "./SignMessageModal";
@@ -32,6 +34,9 @@ export const OfficialLetterPanel = ({ idMessage, opened = true, attachments = NO
     const [signed, setSigned] = useState<OfficialLetterData | null>(null);
     const [preview, setPreview] = useState(false);
     const [signing, setSigning] = useState(false);
+    // من المتصفح بعد التحميل: الصفحة تُبنى على الخادم بلا localStorage.
+    const [fontSize, setFontSize] = useState<number>(DEFAULT_LETTER_FONT_SIZE);
+    useEffect(() => { setFontSize(readLetterFontSize()); }, []);
 
     useEffect(() => {
         setSigned(null);
@@ -41,8 +46,8 @@ export const OfficialLetterPanel = ({ idMessage, opened = true, attachments = NO
 
     const letter: OfficialLetterData | null = signed || data?.officialLetter || null;
     const html = useMemo(
-        () => (letter ? officialLetterHtml(letter, { logoUrl: getImageUrl, attachments }) : ""),
-        [letter, attachments],
+        () => (letter ? officialLetterHtml(letter, { logoUrl: getImageUrl, attachments, fontSize }) : ""),
+        [letter, attachments, fontSize],
     );
 
     if (!idMessage) return null;
@@ -79,6 +84,16 @@ export const OfficialLetterPanel = ({ idMessage, opened = true, attachments = NO
                             {letter.canStamp ? "توقيع وختم" : "توقيع"}
                         </Button>
                     )}
+                    <Tooltip label="حجم الخط في الخطاب (نقطة، كما في Word)">
+                        <SegmentedControl
+                            size="xs"
+                            aria-label="حجم الخط"
+                            value={String(fontSize)}
+                            onChange={(value) => setFontSize(saveLetterFontSize(value))}
+                            data={LETTER_FONT_SIZES.map((size) => ({ value: String(size), label: String(size) }))}
+                            disabled={!letter}
+                        />
+                    </Tooltip>
                     <Button
                         size="xs"
                         variant="light"

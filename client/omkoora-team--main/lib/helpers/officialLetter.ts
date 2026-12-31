@@ -48,6 +48,39 @@ export type LetterOptions = {
     logoUrl?: (name: string) => string;
     /** صور المرفقات الممسوحة — كلٌّ في صفحةٍ بعد الخطاب. */
     attachments?: string[];
+    /** حجم خط النص بالنقطة كما في Word: 14 أو 16 أو 18 (LETTER_FONT_SIZES). */
+    fontSize?: number;
+};
+
+// حجم الخط (العميل، 2026-12-31: «إذا أمكن الخط يكون أكبر شوية، 16 أو 18»): بالنقطة كما في
+// Word لا بالبكسل — 14px كان أصغر من 11pt. الافتراضي 16، ويُختار مع زر الطباعة ويتذكّره المتصفح.
+export const LETTER_FONT_SIZES = [14, 16, 18] as const;
+export const DEFAULT_LETTER_FONT_SIZE = 16;
+const FONT_SIZE_KEY = "omk.letterFontSize";
+
+/** حجمٌ من الثلاثة، وإلا الافتراضي. */
+export const letterFontSize = (value?: unknown) => {
+    const size = Number(value);
+    return (LETTER_FONT_SIZES as readonly number[]).includes(size) ? size : DEFAULT_LETTER_FONT_SIZE;
+};
+
+/** الحجم المحفوظ في هذا المتصفح، وإلا الافتراضي. */
+export const readLetterFontSize = () => {
+    try {
+        return letterFontSize(typeof window === "undefined" ? null : window.localStorage.getItem(FONT_SIZE_KEY));
+    } catch {
+        return DEFAULT_LETTER_FONT_SIZE;
+    }
+};
+
+export const saveLetterFontSize = (value: unknown) => {
+    const size = letterFontSize(value);
+    try {
+        if (typeof window !== "undefined") window.localStorage.setItem(FONT_SIZE_KEY, String(size));
+    } catch {
+        // متصفحٌ يمنع التخزين: يبقى الاختيار لهذه الصفحة وحدها.
+    }
+    return size;
 };
 
 const escapeHtml = (text: unknown) => String(text ?? "")
@@ -108,6 +141,8 @@ export const officialLetterHtml = (letter: OfficialLetterData, options: LetterOp
     const name = names ? (letter.senderName || letter.senderParty || "") : "";
     const title = names && letter.senderName ? letter.senderTitle : null;
     const attachments = (options.attachments || []).filter(Boolean);
+    // كل الأحجام من حجم النص: الموضوع أكبر بنقطتين، واسم النادي بأربع، والصفة والتاريخ أصغر.
+    const pt = letterFontSize(options.fontSize);
 
     return `<!doctype html>
 <html lang="ar" dir="rtl">
@@ -117,39 +152,41 @@ export const officialLetterHtml = (letter: OfficialLetterData, options: LetterOp
 <style>
     @page { size: A4; margin: 14mm 16mm 16mm; }
     * { box-sizing: border-box; }
-    body { font-family: "Tajawal", "Segoe UI", "Geeza Pro", Arial, sans-serif; color: #111827; background: #fff; margin: 0 auto; padding: 24px; max-width: 820px; line-height: 1.9; font-size: 14px; }
+    body { font-family: "Tajawal", "Segoe UI", "Geeza Pro", Arial, sans-serif; color: #111827; background: #fff; margin: 0 auto; padding: 24px; max-width: 820px; line-height: 1.8; font-size: ${pt}pt; }
     @media print { body { padding: 0; max-width: none; } }
     .head { display: grid; grid-template-columns: 96px 1fr 96px; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 3px double #1e3a8a; }
     .logo { width: 86px; height: 86px; object-fit: contain; display: block; }
     .names { text-align: center; }
-    .names strong { display: block; font-size: 21px; color: #1e3a8a; }
-    .names span { display: block; font-size: 15px; color: #374151; margin-top: 2px; }
-    .meta { display: flex; justify-content: space-between; gap: 16px; font-size: 13px; color: #374151; margin: 10px 0 22px; min-height: 8px; }
+    .names strong { display: block; font-size: ${pt + 4}pt; color: #1e3a8a; }
+    .names span { display: block; font-size: ${pt}pt; color: #374151; margin-top: 2px; }
+    .meta { display: flex; justify-content: space-between; gap: 16px; font-size: ${pt - 2}pt; color: #374151; margin: 10px 0 22px; min-height: 8px; }
     .meta b { color: #111827; font-weight: 700; }
     .to { font-weight: 700; margin: 0 0 4px; }
     /* «المحترم» بعد مسافةٍ من الاسم، كما في الخطابات العُمانية. */
     .to .courtesy { margin-inline-start: 3.5em; }
     .greet { margin: 0 0 12px; }
-    .subject { text-align: center; font-size: 17px; margin: 16px 0; }
+    .subject { text-align: center; font-size: ${pt + 2}pt; margin: 16px 0; break-after: avoid; page-break-after: avoid; }
     .subject span { border-bottom: 1.5px solid #111827; padding-bottom: 2px; }
     .body { text-align: justify; }
-    .body p { margin: 0 0 10px; }
+    .body p { margin: 0 0 10px; orphans: 3; widows: 3; }
     .body img { max-width: 100%; }
     .closing { margin-top: 18px; }
+    /* الخاتمة والتوقيع كتلةٌ واحدة: خطابٌ طويل ينتقل إلى الصفحة الثانية ولا ينقسم توقيعه عنها. */
+    .end { break-inside: avoid; page-break-inside: avoid; }
     /* أسفل اليسار: في الصفحة العربية نهاية السطر يسارها. */
-    .sign-row { display: flex; justify-content: flex-end; margin-top: 26px; page-break-inside: avoid; }
+    .sign-row { display: flex; justify-content: flex-end; margin-top: 26px; break-inside: avoid; page-break-inside: avoid; }
     /* من الأعلى: الختم، ثم التوقيع، ثم الاسم والصفة (العميل، 2026-12-10: «أول ختم،
        بعد التوقيع، بعد الاسم»). */
-    .sign { width: 270px; text-align: center; }
+    .sign { width: 300px; text-align: center; }
     .sign .stamp { display: block; width: 120px; height: 120px; margin: 0 auto 2px; object-fit: contain; }
     .sign .signature { display: block; max-width: 210px; max-height: 84px; margin: 0 auto 4px; object-fit: contain; }
     .sign .name { font-weight: 700; }
-    .sign .title { font-size: 12.5px; color: #4b5563; }
+    .sign .title { font-size: ${pt - 2}pt; color: #4b5563; }
     .sign .line { border-bottom: 1px dotted #6b7280; height: 58px; margin: 4px 28px 0; }
-    .sign .hint { font-size: 11px; color: #9ca3af; margin: 4px 0 6px; }
+    .sign .hint { font-size: 9pt; color: #9ca3af; margin: 4px 0 6px; }
     .attachment { page-break-before: always; text-align: center; }
     .attachment img { max-width: 100%; max-height: 250mm; object-fit: contain; }
-    .attachment .caption { font-size: 11px; color: #868e96; margin-bottom: 6px; }
+    .attachment .caption { font-size: 9pt; color: #868e96; margin-bottom: 6px; }
 </style>
 </head>
 <body>
@@ -168,6 +205,7 @@ ${letter.recipientTo
 <p class="greet">السلام عليكم ورحمة الله وبركاته، وبعد،،</p>
 <h2 class="subject"><span>الموضوع: ${escapeHtml(letter.subject || "")}</span></h2>
 <div class="body">${sanitizeLetterHtml(letter.bodyHtml)}</div>
+<div class="end">
 <p class="closing">وتفضّلوا بقبول فائق الاحترام والتقدير،،</p>
 <div class="sign-row">
     <div class="sign">
@@ -178,6 +216,7 @@ ${letter.recipientTo
         ${name ? `<div class="name">${escapeHtml(name)}</div>` : ""}
         ${title ? `<div class="title">${escapeHtml(title)}</div>` : ""}
     </div>
+</div>
 </div>
 ${attachments.map((src, i) => `
 <div class="attachment">

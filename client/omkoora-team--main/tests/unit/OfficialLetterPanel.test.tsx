@@ -23,6 +23,20 @@ vi.mock("../../graphql", () => ({
 
 import { OfficialLetterPanel } from "../../components/Messages/OfficialLetterPanel";
 
+// بيئة الاختبار بلا localStorage (Node يحجبه بلا --localstorage-file): مخزنٌ في الذاكرة.
+const memoryStorage = () => {
+    const items = new Map<string, string>();
+    return {
+        getItem: (key: string) => (items.has(key) ? items.get(key)! : null),
+        setItem: (key: string, value: string) => { items.set(key, String(value)); },
+        removeItem: (key: string) => { items.delete(key); },
+        clear: () => items.clear(),
+        key: (index: number) => Array.from(items.keys())[index] ?? null,
+        get length() { return items.size; },
+    };
+};
+Object.defineProperty(window, "localStorage", { value: memoryStorage(), configurable: true });
+
 const letter = (extra: Record<string, unknown> = {}) => ({
     id: "m-1",
     reference: null,
@@ -75,6 +89,25 @@ beforeEach(() => {
 });
 
 describe("OfficialLetterPanel", () => {
+    // حجم الخط بجانب زر الطباعة (العميل، 2026-12-31): 16 افتراضياً، ويتذكّره المتصفح.
+    it("يختار حجم الخط فيتغيّر الخطاب ويُحفظ", () => {
+        window.localStorage.clear();
+        renderPanel();
+        fireEvent.click(screen.getByRole("button", { name: /معاينة الخطاب/ }));
+        expect(previewDoc()).toContain("font-size: 16pt");
+        fireEvent.click(screen.getByLabelText("18"));
+        expect(previewDoc()).toContain("font-size: 18pt");
+        expect(window.localStorage.getItem("omk.letterFontSize")).toBe("18");
+    });
+
+    it("ويفتح بالحجم المحفوظ", () => {
+        window.localStorage.setItem("omk.letterFontSize", "14");
+        renderPanel();
+        fireEvent.click(screen.getByRole("button", { name: /معاينة الخطاب/ }));
+        expect(previewDoc()).toContain("font-size: 14pt");
+        window.localStorage.clear();
+    });
+
     it("asks the server for the letter of the opened message", () => {
         renderPanel();
         expect(h.getLetter).toHaveBeenCalledWith({ variables: { idMessage: "m-1" } });
