@@ -32,7 +32,7 @@ import { useRouter } from "next/router";
 import dayjs from "dayjs";
 import { getImageUrl } from "../../lib/helpers/image";
 import { dayOf, isRegistrationOver, teamAccountState } from "../../lib/helpers/teamRegistration";
-import { PRESIDENT_LABEL } from "../../lib/helpers/teamPresident";
+import { PRESIDENT_LABEL, presidentIsNotAccountOwner, presidentName } from "../../lib/helpers/teamPresident";
 
 type Props = {
     data?: any;
@@ -71,10 +71,11 @@ const CardTeam = ({
     const registrationOver = isRegistrationOver(data?.registration_end);
     const periodEnd = dayOf(data?.registration_end);
 
-    // حساب رأس الفريق (الخادم: Team.admin) واسم رئيسه (Team.president_name) — المصدر نفسه.
+    // حساب رأس الفريق (الخادم: Team.admin) واسم رئيسه (Team.president_name). والاسم قد يكون لغير
+    // صاحب الحساب (حسابٌ مسمّى باسم الفريق): فيُكتب صاحب الحساب فوق بريده.
     const admin = data?.admin;
-    const adminName = admin
-        ? data?.president_name || [
+    const accountName = admin
+        ? [
               admin?.person?.first_name,
               admin?.person?.second_name,
               admin?.person?.third_name,
@@ -83,6 +84,8 @@ const CardTeam = ({
               .filter(Boolean)
               .join(" ")
         : null;
+    const adminName = admin ? presidentName(data) || accountName : null;
+    const otherOwner = presidentIsNotAccountOwner(data) && Boolean(accountName) && accountName !== adminName;
     const categoryLabel = CATEGORIES[(data?.category ?? 1) - 1] || "—";
 
     return (
@@ -250,6 +253,11 @@ const CardTeam = ({
                                 </Text>
                             </Tooltip>
                         </Group>
+                        {otherOwner ? (
+                            <Text size="xs" color="gray.6" truncate>
+                                الحساب: {accountName}
+                            </Text>
+                        ) : null}
                         {admin?.email ? (
                             <Group spacing={6} noWrap>
                                 <Mail size={14} color={theme.colors.gray[5]} />

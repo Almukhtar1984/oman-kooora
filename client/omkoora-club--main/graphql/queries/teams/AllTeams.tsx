@@ -10,6 +10,7 @@ export const AllTeams = gql`
             phone
             manager_name
             president_name
+            president_source
             activities
             account_status
             registration_start

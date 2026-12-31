@@ -42,8 +42,12 @@ export const typeDefs = gql`
         logo:           String @imgUrl
         phone:          String
         manager_name:   String
-        # اسم رئيس الفريق للعرض: صاحب حساب رأس الفريق، وإلا manager_name (Helpers/teamPresident.mjs).
+        # اسم رئيس الفريق للعرض: أوّل اسم إنسان — صاحب حساب «رئيس»، ثم عضو «رئيس» بلا حساب، ثم
+        # الحساب الأساسي، ثم manager_name (Helpers/teamPresident.mjs).
         president_name: String
+        # مصدر الاسم: admin (صاحب حساب الرأس نفسه) | account (حسابٌ آخر في الفريق) | member (عضو بلا
+        # حساب) | manager_name — كي لا تنسب اللوحة بريد الحساب إلى غير صاحبه.
+        president_source: String
         activities:     String
         account_status: Boolean
         code:           String

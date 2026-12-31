@@ -21,7 +21,7 @@ import {__dirname} from "../../app.mjs";
 import {CreateNotificationTeam} from "../../Helpers/index.mjs"
 import { activationProblem, dayOf, normalizePeriod, periodProblem } from "../../Helpers/teamRegistration.mjs";
 import { forgetTeamAccess } from "../../Helpers/teamAccess.mjs";
-import { teamHeadAccount, teamPresidentName } from "../../Helpers/teamPresident.mjs";
+import { teamHeadAccount, teamPresident } from "../../Helpers/teamPresident.mjs";
 import {
     CLUB, SUPER_ADMIN, assertRole, assertTeamScope, callerRole, clubForNewRecord, forbid, sameId,
 } from "../../Helpers/accessScope.mjs";
@@ -226,21 +226,29 @@ export const resolvers = {
 
     Team: {
         // حساب رأس الفريق (Helpers/teamPresident.mjs): الرئيس، ثم الحساب الأساسي — لا أيّ حسابٍ فرعي.
-        admin: async ({id}, {}, context, info) =>  {
+        admin: async (team, {}, context, info) =>  {
             try {
-                return (await teamHeadAccount(id, context))?.user ?? null
+                return (await teamHeadAccount(team, context))?.user ?? null
             } catch (error) {
                 logger.error(`Team.admin: ${error?.message || error}`)
                 throw new ApolloError(error)
             }
         },
-        // اسم رئيس الفريق للعرض: صاحب حساب الرأس، وإلا manager_name.
+        // اسم رئيس الفريق للعرض ومصدره (Helpers/teamPresident.mjs): أوّل اسم إنسان، وإلا manager_name.
         president_name: async (team, {}, context, info) =>  {
             try {
-                return await teamPresidentName(team, context)
+                return (await teamPresident(team, context)).name
             } catch (error) {
                 logger.error(`Team.president_name: ${error?.message || error}`)
                 return team?.manager_name ?? null
+            }
+        },
+        president_source: async (team, {}, context, info) =>  {
+            try {
+                return (await teamPresident(team, context)).source
+            } catch (error) {
+                logger.error(`Team.president_source: ${error?.message || error}`)
+                return team?.manager_name ? "manager_name" : null
             }
         },
         club: async ({id_club}, {id}, context, info) =>  {
