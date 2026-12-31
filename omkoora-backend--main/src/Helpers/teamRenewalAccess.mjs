@@ -6,6 +6,7 @@
 //
 // يُسأل في كل طلبٍ من حساب فريق، فتُحفظ مطالبات التجديد ذات القفل لكل فريقٍ نصف دقيقة. لكن
 // «مقفول» لا يُصدَّق من الذاكرة أبداً: كلما قالت الذاكرة إن الفريق مقفول تُقرأ القاعدة من جديد.
+// وكذلك كلما كان فيها موعدٌ مضى ولو لم يقفل (إيصالٌ رُفع في الموعد): رفضه يقفل الفريق في الطلب التالي.
 // فاعتماد النادي، والتمديد، والإعفاء، وسحب التذكير، وإشعار البوابة، تفتح القفل في الطلب التالي
 // نفسه، ولو جرت في عمليةٍ أخرى للخادم. وبدء القفل عند منتصف الليل لا يحتاج ذاكرةً تُمحى: التاريخ
 // يُقارَن من جديد في كل طلب.
@@ -22,7 +23,7 @@ import { EXPENSE_KEYS, mayWriteExpenses } from "./accessScope.mjs";
 import { isModuleEnabled } from "./clubModules.mjs";
 import { PAYMENT_SUBMITTED, PAYMENT_WAITING, TEAM_REGISTRATION } from "./clubFees.mjs";
 import {
-    claimIdOfPayment, lockingClaims, lockMessage, omanToday, PAY_FORBIDDEN_MESSAGE, RENEWAL_DUE_CODE,
+    claimIdOfPayment, isPastDue, isRenewed, lockingClaims, lockMessage, omanToday, PAY_FORBIDDEN_MESSAGE, RENEWAL_DUE_CODE,
     RENEWAL_OPEN_FIELDS, RENEWAL_PAY_FIELDS, RENEWAL_PAY_FORBIDDEN_CODE,
 } from "./teamRenewal.mjs";
 
@@ -39,7 +40,7 @@ export const forgetRenewalLocks = () => { teams.clear(); };
 
 const CLAIM_FIELDS = [
     "id", "id_team", "id_club", "fee_type", "entity_id", "status", "payment_method",
-    "due_date", "lock_after_due", "year", "amount",
+    "due_date", "lock_after_due", "year", "amount", "paid_at",
 ];
 
 const teamOfPerson = async (idPerson) => {
@@ -70,7 +71,8 @@ const readClaims = async (idTeam) => {
     const team = await Team.findByPk(idTeam, { attributes: ["id", "id_club"] });
     const club = team?.id_club ? await Club.findByPk(team.id_club, { attributes: ["id", "disabled_modules"] }) : null;
     if (club && !isModuleEnabled(club.disabled_modules, "teams")) return [];
-    return claims.map((claim) => (claim.get ? claim.get({ plain: true }) : claim));
+    // ما جُدّد (دفعٌ إلكتروني حقيقي بانتظار الاعتماد) لا يقفل ولا يُبقي الذاكرة تُسأل.
+    return claims.map((claim) => (claim.get ? claim.get({ plain: true }) : claim)).filter((claim) => !isRenewed(claim));
 };
 
 /**
@@ -80,7 +82,8 @@ const readClaims = async (idTeam) => {
 export const renewalLockOfTeam = async (idTeam, { today = omanToday(), fresh = false } = {}) => {
     if (!idTeam) return [];
     const hit = teams.get(idTeam);
-    if (!fresh && hit && Date.now() - hit.at < TTL_MS && !lockingClaims(hit.claims, today).length) return [];
+    // الذاكرة تكفي حين لا موعد فيها مضى: قفلٌ يبدأ عند منتصف الليل يُحسب منها بتاريخ اليوم.
+    if (!fresh && hit && Date.now() - hit.at < TTL_MS && !hit.claims.some((claim) => isPastDue(claim, today))) return [];
     const claims = await readClaims(idTeam);
     teams.set(idTeam, { claims, at: Date.now() });
     return lockingClaims(claims, today);

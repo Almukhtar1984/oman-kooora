@@ -27,6 +27,8 @@ import {
     CERTIFICATE_ISSUED, CERTIFICATE_PENDING, DATA_MISSING_CODE, certificateDataProblem,
 } from "../../Helpers/teamCertificate.mjs";
 import { prepareCertificateSign, recordCertificateSign } from "./Signature.mjs";
+import { locksOnRejection, NOTICE_LOCKED, parseNotices, rejectionLockLine, serializeNotices } from "../../Helpers/teamRenewal.mjs";
+import { forgetRenewalLocks } from "../../Helpers/teamRenewalAccess.mjs";
 
 const CLUB_ADMIN_ROLE = "2";
 const SUPER_ADMIN_ROLE = "1";
@@ -489,12 +491,15 @@ export const resolvers = {
                 if (!verdict.ok) throw new ApolloError(verdict.message, verdict.code);
 
                 const stored = receipt ? await storeReceipt(receipt) : payment.receipt;
+                // استبدال صورة إيصالٍ حقيقي لم يُرفض: يبقى يوم رفعه الأول — به يُعرف أنه رُفع في موعد
+                // تجديد الانتساب فلا تُقفل اللوحة (Helpers/teamRenewal.mjs). والرفض يمحوه، ودفعةٌ تجريبية لا تُحسب.
+                const replacing = payment.status === PAYMENT_SUBMITTED && !payment.payment_method && payment.paid_at;
 
                 await payment.update({
                     reference_number: String(reference_number).trim(),
                     receipt: stored,
                     status: PAYMENT_SUBMITTED,
-                    paid_at: new Date(),
+                    paid_at: replacing ? payment.paid_at : new Date(),
                     // The previous rejection is answered by this receipt.
                     decision_note: null,
                     // وإيصالٌ حقيقي يحلّ محلّ دفعةٍ تجريبية.
@@ -594,6 +599,9 @@ export const resolvers = {
                     throw new ApolloError(refusal.message, refusal.code);
                 }
 
+                // تجديد الانتساب (2026-12-31): إيصالٌ رُفع في الموعد ورُفض بعده يُقفل الفريق في الحال — يُقال في
+                // إشعار الرفض نفسه، ويُكتب «locked» فلا تكرّره المهمة الليلية.
+                const lockedByRejection = decision.rejected && locksOnRejection(payment.get({ plain: true }));
                 const changes = {
                     status: decision.status,
                     decision_note: note || null,
@@ -604,6 +612,7 @@ export const resolvers = {
                     ...(decision.rejected ? {
                         receipt: null, reference_number: null, paid_at: null, payment_method: null, gateway_txn_id: null,
                     } : {}),
+                    ...(lockedByRejection ? { due_notices: serializeNotices([...parseNotices(payment.due_notices), NOTICE_LOCKED]) } : {}),
                 };
 
                 // شهادة الانتساب (العميل، 2026-12-20): إيصال مطالبةٍ مستقلة بـ«انتساب فريق للنادي»
@@ -649,13 +658,15 @@ export const resolvers = {
                     });
                 }
 
+                if (decision.rejected || payment.due_date) forgetRenewalLocks();
                 void CreateDirectNotification({
                     id_team: payment.id_team,
-                    body: decision.rejected
+                    body: (decision.rejected
                         // The reason travels with the rejection; otherwise the
                         // team resubmits the same receipt and nothing moves.
-                        ? `تم رفض إيصال ${claimName(payment.fee_type)}${note ? ` — ${note}` : ""} — أعد رفع الإيصال`
-                        : `تم اعتماد إيصال ${claimName(payment.fee_type)} (${Number(payment.amount)} ر.ع)`,
+                        ? `تم رفض إيصال ${claimName(payment.fee_type)}${note ? ` — ${note}` : ""} — `
+                            + (lockedByRejection ? rejectionLockLine : "أعد رفع الإيصال")
+                        : `تم اعتماد إيصال ${claimName(payment.fee_type)} (${Number(payment.amount)} ر.ع)`).slice(0, NOTICE_MAX),
                 });
 
                 if (cert.created) {
@@ -663,7 +674,12 @@ export const resolvers = {
                 }
                 if (cert.issued.length) await announceIssued(context, cert.issued);
 
-                return { status: true, message: certificateMessage(cert) };
+                return {
+                    status: true,
+                    message: lockedByRejection
+                        ? "رُفض الإيصال — ومضت مهلة التجديد فأُقفلت لوحة الفريق حتى يرفع إيصالاً جديداً أو يدفع إلكترونياً"
+                        : certificateMessage(cert),
+                };
             } catch (error) {
                 if (error instanceof ApolloError) throw error;
                 logger.error(`ClubFees.decidePayment: ${error?.message || error}`);

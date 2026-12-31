@@ -95,6 +95,15 @@ describe("الشريط الأحمر", () => {
         expect(screen.getByText("القائمة الكاملة")).toBeInTheDocument();
     });
 
+    it("بعد الموعد والإيصال المرفوع في الموعد عند النادي: شريط المراجعة يقول القاعدة، واللوحة مفتوحة", () => {
+        answer({ locked: false, canPay: true, message: null, claims: [claim({ status: "submitted", days_left: -3, renewal_stage: "review", reference_number: "TR-1" })] });
+        renderLayout();
+        expect(screen.getByRole("status")).toHaveTextContent(
+            "مضى موعد تجديد الانتساب لعام 2027 وإيصالك عند النادي للمراجعة — رفعته في الموعد فلا تُقفل لوحتك ما دام عنده، وإن رُفض أُقفلت حتى ترفع إيصالاً جديداً أو تدفع");
+        expect(screen.getByText("محتوى الصفحة")).toBeInTheDocument();
+        expect(screen.queryByRole("heading", { name: "تجديد شهادة الانتساب" })).toBeNull();
+    });
+
     it("ولا شريط بلا تذكير", () => {
         render(<MantineProvider><RenewalBanner /></MantineProvider>);
         expect(screen.queryByRole("alert")).toBeNull();

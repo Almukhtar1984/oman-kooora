@@ -259,8 +259,9 @@ export default function Payments() {
         if (!rejectNote.trim()) { notyf().error("اذكر سبب الرفض ليصل للفريق"); return; }
         decide({
             variables: { id: rejecting.id, status: "rejected", note: rejectNote.trim() },
-            onCompleted: () => {
-                notyf().success("تم رفض الإيصال — عاد الطلب لانتظار الدفع");
+            onCompleted: (res: any) => {
+                // رفض إيصال تجديدٍ بعد موعده يقفل لوحة الفريق — والخادم يقول ذلك.
+                notyf().success({ message: res?.decidePayment?.message || "تم رفض الإيصال — عاد الطلب لانتظار الدفع", duration: 7000 });
                 setRejecting(null); setRejectNote("");
                 refresh();
             },

@@ -14,7 +14,7 @@ import {
 import { claimYearOptions, defaultClaimYear } from "../../lib/helpers/teamCertificate";
 import {
     addDays, daysLeftText, daysText, ltrDate, omanToday, remindable, RENEWAL_MAX_DAYS, RENEWAL_MIN_DAYS, RENEWAL_NOTE,
-    RENEWAL_STAGE_COLOR, RENEWAL_STAGE_LABEL, RenewalStage, renewalActions, validDays,
+    RENEWAL_LOCK_RULE, RENEWAL_STAGE_COLOR, RENEWAL_STAGE_LABEL, RenewalStage, renewalActions, validDays,
 } from "../../lib/helpers/renewal";
 import Modal from "../Modal/Modal";
 
@@ -207,7 +207,12 @@ export function RenewalPanel() {
                                                 {Number(claim.amount).toLocaleString("en-US")} ر.ع
                                                 {claim.due_date ? ` — آخر موعد ${ltrDate(claim.due_date)}` : ""}
                                                 {claim.due_date && !["renewed", "waived"].includes(stage) ? ` — ${daysLeftText(claim.days_left)}` : ""}
-                                                {claim.due_date && claim.lock_after_due && !["renewed", "waived"].includes(stage) ? " — بقفل" : ""}
+                                                {claim.due_date && claim.lock_after_due && !["renewed", "waived"].includes(stage)
+                                                    ? stage === "review" && claim.days_left < 0
+                                                        // مضى الموعد ولم يُقفل: إيصاله رُفع في الموعد (مراجعة 2026-12-31).
+                                                        ? " — رُفع الإيصال في الموعد فلا قفل ما دام عندك"
+                                                        : " — بقفل"
+                                                    : ""}
                                                 {stage === "waived" && claim.decision_note ? ` — ${claim.decision_note}` : ""}
                                             </Text>
                                         )}
@@ -308,7 +313,7 @@ export function RenewalPanel() {
                         </Group>
                         <Checkbox
                             label="قفل لوحة الفريق بعد الموعد"
-                            description="بعد آخر موعد لا يرى الفريق إلا صفحة «تجديد شهادة الانتساب» حتى يدفع إلكترونياً أو يُعتمد إيصاله"
+                            description={RENEWAL_LOCK_RULE}
                             checked={lock}
                             onChange={(event) => setLock(event.currentTarget.checked)}
                         />

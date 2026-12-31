@@ -12,8 +12,12 @@
 // قواعد:
 //   - لا قفل بمجرد النشر: المطالبة بلا موعد، أو بموعدٍ بلا خيار القفل، لا تقفل شيئاً.
 //   - آخر يومٍ داخلٌ في المهلة، بتوقيت مسقط: موعد 2027-01-30 يقفل من 00:00 يوم 31.
-//   - يفتح القفلَ اعتمادُ النادي، أو دفعٌ إلكتروني حقيقي أكّده المزوّد. والإيصال المرفوع
-//     لا يفتحه حتى يُعتمد، ولا الدفعة التجريبية (لا مال فيها).
+//   - يفتح القفلَ اعتمادُ النادي، أو دفعٌ إلكتروني حقيقي أكّده المزوّد. والدفعة التجريبية لا
+//     تفتحه ولا تمنعه (لا مال فيها).
+//   - الإيصال الحقيقي المرفوع في يوم آخر موعد أو قبله (بتوقيت مسقط) لا يقفل اللوحة ما دام عند
+//     النادي: الفريق دفع في الموعد، وتأخّر الاعتماد ليس ذنبه (مراجعة 2026-12-31). وإن رفضه النادي
+//     بعد الموعد عادت المطالبة تنتظر الدفع فتُقفل فوراً. والإيصال المرفوع بعد الموعد يُبقي القفل
+//     حتى يُعتمد. واستبدال صورة الإيصال لا يغيّر يوم رفعه الأول (submitPaymentReceipt).
 //   - هذا غير مدة تسجيل الفريق (teamRegistration.mjs): تلك تمنع الدخول كله، وهذا يُدخل
 //     الفريق إلى صفحة التجديد وحدها.
 //
@@ -77,6 +81,21 @@ export const isRenewalClaim = (claim) => Boolean(claim)
 export const isRenewed = (claim) => claim?.status === PAYMENT_ACCEPTED
     || (claim?.status === PAYMENT_SUBMITTED && claim?.payment_method === METHOD_ONLINE);
 
+/** يوم لحظةٍ بتوقيت مسقط، YYYY-MM-DD — أو null. */
+export const omanDayOf = (moment) => {
+    if (!moment) return null;
+    const at = moment instanceof Date ? moment : new Date(moment);
+    return Number.isNaN(at.getTime()) ? null : omanToday(at);
+};
+
+/**
+ * إيصالٌ حقيقي (لا دفعة بوابة) ينتظر النادي، رُفع في يوم آخر موعد أو قبله بتوقيت مسقط.
+ * paid_at يوم رفعه الأول: يُمحى إن رُفض، ولا يتغيّر إن استُبدلت صورته.
+ */
+export const receiptInTime = (claim) => claim?.status === PAYMENT_SUBMITTED && !claim?.payment_method
+    && Boolean(dayOf(claim?.due_date)) && Boolean(omanDayOf(claim?.paid_at))
+    && omanDayOf(claim.paid_at) <= dayOf(claim.due_date);
+
 /** مضى آخر موعدٍ ولم يجدّد — بتوقيت مسقط، وآخر يومٍ داخل المهلة. */
 export const isPastDue = (claim, today = omanToday()) => {
     const due = dayOf(claim?.due_date);
@@ -87,7 +106,7 @@ export const isPastDue = (claim, today = omanToday()) => {
 export const locksTeam = (claim, today = omanToday()) => isRenewalClaim(claim)
     && Boolean(claim.lock_after_due) && !claim.deletedAt
     && [PAYMENT_WAITING, PAYMENT_SUBMITTED].includes(claim.status)
-    && !isRenewed(claim) && isPastDue(claim, today);
+    && !isRenewed(claim) && !receiptInTime(claim) && isPastDue(claim, today);
 
 /** المطالبات التي تقفل الفريق الآن، أقدمها موعداً أولاً. */
 export const lockingClaims = (claims, today = omanToday()) => (claims || [])
@@ -98,8 +117,8 @@ export const lockingClaims = (claims, today = omanToday()) => (claims || [])
  * حال التجديد كما يُعرض للنادي والفريق:
  *   renewed  جدّد (اعتُمد، أو دُفع إلكترونياً دفعاً حقيقياً)
  *   waived   أعفاه النادي بسببٍ مكتوب
- *   review   رفع إيصالاً، أو دفع دفعةً تجريبية — بانتظار النادي
- *   locked   مضى الموعد ولوحته مقفلة
+ *   review   رفع إيصالاً، أو دفع دفعةً تجريبية — بانتظار النادي. وبعد الموعد: إيصالٌ رُفع في الموعد
+ *   locked   مضى الموعد ولوحته مقفلة — ومعه إيصالٌ رُفع بعد الموعد، أو دفعةٌ تجريبية
  *   overdue  مضى الموعد بلا قفل
  *   due      ما زال في المهلة
  *   open     مطالبة انتسابٍ بلا موعد
@@ -181,7 +200,8 @@ export const dueNoticeFor = (claim, today = omanToday()) => {
     const sent = parseNotices(claim.due_notices);
     const left = renewalDaysLeft(claim, today);
     if (left === null) return null;
-    if (left < 0) return claim.lock_after_due && !sent.includes(NOTICE_LOCKED) ? NOTICE_LOCKED : null;
+    // والإيصال المرفوع في الموعد لا يقفل، فلا إشعار قفلٍ له ولا للنادي عنه.
+    if (left < 0) return locksTeam(claim, today) && !sent.includes(NOTICE_LOCKED) ? NOTICE_LOCKED : null;
     if (claim.status === PAYMENT_SUBMITTED) return null;
     if (left <= 1) return sent.includes(NOTICE_DAY) ? null : NOTICE_DAY;
     if (left <= 7) return sent.includes(NOTICE_WEEK) ? null : NOTICE_WEEK;
@@ -226,6 +246,15 @@ export const dueNoticeText = (kind, claim, today = omanToday()) => {
     }
     return null;
 };
+
+/**
+ * الإيصال المرفوض يعيد المطالبة تنتظر الدفع: بعد الموعد يُقفل الفريق في الحال — فيُقال له ذلك في
+ * إشعار الرفض نفسه، ويُكتب «locked» فلا تكرره المهمة الليلية.
+ */
+export const locksOnRejection = (claim, today = omanToday()) => locksTeam(
+    { ...claim, status: PAYMENT_WAITING, payment_method: null, paid_at: null }, today);
+
+export const rejectionLockLine = "مضت مهلة التجديد فأُقفلت لوحة الفريق حتى ترفع إيصالاً جديداً أو تدفع إلكترونياً";
 
 /** إشعار النادي عند القفل. */
 export const clubLockNotice = (claim, teamName) => fit(claim.status === PAYMENT_SUBMITTED

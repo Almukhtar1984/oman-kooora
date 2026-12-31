@@ -41,6 +41,21 @@ check("والدفع الإلكتروني الحقيقي يفتحه", R.locksTeam
 check("والدفعة التجريبية لا تفتحه — لا مال فيها", R.locksTeam({ ...lockable, status: "submitted", payment_method: "online_test" }, "2027-02-10"), true);
 check("والاعتماد يفتحه", R.locksTeam({ ...lockable, status: "accepted" }, "2027-02-10"), false);
 
+title("القواعد: الإيصال المرفوع في الموعد لا يقفل (مراجعة 2026-12-31)");
+const receiptAt = (iso, patch = {}) => ({ ...lockable, status: "submitted", payment_method: null, paid_at: new Date(iso), ...patch });
+check("رُفع 23:59 يوم الموعد بتوقيت مسقط: لا قفل بعده ما دام عند النادي",
+    [R.receiptInTime(receiptAt("2027-01-30T19:59:00Z")), R.locksTeam(receiptAt("2027-01-30T19:59:00Z"), "2027-02-10")], [true, false]);
+check("ورُفع 00:01 بعده: يُقفل حتى يُعتمد",
+    [R.receiptInTime(receiptAt("2027-01-30T20:01:00Z")), R.locksTeam(receiptAt("2027-01-30T20:01:00Z"), "2027-02-10")], [false, true]);
+check("وقبل الموعد بأيام: لا قفل", R.locksTeam(receiptAt("2027-01-10T08:00:00Z"), "2027-02-10"), false);
+check("والدفعة التجريبية لا تمنع القفل ولو في الموعد", R.locksTeam(receiptAt("2027-01-20T08:00:00Z", { payment_method: "online_test" }), "2027-02-10"), true);
+check("وحالها: قيد المراجعة، والمتأخر مقفول", [R.renewalStage(receiptAt("2027-01-30T19:59:00Z"), "2027-02-10"),
+    R.renewalStage(receiptAt("2027-01-30T20:01:00Z"), "2027-02-10")], ["review", "locked"]);
+check("ولا إشعار قفلٍ له، وللمتأخر نعم", [R.dueNoticeFor(receiptAt("2027-01-30T19:59:00Z", { due_notices: "sent,7,1" }), "2027-01-31"),
+    R.dueNoticeFor(receiptAt("2027-01-30T20:01:00Z", { due_notices: "sent,7,1" }), "2027-01-31")], [null, "locked"]);
+check("ورفضه بعد الموعد يقفل، وقبله لا", [R.locksOnRejection(receiptAt("2027-01-29T08:00:00Z"), "2027-02-01"),
+    R.locksOnRejection(receiptAt("2027-01-29T08:00:00Z"), "2027-01-30")], [true, false]);
+
 check("حال المطالبة لكل وضع", [
     R.renewalStage({ ...lockable }, "2027-01-20"),
     R.renewalStage({ ...lockable }, "2027-02-01"),
@@ -326,6 +341,79 @@ fresh({ RequestPayment: [renewal({ due_date: TODAY })] });
     const page = await as("coach-a1", RENEWAL);
     check("والشريط يقول: اليوم آخر يوم", page.data?.teamRenewal?.claims.map((c) => [c.renewal_stage, c.days_left]), [["due", 0]]);
     check("ومن الغد بتوقيت مسقط مقفول", (await renewalLockOfTeam("a1", { today: day(1) })).map((c) => c.id), ["ren-a1"]);
+}
+
+title("الإيصال المرفوع في الموعد، عبر الحارس في الخادم");
+// آخر موعدٍ أمس بتوقيت مسقط، والإيصال رُفع 23:59 أو 00:01 منه.
+const ON_TIME = new Date(`${day(-1)}T19:59:00Z`), LATE = new Date(`${day(-1)}T20:01:00Z`);
+const inReview = (paid_at, patch = {}) => renewal({ status: "submitted", reference_number: "TR-1", receipt: "s/r.png", paid_at, due_notices: "sent,7,1", ...patch });
+fresh({ RequestPayment: [inReview(ON_TIME)] });
+{
+    check("رُفع 23:59 يوم الموعد: اللوحة مفتوحة بعد الموعد", (await as("coach-a1", PAYMENTS)).error, null);
+    const me = await as("coach-a1", ME);
+    const page = await as("coach-a1", RENEWAL);
+    check("وcurrentUser وصفحة التجديد يقولان: غير مقفول، قيد المراجعة", [me.data?.currentUser?.renewal_locked, page.data?.teamRenewal?.locked,
+        page.data?.teamRenewal?.claims.map((c) => c.renewal_stage)], [false, false, ["review"]]);
+    const list = (await as("manager-a", LIST, { year: 2027 })).data?.clubRenewals;
+    check("وقائمة النادي: إيصال بانتظار اعتمادك، لا مقفول", [list?.rows.find((row) => row.team.id === "a1")?.stage, list?.counts.review, list?.counts.locked], ["review", 1, 0]);
+    check("ولا إشعار قفلٍ له ولا للنادي عنه", [await sendRenewalNotices(TODAY), server.rows("Notification").length], [0, 0]);
+}
+fresh({ RequestPayment: [inReview(LATE)] });
+{
+    check("ورُفع 00:01 بعد الموعد: مقفول حتى يُعتمد", (await as("coach-a1", PAYMENTS)).error?.code, LOCKED);
+    const sent = await sendRenewalNotices(TODAY);
+    check("ويأتيه إشعار القفل، والنادي يُبلَّغ", [sent, server.rows("Notification").filter((row) => row.id_club === A).length], [1, 1]);
+}
+fresh({ RequestPayment: [inReview(ON_TIME, { payment_method: "online_test", gateway_txn_id: "T-test" })] });
+check("والدفعة التجريبية في الموعد لا تمنع القفل", (await as("coach-a1", PAYMENTS)).error?.code, LOCKED);
+
+title("رفض الإيصال المرفوع في الموعد بعد الموعد: يُقفل في الحال ويُقال ذلك");
+fresh({ RequestPayment: [inReview(ON_TIME)] });
+{
+    check("قبل الرفض مفتوحة (والذاكرة امتلأت)", (await as("coach-a1", PAYMENTS)).error, null);
+    const r = await as("manager-a", "mutation { decidePayment(id: \"ren-a1\", status: \"rejected\", note: \"الصورة غير واضحة\") { status message } }");
+    const row = server.row("RequestPayment", "ren-a1");
+    check("الرفض يعيدها تنتظر الدفع ويمحو يوم الرفع", [r.error, row.status, row.paid_at, row.receipt], [null, "waiting", null, null]);
+    check("ويقول للنادي إن اللوحة أُقفلت", r.data?.decidePayment?.message.includes("أُقفلت لوحة الفريق"), true);
+    const notice = server.rows("Notification").find((n) => n.id_team === "a1")?.body || "";
+    check("ويقول للفريق السبب، وإن لوحته أُقفلت حتى يرفع إيصالاً جديداً أو يدفع",
+        [notice.includes("الصورة غير واضحة"), notice.includes(R.rejectionLockLine), notice.length <= 255], [true, true, true]);
+    check("ويُكتب «locked» فلا يكرره الليل", row.due_notices, "sent,7,1,locked");
+    check("والطلب التالي مقفول", (await as("coach-a1", PAYMENTS)).error?.code, LOCKED);
+    const before = server.rows("Notification").length;
+    check("والمهمة الليلية لا تكرر الإشعار", [await sendRenewalNotices(TODAY), server.rows("Notification").length], [0, before]);
+    const again = await as("coach-a1", RECEIPT, { id: "ren-a1" });
+    check("وإيصالٌ جديد بعد الموعد يُبقيها مقفلة حتى يُعتمد", [again.error, (await as("coach-a1", PAYMENTS)).error?.code], [null, LOCKED]);
+}
+fresh({ RequestPayment: [inReview(ON_TIME)] });
+{
+    check("مفتوحة (والذاكرة امتلأت)", (await as("coach-a1", PAYMENTS)).error, null);
+    // كأن عمليةً أخرى للخادم رفضت الإيصال: لا forgetRenewalLocks هنا.
+    Object.assign(server.row("RequestPayment", "ren-a1"), { status: "waiting", paid_at: null, receipt: null, reference_number: null });
+    check("والرفض في عمليةٍ أخرى يقفل في الطلب التالي، بلا انتظار نصف دقيقة", (await as("coach-a1", PAYMENTS)).error?.code, LOCKED);
+}
+fresh({ RequestPayment: [inReview(new Date(), { due_date: day(5) })] });
+{
+    const r = await as("manager-a", "mutation { decidePayment(id: \"ren-a1\", status: \"rejected\", note: \"ناقص\") { status message } }");
+    const notice = server.rows("Notification").find((n) => n.id_team === "a1")?.body || "";
+    check("والرفض قبل الموعد لا يقفل ولا يقول قفلاً", [r.error, notice.includes("أعد رفع الإيصال"), notice.includes("أُقفلت"),
+        server.row("RequestPayment", "ren-a1").due_notices, (await as("coach-a1", PAYMENTS)).error], [null, true, false, "sent,7,1", null]);
+}
+
+title("استبدال صورة الإيصال يحفظ يوم رفعه الأول");
+fresh({ RequestPayment: [inReview(ON_TIME)] });
+{
+    const r = await as("coach-a1", RECEIPT, { id: "ren-a1" });
+    const row = server.row("RequestPayment", "ren-a1");
+    check("بدّل الإيصال بعد الموعد: يبقى يوم الرفع الأول", [r.error, row.status, new Date(row.paid_at).toISOString()], [null, "submitted", ON_TIME.toISOString()]);
+    check("فلا يقفل نفسه", (await as("coach-a1", PAYMENTS)).error, null);
+}
+fresh({ RequestPayment: [inReview(ON_TIME, { payment_method: "online_test", gateway_txn_id: "T-test" })] });
+{
+    const r = await as("coach-a1", RECEIPT, { id: "ren-a1" });
+    const row = server.row("RequestPayment", "ren-a1");
+    check("وإيصالٌ حقيقي بعد دفعةٍ تجريبية يُحسب يوم رفعه هو", [r.error, row.payment_method, new Date(row.paid_at) > LATE], [null, null, true]);
+    check("فيبقى القفل إن رُفع بعد الموعد", (await as("coach-a1", PAYMENTS)).error?.code, LOCKED);
 }
 
 title("فريقٌ عليه مطالبتان");

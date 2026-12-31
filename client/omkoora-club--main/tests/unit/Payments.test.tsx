@@ -154,6 +154,19 @@ describe("صفحة المدفوعات (النادي)", () => {
         expect(h.decide.mock.calls[0][0].variables).toEqual({
             id: "pay-1", status: "rejected", note: "الرقم المرجعي لا يطابق التحويل",
         });
+        expect(h.notyfSuccess).toHaveBeenCalledWith(expect.objectContaining({ message: "تم رفض الإيصال — عاد الطلب لانتظار الدفع" }));
+    });
+
+    it("ورفض إيصال تجديدٍ بعد موعده يقول ما قاله الخادم: أُقفلت لوحة الفريق", async () => {
+        const said = "رُفض الإيصال — ومضت مهلة التجديد فأُقفلت لوحة الفريق حتى يرفع إيصالاً جديداً أو يدفع إلكترونياً";
+        h.decide.mockImplementation((opts: any) => opts.onCompleted({ decidePayment: { status: true, message: said } }));
+        renderPage();
+
+        fireEvent.click(await screen.findByRole("button", { name: /^رفض$/ }));
+        fireEvent.change(await screen.findByLabelText(/سبب الرفض/), { target: { value: "الصورة غير واضحة" } });
+        fireEvent.click(screen.getByRole("button", { name: /تأكيد الرفض/ }));
+
+        await waitFor(() => expect(h.notyfSuccess).toHaveBeenCalledWith(expect.objectContaining({ message: said })));
     });
 
     it("المدفوعة إلكترونياً: رقم العملية مكان الإيصال، وتُعتمد كما يُعتمد، ولا تُردّ", async () => {

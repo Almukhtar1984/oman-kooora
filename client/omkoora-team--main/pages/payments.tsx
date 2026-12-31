@@ -208,7 +208,7 @@ export default function Payments() {
                                         {row.due_date && row.status !== "accepted" && (
                                             // تذكير تجديد الانتساب بمهلة (2026-12-31).
                                             <Text size="sm" color="red.7" weight={600} mt={2}>
-                                                آخر موعد للتجديد: {ltrDate(row.due_date)}{row.lock_after_due ? " — وبعده تُقفل لوحة الفريق حتى التجديد" : ""}
+                                                آخر موعد للتجديد: {ltrDate(row.due_date)}{row.lock_after_due && row.status === "waiting" ? " — وبعده تُقفل لوحة الفريق حتى التجديد" : ""}
                                             </Text>
                                         )}
                                         {row.decision_note && (row.payment_method === "waived" ? (

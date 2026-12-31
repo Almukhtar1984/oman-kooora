@@ -96,6 +96,8 @@ describe("لوحة تجديد الانتساب (النادي)", () => {
         expect(within(dialog).getByText("آخر موعد: \u20662027\u201102\u201117\u2069")).toBeInTheDocument();
         expect(within(dialog).getByLabelText(/تحديد كل من لم يُذكَّر \(2\)/)).toBeChecked();
         expect(within(dialog).getByLabelText(/قفل لوحة الفريق بعد الموعد/)).toBeChecked();
+        // القاعدة كما يقرّرها الخادم: الإيصال المرفوع في الموعد لا يقفل ما دام عند النادي.
+        expect(within(dialog).getByText(/ومن رفع إيصاله في الموعد لا تُقفل لوحته ما دام الإيصال عندك — وإن رفضته بعد الموعد أُقفلت/)).toBeInTheDocument();
         fireEvent.click(within(dialog).getByRole("button", { name: /إرسال التذكير \(2\)/ }));
         await waitFor(() => expect(h.send).toHaveBeenCalledTimes(1));
         expect(h.send.mock.calls[0][0].variables).toEqual({
@@ -144,6 +146,16 @@ describe("لوحة تجديد الانتساب (النادي)", () => {
         const dialog = await screen.findByRole("dialog");
         fireEvent.click(within(dialog).getByRole("button", { name: /سحب التذكير/ }));
         await waitFor(() => expect(h.withdraw).toHaveBeenCalledWith({ variables: { id: "ren-due", reason: undefined } }));
+    });
+
+    it("مضى الموعد وإيصاله المرفوع في الموعد عندك: لا قفل، ويُقال لماذا", () => {
+        h.result = { data: { clubRenewals: { ...list(), rows: [
+            { stage: "review", team: { id: "t-late", name: "فريق الشروق" }, claim: claim({ id: "ren-late", status: "submitted", due_date: "2027-01-10", days_left: -8 }) },
+        ] } }, loading: false };
+        renderPanel();
+        expect(within(rowOf("فريق الشروق")).getByText("إيصال بانتظار اعتمادك")).toBeInTheDocument();
+        expect(within(rowOf("فريق الشروق")).getByText(/رُفع الإيصال في الموعد فلا قفل ما دام عندك/)).toBeInTheDocument();
+        expect(within(rowOf("فريق الشروق")).queryByText(/بقفل/)).toBeNull();
     });
 
     it("ومن جدّد لا أفعال عليه", () => {

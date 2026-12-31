@@ -44,7 +44,10 @@ export const bannerOf = (claims: any[] | null | undefined) => {
             claim,
             text: isTestPaid(claim)
                 ? `دفعتك لتجديد الانتساب${yearOf(claim)} تجريبية بلا مال — تنتظر قرار النادي`
-                : `إيصال تجديد الانتساب${yearOf(claim)} عند النادي للمراجعة`,
+                // بعد الموعد وهو عند النادي: رُفع في الموعد، وإلا لكانت اللوحة مقفلة (مراجعة 2026-12-31).
+                : claim.days_left < 0
+                    ? `مضى موعد تجديد الانتساب${yearOf(claim)} وإيصالك عند النادي للمراجعة — رفعته في الموعد فلا تُقفل لوحتك ما دام عنده، وإن رُفض أُقفلت حتى ترفع إيصالاً جديداً أو تدفع`
+                    : `إيصال تجديد الانتساب${yearOf(claim)} عند النادي للمراجعة`,
         };
     }
     const when = claim.days_left < 0 ? `مضى الموعد (${ltrDate(claim.due_date)})` : `${daysLeftText(claim.days_left)} — آخر موعد ${ltrDate(claim.due_date)}`;

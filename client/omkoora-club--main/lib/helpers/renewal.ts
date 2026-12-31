@@ -7,6 +7,10 @@ export const RENEWAL_MIN_DAYS = 1;
 export const RENEWAL_MAX_DAYS = 365;
 export const RENEWAL_NOTE = "الرجاء تجديد شهادة الانتساب";
 
+// قاعدة القفل كما يقرّرها الخادم (مراجعة 2026-12-31): الإيصال المرفوع في الموعد لا يقفل ما دام عند النادي.
+export const RENEWAL_LOCK_RULE = "بعد آخر موعد لا يرى الفريق إلا صفحة «تجديد شهادة الانتساب» حتى يدفع إلكترونياً أو يُعتمد إيصاله."
+    + " ومن رفع إيصاله في الموعد لا تُقفل لوحته ما دام الإيصال عندك — وإن رفضته بعد الموعد أُقفلت حتى يرفع غيره أو يدفع.";
+
 export const RENEWAL_STAGE_LABEL: Record<RenewalStage, string> = {
     renewed: "جدّد",
     waived: "أُعفي",
