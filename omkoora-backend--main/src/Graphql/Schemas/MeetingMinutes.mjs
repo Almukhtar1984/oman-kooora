@@ -199,6 +199,8 @@ export const typeDefs = gql`
         stamped:        Boolean!
         "data URL للختم كما كان ساعة التوقيع — لمن يرى المحضر وحده."
         stampImage:     String @pii
+        "صورة توقيعه فيها اسمه وصفته: لا يُكتبان تحتها (2026-12-31)."
+        signerInImage:  Boolean!
     }
 
     type MinutesDocument {

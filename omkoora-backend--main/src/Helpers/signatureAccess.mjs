@@ -153,7 +153,7 @@ export const assetProblem = ({ kind, filename, size, forUser } = {}) => {
 
 const AUDIT_ACTIONS = [
     "sign", "sign_minutes", "sign_certificate", "sign_eform", "sign_failed", "pin_locked", "pin_set", "pin_changed", "pin_change_failed",
-    "asset_uploaded", "asset_removed", "grant_changed",
+    "asset_uploaded", "asset_removed", "asset_name_option", "grant_changed",
 ];
 
 /** سطر سجل الاستخدام كما يُحفظ — بلا رمزٍ ولا كلمة مرور أبداً. */
@@ -187,5 +187,6 @@ export const AUDIT_LABELS = {
     pin_change_failed: "محاولة خاطئة لتغيير الرمز",
     asset_uploaded: "رفع صورة",
     asset_removed: "حذف صورة",
+    asset_name_option: "الاسم والصفة تحت التوقيع",
     grant_changed: "تعديل تخويل حساب",
 };

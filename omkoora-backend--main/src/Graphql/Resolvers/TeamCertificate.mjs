@@ -124,14 +124,17 @@ const validSignature = async (view, context) => {
 };
 
 /** صورةٌ من الخزنة للفريق وناديه وحدهما — ولشهادةٍ لم تُلغَ وتوقيعها على نصّها. */
-const imageOf = (field) => async (view, args, context) => {
+const assetOf = async (field, view, context) => {
     if (!view?.__row || view.status === CERTIFICATE_CANCELLED) return null;
     const who = await whoAsks(context);
     if (!canReadCertificate(view.__row, who)) return null;
     const signature = await validSignature(view, context);
     const id = signature?.[field];
-    if (!id) return null;
-    const asset = await SignatureAsset.findByPk(id, { paranoid: false });
+    return id ? SignatureAsset.findByPk(id, { paranoid: false }) : null;
+};
+
+const imageOf = (field) => async (view, args, context) => {
+    const asset = await assetOf(field, view, context);
     return asset ? assetDataUrl(asset.file) : null;
 };
 
@@ -435,5 +438,10 @@ export const resolvers = {
         withStamp: async (view, args, context) => Boolean((await validSignature(view, context))?.with_stamp),
         signatureImage: imageOf("id_signature_asset"),
         stampImage: imageOf("id_stamp_asset"),
+        // صورة التوقيع التي وُقّعت بها فيها الاسم والصفة: لا يُكتبان تحتها (2026-12-31).
+        signerInImage: async (view, args, context) => {
+            const asset = await assetOf("id_signature_asset", view, context);
+            return Boolean(asset?.kind === "signature" && asset.name_in_image);
+        },
     },
 };

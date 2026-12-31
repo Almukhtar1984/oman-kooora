@@ -254,13 +254,13 @@ const rootsOf = (kind) => (schemaText.match(new RegExp(`extend type ${kind} \\{(
     .split("\n").filter((line) => /^\s+\w+\s*[(:]/.test(line));
 check("كل استعلامٍ وعمليةٍ للتوقيع يحتاج حساباً (@auth)",
     [...rootsOf("Query"), ...rootsOf("Mutation")].every((line) => line.includes("@auth(requires: user)")), true);
-check("وعددها 2 + 5", [rootsOf("Query").length, rootsOf("Mutation").length], [2, 5]);
+check("وعددها 2 + 6", [rootsOf("Query").length, rootsOf("Mutation").length], [2, 6]);
 check("صورتا التوقيع والختم والمعاينة @pii", ["signatureImage:  String @pii", "stampImage:      String @pii", "preview:    String @pii"]
     .every((field) => schemaText.includes(field)), true);
 // توقيع الرسالة في «المراسلات» وحدها؛ وإعدادات التوقيع تخدم شهادات الانتساب أيضاً
 // (العميل، 2026-12-20)، فيكفيها «المراسلات» أو «الفرق».
 check("توقيع الرسالة في قسم المراسلات", MODULE_MUTATIONS.messages.includes("signMessage"), true);
-const SETTINGS_MUTATIONS = ["uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin"];
+const SETTINGS_MUTATIONS = ["uploadSignatureAsset", "removeSignatureAsset", "setSignatureNameInImage", "setSignatureGrant", "setSignaturePin"];
 check("وإعدادات التوقيع يكفيها «المراسلات» أو «الفرق»",
     SETTINGS_MUTATIONS.map((name) => modulesOfMutation(name)), SETTINGS_MUTATIONS.map(() => ["messages", "teams"]));
 check("ولا تتبع قسماً واحداً", SETTINGS_MUTATIONS.some((name) => Object.values(MODULE_MUTATIONS).flat().includes(name)), false);
@@ -284,8 +284,10 @@ check("الترحيل إضافي: لا حذف ولا تعديل صفوف", /\b(D
 check("ولا يمسّ جدول messages", /ALTER\s+TABLE\s+messages/i.test(sql), false);
 
 const db = new Sequelize("mysql://u:p@127.0.0.1:1/x", { logging: false });
-// أعمدةٌ أضافتها ترحيلاتٌ لاحقة: «الصفة في التوقيع» (2026-12-20_team_certificates.sql).
-const certificatesSql = fs.readFileSync(path.join(backend, "deploy/sql/2026-12-20_team_certificates.sql"), "utf8");
+// أعمدةٌ أضافتها ترحيلاتٌ لاحقة: «الصفة في التوقيع» (2026-12-20_team_certificates.sql)، و«الصورة
+// فيها الاسم والصفة» (2026-12-31_signature_name_in_image.sql).
+const certificatesSql = ["2026-12-20_team_certificates.sql", "2026-12-31_signature_name_in_image.sql"]
+    .map((file) => fs.readFileSync(path.join(backend, "deploy/sql", file), "utf8")).join("\n");
 const addedTo = (table) => [...certificatesSql.matchAll(new RegExp(`ALTER TABLE ${table} ADD COLUMN (\\w+)`, "g"))].map((m) => m[1]);
 const columnsOf = (table) => {
     const body = sql.match(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\(([\\s\\S]*?)\\) ENGINE`))?.[1] || "";

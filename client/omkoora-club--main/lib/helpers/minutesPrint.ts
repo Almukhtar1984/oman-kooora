@@ -66,12 +66,14 @@ const signatureBox = (signer: any, approved: boolean) => {
             ? `<div class="stamp-text">وُقّع داخل المنصة</div>`
             : `<div class="line"></div>`;
     const stamp = showsMinutesStamp(signer, approved) ? `<img class="stamp" src="${signer.stampImage}" alt="الختم الرسمي">` : "";
+    // صورة توقيعه فيها اسمه وصفته: لا يُكتبان تحتها (العميل، 2026-12-31). وبلا صورةٍ يُكتبان.
+    const names = !(image && signer.signerInImage);
     return `<div class="sign">
         <div class="role">${escapeHtml(signer.roleLabel || "")}</div>
         ${stamp}
         ${mark}
-        <div class="name">${escapeHtml(signer.name)}</div>
-        ${signer.title ? `<div class="title">${escapeHtml(signer.title)}</div>` : ""}
+        ${names ? `<div class="name">${escapeHtml(signer.name)}</div>` : ""}
+        ${names && signer.title ? `<div class="title">${escapeHtml(signer.title)}</div>` : ""}
         ${approved && signer.signed && signer.signedAt ? `<div class="when"><bdi>${escapeHtml(signer.signedAt)}</bdi></div>` : ""}
     </div>`;
 };

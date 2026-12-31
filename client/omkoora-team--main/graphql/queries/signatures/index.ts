@@ -29,6 +29,7 @@ export const OfficialLetterQuery = gql`
             withStamp
             signatureImage
             stampImage
+            signerInImage
             party
             canSign
             canStamp
@@ -62,6 +63,7 @@ export const SignMessageMutation = gql`
             withStamp
             signatureImage
             stampImage
+            signerInImage
             party
             canSign
             canStamp
@@ -85,10 +87,10 @@ export const SignatureSettingsQuery = gql`
                 signerTitle
                 hasPin
                 isMe
-                personalSignature { id kind preview updatedAt }
+                personalSignature { id kind preview updatedAt nameInImage }
             }
             pin { hasPin locked lockedUntil remaining changedAt }
-            signature { id kind preview updatedAt }
+            signature { id kind preview updatedAt nameInImage }
             stamp { id kind preview updatedAt }
             accounts {
                 idUser
@@ -99,7 +101,7 @@ export const SignatureSettingsQuery = gql`
                 signerTitle
                 hasPin
                 isMe
-                personalSignature { id kind preview updatedAt }
+                personalSignature { id kind preview updatedAt nameInImage }
             }
             audit { id action label actorName targetName idMessage subject withStamp detail createdAt }
         }
@@ -107,8 +109,8 @@ export const SignatureSettingsQuery = gql`
 `;
 
 export const UploadSignatureAssetMutation = gql`
-    mutation UploadSignatureAsset($kind: String!, $file: Upload!, $idUser: ID) {
-        uploadSignatureAsset(kind: $kind, file: $file, idUser: $idUser) {
+    mutation UploadSignatureAsset($kind: String!, $file: Upload!, $idUser: ID, $nameInImage: Boolean) {
+        uploadSignatureAsset(kind: $kind, file: $file, idUser: $idUser, nameInImage: $nameInImage) {
             scope
             entityName
             canManage
@@ -121,10 +123,10 @@ export const UploadSignatureAssetMutation = gql`
                 signerTitle
                 hasPin
                 isMe
-                personalSignature { id kind preview updatedAt }
+                personalSignature { id kind preview updatedAt nameInImage }
             }
             pin { hasPin locked lockedUntil remaining changedAt }
-            signature { id kind preview updatedAt }
+            signature { id kind preview updatedAt nameInImage }
             stamp { id kind preview updatedAt }
             accounts {
                 idUser
@@ -135,7 +137,7 @@ export const UploadSignatureAssetMutation = gql`
                 signerTitle
                 hasPin
                 isMe
-                personalSignature { id kind preview updatedAt }
+                personalSignature { id kind preview updatedAt nameInImage }
             }
             audit { id action label actorName targetName idMessage subject withStamp detail createdAt }
         }
@@ -157,10 +159,10 @@ export const RemoveSignatureAssetMutation = gql`
                 signerTitle
                 hasPin
                 isMe
-                personalSignature { id kind preview updatedAt }
+                personalSignature { id kind preview updatedAt nameInImage }
             }
             pin { hasPin locked lockedUntil remaining changedAt }
-            signature { id kind preview updatedAt }
+            signature { id kind preview updatedAt nameInImage }
             stamp { id kind preview updatedAt }
             accounts {
                 idUser
@@ -171,7 +173,44 @@ export const RemoveSignatureAssetMutation = gql`
                 signerTitle
                 hasPin
                 isMe
-                personalSignature { id kind preview updatedAt }
+                personalSignature { id kind preview updatedAt nameInImage }
+            }
+            audit { id action label actorName targetName idMessage subject withStamp detail createdAt }
+        }
+    }
+`;
+
+// «الصورة فيها الاسم والصفة، لا تكتبهما تحتها» على صورة التوقيع الحالية (العميل، 2026-12-31).
+export const SetSignatureNameInImageMutation = gql`
+    mutation SetSignatureNameInImage($nameInImage: Boolean!, $idUser: ID) {
+        setSignatureNameInImage(nameInImage: $nameInImage, idUser: $idUser) {
+            scope
+            entityName
+            canManage
+            me {
+                idUser
+                name
+                title
+                canSign
+                canStamp
+                signerTitle
+                hasPin
+                isMe
+                personalSignature { id kind preview updatedAt nameInImage }
+            }
+            pin { hasPin locked lockedUntil remaining changedAt }
+            signature { id kind preview updatedAt nameInImage }
+            stamp { id kind preview updatedAt }
+            accounts {
+                idUser
+                name
+                title
+                canSign
+                canStamp
+                signerTitle
+                hasPin
+                isMe
+                personalSignature { id kind preview updatedAt nameInImage }
             }
             audit { id action label actorName targetName idMessage subject withStamp detail createdAt }
         }
@@ -193,10 +232,10 @@ export const SetSignatureGrantMutation = gql`
                 signerTitle
                 hasPin
                 isMe
-                personalSignature { id kind preview updatedAt }
+                personalSignature { id kind preview updatedAt nameInImage }
             }
             pin { hasPin locked lockedUntil remaining changedAt }
-            signature { id kind preview updatedAt }
+            signature { id kind preview updatedAt nameInImage }
             stamp { id kind preview updatedAt }
             accounts {
                 idUser
@@ -207,7 +246,7 @@ export const SetSignatureGrantMutation = gql`
                 signerTitle
                 hasPin
                 isMe
-                personalSignature { id kind preview updatedAt }
+                personalSignature { id kind preview updatedAt nameInImage }
             }
             audit { id action label actorName targetName idMessage subject withStamp detail createdAt }
         }

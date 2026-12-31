@@ -35,6 +35,8 @@ export type OfficialLetterData = {
     withStamp?: boolean | null;
     signatureImage?: string | null;
     stampImage?: string | null;
+    /** صورة التوقيع فيها الاسم والصفة: لا يُكتبان تحتها (العميل، 2026-12-31). */
+    signerInImage?: boolean | null;
     party?: string | null;
     canSign?: boolean | null;
     canStamp?: boolean | null;
@@ -81,6 +83,12 @@ export const showsSignature = (letter: OfficialLetterData) =>
 export const showsStamp = (letter: OfficialLetterData) =>
     showsSignature(letter) && Boolean(letter.withStamp) && isImageDataUrl(letter.stampImage);
 
+/**
+ * هل يُكتب الاسم والصفة تحت التوقيع؟ نعم، إلا صورة توقيعٍ ظاهرة فيها الاسم والصفة («الصورة فيها
+ * الاسم والصفة» في إعدادات التوقيع — العميل، 2026-12-31). وبلا صورةٍ يُكتبان دائماً.
+ */
+export const showsSignerNames = (letter: OfficialLetterData) => !(showsSignature(letter) && Boolean(letter.signerInImage));
+
 /** الخطاب صفحةً كاملة. */
 export const officialLetterHtml = (letter: OfficialLetterData, options: LetterOptions = {}) => {
     const url = (name?: string | null) => (name ? (options.logoUrl ? options.logoUrl(name) : name) : "");
@@ -96,8 +104,9 @@ export const officialLetterHtml = (letter: OfficialLetterData, options: LetterOp
 
     const signature = showsSignature(letter);
     const stamp = showsStamp(letter);
-    const name = letter.senderName || letter.senderParty || "";
-    const title = letter.senderName ? letter.senderTitle : null;
+    const names = showsSignerNames(letter);
+    const name = names ? (letter.senderName || letter.senderParty || "") : "";
+    const title = names && letter.senderName ? letter.senderTitle : null;
     const attachments = (options.attachments || []).filter(Boolean);
 
     return `<!doctype html>

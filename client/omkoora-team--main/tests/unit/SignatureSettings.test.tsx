@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
     remove: vi.fn(),
     grant: vi.fn(),
     savePin: vi.fn(),
+    nameInImage: vi.fn(),
 }));
 
 vi.mock("../../graphql", () => ({
@@ -21,10 +22,11 @@ vi.mock("../../graphql", () => ({
     useUploadSignatureAsset: () => [h.upload, { loading: false }],
     useRemoveSignatureAsset: () => [h.remove, { loading: false }],
     useSetSignatureGrant: () => [h.grant, { loading: false }],
+    useSetSignatureNameInImage: () => [h.nameInImage, { loading: false }],
     useSetSignaturePin: () => [h.savePin, { loading: false }],
 }));
 
-import { SignatureSettingsModal } from "../../components/Messages/SignatureSettingsModal";
+import { NAME_IN_IMAGE_LABEL, SignatureSettingsModal } from "../../components/Messages/SignatureSettingsModal";
 
 const PREVIEW = "data:image/jpeg;base64,/9j/PREVIEW=";
 
@@ -158,7 +160,7 @@ describe("SignatureSettingsModal — images and accounts", () => {
 
         const file = png("sig.png");
         fireEvent.change(within(dialog).getByLabelText("صورة التوقيع"), { target: { files: [file] } });
-        await waitFor(() => expect(h.upload).toHaveBeenCalledWith({ variables: { kind: "signature", file, idUser: null } }));
+        await waitFor(() => expect(h.upload).toHaveBeenCalledWith({ variables: { kind: "signature", file, idUser: null, nameInImage: false } }));
         expect(await within(dialog).findByText("حُفظت صورة التوقيع")).toBeInTheDocument();
         expect(within(dialog).getByAltText("معاينة صورة التوقيع")).toHaveAttribute("src", PREVIEW);
     });
@@ -171,7 +173,7 @@ describe("SignatureSettingsModal — images and accounts", () => {
         expect(within(dialog).getByRole("button", { name: /استبدال/ })).toBeInTheDocument();
         const file = png("stamp.png");
         fireEvent.change(within(dialog).getByLabelText("صورة الختم"), { target: { files: [file] } });
-        await waitFor(() => expect(h.upload).toHaveBeenCalledWith({ variables: { kind: "stamp", file, idUser: null } }));
+        await waitFor(() => expect(h.upload).toHaveBeenCalledWith({ variables: { kind: "stamp", file, idUser: null, nameInImage: false } }));
     });
 
     it("grants an account the signature", async () => {
@@ -204,7 +206,7 @@ describe("SignatureSettingsModal — images and accounts", () => {
         const file = png("mine.png");
         h.upload.mockResolvedValueOnce({ data: { uploadSignatureAsset: settings({ canManage: false }) } });
         fireEvent.change(within(dialog).getByLabelText("توقيعي الخاص"), { target: { files: [file] } });
-        await waitFor(() => expect(h.upload).toHaveBeenCalledWith({ variables: { kind: "signature", file, idUser: "u-1" } }));
+        await waitFor(() => expect(h.upload).toHaveBeenCalledWith({ variables: { kind: "signature", file, idUser: "u-1", nameInImage: false } }));
     });
 
     it("explains a refusal from the server", async () => {
@@ -212,6 +214,63 @@ describe("SignatureSettingsModal — images and accounts", () => {
         h.settingsResult.error = { graphQLErrors: [{ message: "إعدادات التوقيع والختم لحسابات الأندية والفرق" }] };
         renderModal();
         expect(await screen.findByText("إعدادات التوقيع والختم لحسابات الأندية والفرق")).toBeInTheDocument();
+    });
+});
+
+// «الصورة فيها الاسم والصفة، لا تكتبهما تحتها» (العميل، 2026-12-31): خيارٌ على صورة التوقيع.
+describe("SignatureSettingsModal — الصورة فيها الاسم والصفة", () => {
+    const imagesTab = async () => {
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.click(within(dialog).getByRole("tab", { name: /التوقيع والختم/ }));
+        return dialog;
+    };
+
+    it("قبل الرفع: يُرسل الخيار مع الصورة ولا يُحفظ وحده", async () => {
+        h.upload.mockResolvedValueOnce({ data: { uploadSignatureAsset: settings() } });
+        renderModal();
+        const dialog = await imagesTab();
+        const box = within(dialog).getByRole("checkbox", { name: NAME_IN_IMAGE_LABEL });
+        expect(box).not.toBeChecked();
+        fireEvent.click(box);
+        expect(box).toBeChecked();
+        expect(h.nameInImage).not.toHaveBeenCalled();
+        const file = png("sig.png");
+        fireEvent.change(within(dialog).getByLabelText("صورة التوقيع"), { target: { files: [file] } });
+        await waitFor(() => expect(h.upload).toHaveBeenCalledWith({ variables: { kind: "signature", file, idUser: null, nameInImage: true } }));
+    });
+
+    it("بعد الرفع: يُحفظ على الصورة نفسها، كما يعيده الخادم", async () => {
+        const signature = { id: "a-3", kind: "signature", preview: PREVIEW, updatedAt: "2026-12-08 11:30", nameInImage: false };
+        h.settingsResult.data = { signatureSettings: settings({ signature }) };
+        h.nameInImage.mockResolvedValueOnce({ data: { setSignatureNameInImage: settings({ signature: { ...signature, nameInImage: true } }) } });
+        renderModal();
+        const dialog = await imagesTab();
+        fireEvent.click(within(dialog).getByRole("checkbox", { name: NAME_IN_IMAGE_LABEL }));
+        await waitFor(() => expect(h.nameInImage).toHaveBeenCalledWith({ variables: { nameInImage: true, idUser: null } }));
+        expect(await within(dialog).findByText("لن يُكتب الاسم والصفة تحت هذه الصورة")).toBeInTheDocument();
+        expect(within(dialog).getByRole("checkbox", { name: NAME_IN_IMAGE_LABEL })).toBeChecked();
+    });
+
+    it("والختم لا خيار له", async () => {
+        renderModal();
+        const dialog = await imagesTab();
+        expect(within(dialog).getAllByRole("checkbox", { name: NAME_IN_IMAGE_LABEL })).toHaveLength(1);
+    });
+
+    it("والتوقيع الخاص لحسابٍ من جدول الحسابات", async () => {
+        const personal = { id: "a-9", kind: "signature", preview: PREVIEW, updatedAt: "2026-12-08 12:00", nameInImage: true };
+        const base = settings();
+        h.settingsResult.data = {
+            signatureSettings: { ...base, accounts: base.accounts.map((row: any) => (row.idUser === "u-2" ? { ...row, personalSignature: personal } : row)) },
+        };
+        h.nameInImage.mockResolvedValueOnce({ data: { setSignatureNameInImage: settings() } });
+        renderModal();
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.click(within(dialog).getByRole("tab", { name: /الحسابات المخوّلة/ }));
+        const box = within(dialog).getByRole("checkbox", { name: new RegExp(`^${NAME_IN_IMAGE_LABEL} — `) });
+        expect(box).toBeChecked();
+        fireEvent.click(box);
+        await waitFor(() => expect(h.nameInImage).toHaveBeenCalledWith({ variables: { nameInImage: false, idUser: "u-2" } }));
     });
 });
 

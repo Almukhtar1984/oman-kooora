@@ -185,7 +185,7 @@ export const MODULE_MUTATIONS = {
 export const SHARED_MODULE_MUTATIONS = [
     {
         modules: ["messages", "teams"],
-        names: ["uploadSignatureAsset", "removeSignatureAsset", "setSignatureGrant", "setSignaturePin"],
+        names: ["uploadSignatureAsset", "removeSignatureAsset", "setSignatureNameInImage", "setSignatureGrant", "setSignaturePin"],
     },
     // حساب Paymob للجهة (2026-12-27): للنادي من «الفرق» (رسومه ومطالباته)، وللفريق من
     // «المصروفات» (تحصيلاته). فيكفيه أحدهما.

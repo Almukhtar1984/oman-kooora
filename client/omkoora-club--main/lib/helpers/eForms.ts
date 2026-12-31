@@ -267,6 +267,8 @@ export type SignedSlot = {
     withStamp?: boolean | null;
     signatureImage?: string | null;
     stampImage?: string | null;
+    /** صورة التوقيع فيها الاسم والصفة: لا يُكتبان تحتها (العميل، 2026-12-31). */
+    signerInImage?: boolean | null;
 };
 
 export type SavedDoc = {
@@ -327,12 +329,16 @@ export const eFormHtml = (form: EForm, data: EFormData, logos: { club?: string |
         if (signed && showsSlotSignature(signed)) {
             const stamp = signed.withStamp && isImageDataUrl(signed.stampImage)
                 ? `<img class="stamp" src="${signed.stampImage}" alt="الختم">` : "";
+            // صورة التوقيع فيها الاسم والصفة: لا يُكتبان تحتها، وتبقى الجهة (2026-12-31).
+            const names = !signed.signerInImage;
             return `
         <div class="sign signed">
             <div class="mark">${stamp}<img class="signature" src="${signed.signatureImage}" alt="التوقيع"></div>
             <span>${escapeHtml(slot.label)}</span>
-            ${signed.signerName ? `<b>${escapeHtml(signed.signerName)}</b>` : ""}
-            ${signed.signerTitle ? `<small>${escapeHtml(signed.signerTitle)}${signed.party ? ` — ${escapeHtml(signed.party)}` : ""}</small>` : ""}
+            ${names && signed.signerName ? `<b>${escapeHtml(signed.signerName)}</b>` : ""}
+            ${names && signed.signerTitle
+                ? `<small>${escapeHtml(signed.signerTitle)}${signed.party ? ` — ${escapeHtml(signed.party)}` : ""}</small>`
+                : !names && signed.party ? `<small>${escapeHtml(signed.party)}</small>` : ""}
             ${signed.signedAt ? `<small>${escapeHtml(String(signed.signedAt).slice(0, 10))}</small>` : ""}
         </div>`;
         }

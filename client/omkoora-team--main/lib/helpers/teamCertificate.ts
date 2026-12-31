@@ -31,6 +31,8 @@ export type TeamCertificateData = {
     withStamp?: boolean | null;
     signatureImage?: string | null;
     stampImage?: string | null;
+    /** صورة التوقيع فيها الاسم والصفة: لا يُكتبان تحتها (العميل، 2026-12-31). */
+    signerInImage?: boolean | null;
 };
 
 export type CertificateOptions = {
@@ -79,6 +81,10 @@ export const showsCertificateSignature = (certificate: TeamCertificateData) =>
 export const showsCertificateStamp = (certificate: TeamCertificateData) =>
     showsCertificateSignature(certificate) && Boolean(certificate.withStamp) && isImageDataUrl(certificate.stampImage);
 
+/** الاسم والصفة تحت التوقيع — إلا صورة توقيعٍ ظاهرة فيها الاسم والصفة (2026-12-31). */
+export const showsCertificateSignerNames = (certificate: TeamCertificateData) =>
+    !(showsCertificateSignature(certificate) && Boolean(certificate.signerInImage));
+
 /** ما يُكتب على الصفحة فوق النص حين لا تكون شهادةً سارية. */
 export const certificateWatermark = (certificate: TeamCertificateData): string | null => {
     if (certificate.status === "cancelled") return "ملغاة";
@@ -92,6 +98,7 @@ export const teamCertificateHtml = (certificate: TeamCertificateData, options: C
     const english = Boolean(String(certificate.clubNameEn || "").trim());
     const signature = showsCertificateSignature(certificate);
     const stamp = showsCertificateStamp(certificate);
+    const names = showsCertificateSignerNames(certificate);
     const watermark = certificateWatermark(certificate);
     const issued = certificateDate(certificate.issuedOn);
 
@@ -164,8 +171,8 @@ export const teamCertificateHtml = (certificate: TeamCertificateData, options: C
             ${signature
                 ? `<img class="signature" src="${certificate.signatureImage}" alt="التوقيع">`
                 : `<div class="line"></div><div class="hint">التوقيع</div>`}
-            ${certificate.signerName ? `<div class="name">${escapeHtml(certificate.signerName)}</div>` : ""}
-            ${certificate.signerTitle ? `<div class="role">${escapeHtml(certificate.signerTitle)}</div>` : ""}
+            ${names && certificate.signerName ? `<div class="name">${escapeHtml(certificate.signerName)}</div>` : ""}
+            ${names && certificate.signerTitle ? `<div class="role">${escapeHtml(certificate.signerTitle)}</div>` : ""}
         </div>
     </div>
 </div></div>

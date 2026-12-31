@@ -9,17 +9,20 @@
 // لا تخرج إلا في خطابٍ موقّع برمزه.
 // «الصفة في التوقيع» لكل حسابٍ مخوَّل، و«بيانات الشهادة» للنادي: شهادة الانتساب
 // (العميل، 2026-12-20) تُطبع بصفة موقّعها — «رئيس النادي» — وبقرار إشهار النادي.
+// و«الصورة فيها الاسم والصفة» على كل صورة توقيع (العميل، 2026-12-31): لا يُكتبان تحتها في
+// الخطاب والشهادة والمحضر والاستمارة، ويسري على ما وُقّع بالصورة نفسها من قبل.
 // الملف نفسه في لوحتَي النادي والفريق.
 
 import React, { useEffect, useState } from "react";
 import {
-    Alert, Autocomplete, Badge, Box, Button, Center, FileButton, Group, Image, Loader, Modal, Paper, PasswordInput,
+    Alert, Autocomplete, Badge, Box, Button, Center, Checkbox, FileButton, Group, Image, Loader, Modal, Paper, PasswordInput,
     SegmentedControl, SimpleGrid, Stack, Switch, Table, Tabs, Text,
 } from "@mantine/core";
 import { AlertCircle, CircleCheck, FileDescription, History, Key, RubberStamp, Signature, Trash, Upload, Users } from "tabler-icons-react";
 
 import {
-    useRemoveSignatureAsset, useSetSignatureGrant, useSetSignaturePin, useSignatureSettings, useUploadSignatureAsset,
+    useRemoveSignatureAsset, useSetSignatureGrant, useSetSignatureNameInImage, useSetSignaturePin, useSignatureSettings,
+    useUploadSignatureAsset,
 } from "../../graphql";
 import { assetFileProblem, errorMessage, normalizePin, pinProblem } from "../../lib/helpers/signaturePin";
 
@@ -63,6 +66,24 @@ const SignerTitleField = ({ account, busy, onSave }: {
 
 type Notice = { color: "green" | "red"; text: string } | null;
 
+export const NAME_IN_IMAGE_LABEL = "الصورة فيها الاسم والصفة، لا تكتبهما تحتها";
+const NAME_IN_IMAGE_HINT = "في الخطاب والشهادة والمحضر والاستمارة — وفيما وُقّع بهذه الصورة من قبل.";
+
+/** «الصورة فيها الاسم والصفة»: قبل الرفع يُرسل معه، وبعده يُحفظ على الصورة نفسها. */
+type NameOption = { checked: boolean; busy?: boolean; onChange: (checked: boolean) => void; label?: string };
+
+const NameInImageBox = ({ option, compact = false }: { option: NameOption; compact?: boolean }) => (
+    <Checkbox
+        size="xs"
+        label={compact ? "فيها الاسم والصفة" : NAME_IN_IMAGE_LABEL}
+        description={compact ? undefined : NAME_IN_IMAGE_HINT}
+        aria-label={option.label || NAME_IN_IMAGE_LABEL}
+        checked={option.checked}
+        disabled={option.busy}
+        onChange={(event) => option.onChange(event.currentTarget.checked)}
+    />
+);
+
 const ACCEPT = "image/png,image/jpeg";
 
 // الملف نفسه يُختار مرةً ثانية بعد رفضه — والمتصفح لا يرسل «تغيّر» لقيمةٍ لم تتغيّر.
@@ -70,8 +91,8 @@ const clearPicked = (event: React.MouseEvent<HTMLInputElement>) => {
     event.currentTarget.value = "";
 };
 
-/** صورة مرفوعة: معاينتها، ورفعٌ أو استبدال، وحذف. */
-const AssetCard = ({ title, hint, asset, label, busy, onPick, onRemove }: {
+/** صورة مرفوعة: معاينتها، ورفعٌ أو استبدال، وحذف — وللتوقيع «الصورة فيها الاسم والصفة». */
+const AssetCard = ({ title, hint, asset, label, busy, onPick, onRemove, nameOption }: {
     title: string;
     hint: string;
     asset: any;
@@ -79,6 +100,7 @@ const AssetCard = ({ title, hint, asset, label, busy, onPick, onRemove }: {
     busy?: boolean;
     onPick: (file: File | null) => void;
     onRemove: () => void;
+    nameOption?: NameOption;
 }) => (
     <Paper withBorder radius="md" p="md">
         <Stack spacing={8}>
@@ -90,6 +112,7 @@ const AssetCard = ({ title, hint, asset, label, busy, onPick, onRemove }: {
                     : <Text size="xs" color="dimmed">{asset ? "مرفوعة" : "لم تُرفع بعد"}</Text>}
             </Center>
             {asset?.updatedAt && <Text size="xs" color="dimmed">آخر تحديث: {asset.updatedAt}</Text>}
+            {nameOption && <NameInImageBox option={nameOption} />}
             <Group spacing={6}>
                 <FileButton onChange={onPick} accept={ACCEPT} inputProps={{ "aria-label": label, onClick: clearPicked }}>
                     {(props) => (
@@ -113,6 +136,9 @@ export const SignatureSettingsModal = ({ opened, onClose, certificateInfo }: Pro
     const [uploadAsset] = useUploadSignatureAsset();
     const [removeAsset] = useRemoveSignatureAsset();
     const [setGrant] = useSetSignatureGrant();
+    const [setNameInImage] = useSetSignatureNameInImage();
+    // الخيار قبل رفع صورةٍ أولى: يُرسل معها (المفتاح: الحساب، و"" لتوقيع الجهة).
+    const [pendingName, setPendingName] = useState<Record<string, boolean>>({});
     const [savePin, { loading: savingPin }] = useSetSignaturePin();
 
     const [settings, setSettings] = useState<any>(null);
@@ -176,9 +202,39 @@ export const SignatureSettingsModal = ({ opened, onClose, certificateInfo }: Pro
             return;
         }
         const ok = kind === "stamp" ? "حُفظ الختم الرسمي" : "حُفظت صورة التوقيع";
+        // الصورة الجديدة بالخيار كما يراه المستخدم على البطاقة.
+        const nameInImage = kind === "signature" ? nameChecked(idUser) : false;
         run(`${kind}:${idUser || ""}`, "uploadSignatureAsset",
-            () => uploadAsset({ variables: { kind, file, idUser } }), ok);
+            () => uploadAsset({ variables: { kind, file, idUser, nameInImage } }), ok);
     };
+
+    /** صورة التوقيع الحالية: توقيع الجهة (بلا حساب)، أو توقيع الحساب الخاص. */
+    const signatureOf = (idUser: string | null) => {
+        if (!idUser) return settings?.signature || null;
+        const account = (settings?.accounts || []).find((row: any) => row.idUser === idUser);
+        if (account) return account.personalSignature || null;
+        return idUser === settings?.me?.idUser ? settings?.me?.personalSignature || null : null;
+    };
+
+    const nameChecked = (idUser: string | null) => {
+        const asset = signatureOf(idUser);
+        return asset ? Boolean(asset.nameInImage) : Boolean(pendingName[idUser || ""]);
+    };
+
+    const nameOption = (idUser: string | null = null, label?: string): NameOption => ({
+        checked: nameChecked(idUser),
+        busy: busy === `name:${idUser || ""}`,
+        label,
+        onChange: (checked) => {
+            if (!signatureOf(idUser)) {
+                setPendingName((prev) => ({ ...prev, [idUser || ""]: checked }));
+                return;
+            }
+            run(`name:${idUser || ""}`, "setSignatureNameInImage",
+                () => setNameInImage({ variables: { nameInImage: checked, idUser } }),
+                checked ? "لن يُكتب الاسم والصفة تحت هذه الصورة" : "يُكتب الاسم والصفة تحت التوقيع");
+        },
+    });
 
     const drop = (kind: "signature" | "stamp", idUser: string | null = null) => () =>
         run(`${kind}:${idUser || ""}`, "removeSignatureAsset",
@@ -356,6 +412,7 @@ export const SignatureSettingsModal = ({ opened, onClose, certificateInfo }: Pro
                                             busy={busy === "signature:"}
                                             onPick={pick("signature")}
                                             onRemove={drop("signature")}
+                                            nameOption={nameOption(null)}
                                         />
                                         <AssetCard
                                             title="الختم الرسمي"
@@ -443,6 +500,11 @@ export const SignatureSettingsModal = ({ opened, onClose, certificateInfo }: Pro
                                                                 <Button size="xs" variant="subtle" color="red" onClick={drop("signature", account.idUser)}>حذف</Button>
                                                             )}
                                                         </Group>
+                                                        {account.personalSignature && (
+                                                            <Box mt={4}>
+                                                                <NameInImageBox compact option={nameOption(account.idUser, `${NAME_IN_IMAGE_LABEL} — ${account.name || ""}`)} />
+                                                            </Box>
+                                                        )}
                                                     </td>
                                                 </tr>
                                             ))}
@@ -463,6 +525,7 @@ export const SignatureSettingsModal = ({ opened, onClose, certificateInfo }: Pro
                                         busy={busy === `signature:${me.idUser}`}
                                         onPick={pick("signature", me.idUser)}
                                         onRemove={drop("signature", me.idUser)}
+                                        nameOption={nameOption(me.idUser)}
                                     />
                                 </Box>
                             </Tabs.Panel>

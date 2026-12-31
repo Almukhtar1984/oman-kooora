@@ -90,6 +90,13 @@ const requireManager = (caller) => {
     if (!caller.canManage) throw fail("إدارة التوقيع والختم لمدير الحساب وحده", "SIGNATURE_MANAGE_FORBIDDEN");
 };
 
+/**
+ * الصفة التي تُكتب في المستند الموقّع: «الصفة في التوقيع» كما حفظها مدير التوقيع لهذا الحساب،
+ * وإلا صفته من دوره. واحدةٌ للخطاب والشهادة والاستمارة (2026-12-31): كان الخطاب يكتب صفة الدور
+ * («مدير النادي») والشهادة صفة التخويل («رئيس النادي»). grant: تخويله في نطاقه، أو null.
+ */
+const signingTitle = (caller, grant) => normalizeSignerTitle(grant?.signer_title) || caller.title;
+
 const requestMeta = (context) => ({
     ip: context?.req?.ip || null,
     userAgent: typeof context?.req?.get === "function" ? context.req.get("user-agent") : null,
@@ -154,7 +161,10 @@ const personalSignature = (scope, idUser) =>
 const signatureFor = async (scope, idUser) => (await personalSignature(scope, idUser)) || entityAsset(scope, "signature");
 
 const assetInfo = async (asset) => asset
-    ? { id: asset.id, kind: asset.kind, preview: await assetPreviewDataUrl(asset.file), updatedAt: asset.createdAt }
+    ? {
+        id: asset.id, kind: asset.kind, preview: await assetPreviewDataUrl(asset.file), updatedAt: asset.createdAt,
+        nameInImage: Boolean(asset.name_in_image),
+    }
     : null;
 
 const pinStatus = (row) => {
@@ -199,7 +209,9 @@ const settingsFor = async (caller) => {
             personalSignature: await assetInfo(mine),
         },
         // صورة الجهة: معاينتها لمدير الإعدادات، ولغيره «موجودة» فقط.
-        signature: caller.canManage ? await assetInfo(signature) : (signature ? { id: signature.id, kind: "signature" } : null),
+        signature: caller.canManage
+            ? await assetInfo(signature)
+            : (signature ? { id: signature.id, kind: "signature", nameInImage: Boolean(signature.name_in_image) } : null),
         stamp: caller.canManage ? await assetInfo(stamp) : (stamp ? { id: stamp.id, kind: "stamp" } : null),
         accounts: [],
         audit: [],
@@ -284,6 +296,7 @@ const letterFor = async (caller, message) => {
     const signature = await MessageSignature.findOne({ where: { id_message: message.id } });
     const valid = isSignatureValid(signature, message);
     const images = {};
+    let nameInImage = false;
     if (signature && valid) {
         // الصورة القديمة تبقى بعد الاستبدال (حذف ليّن): الخطاب بتوقيعه يوم وُقّع.
         const [sigAsset, stampAsset] = await Promise.all([
@@ -292,6 +305,8 @@ const letterFor = async (caller, message) => {
         ]);
         images.signature = sigAsset ? await assetDataUrl(sigAsset.file) : null;
         images.stamp = stampAsset ? await assetDataUrl(stampAsset.file) : null;
+        // الخيار من الصورة التي وُقّع بها، لا من الحالية (Helpers/signatureNameInImage.mjs).
+        nameInImage = Boolean(sigAsset?.name_in_image);
     }
 
     // اسم الحساب المرسل (messages.id_user_sender) — كما يعرضه sender_name في الرسالة.
@@ -303,6 +318,7 @@ const letterFor = async (caller, message) => {
 
     const letter = buildOfficialLetter({
         message, clubSender, teamSender, teamReceiver, clubReceiver, senderTeamClub, signature, valid, images, senderName,
+        nameInImage,
     });
 
     // أزرار التوقيع لجهة الإرسال وحدها.
@@ -397,7 +413,8 @@ export const prepareSignOnSend = async (context, { pin, withStamp = false } = {}
         if (!await verifyPin(pin, pinRow.pin_hash)) {
             throw await recordFailure(context, caller, pinRow, { action: "sign_failed", wrong: wrongPinMessage });
         }
-        return { caller, scope, sigAsset, stampAsset, pinRow, withStamp: stamping };
+        const title = signingTitle(caller, grantInScope(grant, scope) ? grant : null);
+        return { caller, scope, sigAsset, stampAsset, pinRow, withStamp: stamping, title };
     } catch (error) {
         return rethrow("prepareSignOnSend")(error);
     }
@@ -408,7 +425,7 @@ export const prepareSignOnSend = async (context, { pin, withStamp = false } = {}
  * كل صفٍّ يجب أن يكون من جهة الموقِّع نفسها.
  */
 export const applySignOnSend = async (context, signer, rows, transaction) => {
-    const { caller, scope, sigAsset, stampAsset, pinRow, withStamp } = signer;
+    const { caller, scope, sigAsset, stampAsset, pinRow, withStamp, title } = signer;
     for (const row of rows) {
         if (messageParty(row, { clubId: scope.id_club, teamId: scope.id_team }) !== "sender") {
             throw fail("التوقيع والختم لجهة إرسال الرسالة وحدها", "NOT_SENDER");
@@ -420,7 +437,7 @@ export const applySignOnSend = async (context, signer, rows, transaction) => {
             id_message: row.id,
             id_user: caller.user.id,
             signer_name: caller.name,
-            signer_title: caller.title,
+            signer_title: title || caller.title,
             id_signature_asset: sigAsset.id,
             id_stamp_asset: withStamp ? stampAsset.id : null,
             with_stamp: withStamp,
@@ -566,7 +583,7 @@ export const prepareCertificateSign = async (context, { pin } = {}) => {
             idUser: caller.user.id,
             name: caller.name,
             // الصفة كما اختارها مدير التوقيع لهذا الحساب، وإلا صفته من دوره.
-            title: normalizeSignerTitle(parts.grant?.signer_title) || caller.title,
+            title: signingTitle(caller, parts.grant),
             sigAsset: parts.sigAsset,
             stampAsset: parts.stampAsset,
             withStamp: parts.withStamp,
@@ -630,7 +647,7 @@ export const prepareDocumentSign = async (context, { pin } = {}) => {
             scope: parts.scope,
             idUser: caller.user.id,
             name: caller.name,
-            title: normalizeSignerTitle(parts.grant?.signer_title) || caller.title,
+            title: signingTitle(caller, parts.grant),
             sigAsset: parts.sigAsset,
             stampAsset: parts.stampAsset,
             withStamp: parts.withStamp,
@@ -682,7 +699,7 @@ export const resolvers = {
     },
 
     Mutation: {
-        uploadSignatureAsset: async (obj, { kind, file, idUser }, context) => {
+        uploadSignatureAsset: async (obj, { kind, file, idUser, nameInImage = false }, context) => {
             try {
                 const caller = await loadCaller(context);
                 const scope = requireScope(caller);
@@ -706,6 +723,8 @@ export const resolvers = {
                     await SignatureAsset.create({
                         kind, file: stored.file, id_club: scope.id_club, id_team: scope.id_team,
                         id_user: forUser, id_uploader: caller.user.id,
+                        // للتوقيع وحده: صورةٌ فيها اسم الموقّع وصفته. والصورة الجديدة مطفأة ما لم يُطلب.
+                        name_in_image: kind === "signature" && Boolean(nameInImage),
                     }, { transaction });
                     await audit(context, caller, {
                         action: "asset_uploaded", idTargetUser: forUser,
@@ -739,6 +758,38 @@ export const resolvers = {
                 return await settingsFor(caller);
             } catch (error) {
                 return rethrow("removeSignatureAsset")(error);
+            }
+        },
+
+        // «الصورة فيها الاسم والصفة، لا تكتبهما تحتها» على صورة التوقيع الحالية — بعد الرفع أيضاً
+        // (العميل، 2026-12-31). ويسري على ما وُقّع بها من قبل: المستند يحمل id_signature_asset.
+        setSignatureNameInImage: async (obj, { nameInImage, idUser }, context) => {
+            try {
+                const caller = await loadCaller(context);
+                const scope = requireScope(caller);
+                const forUser = idUser || null;
+                const self = forUser && String(forUser) === String(caller.user.id);
+                // كالحذف: المدير لصور الجهة وتوقيع كل حسابٍ فيها، وصاحب التوقيع لتوقيعه هو.
+                if (!caller.canManage && !self) {
+                    throw fail("إعدادات صور التوقيع لمدير الحساب وحده", "SIGNATURE_MANAGE_FORBIDDEN");
+                }
+                if (caller.canManage && forUser) await requireAccountInScope(scope, forUser);
+
+                const asset = forUser ? await personalSignature(scope, forUser) : await entityAsset(scope, "signature");
+                if (!asset) throw fail("ارفع صورة التوقيع أولاً", "SIGNATURE_IMAGE_MISSING");
+                const wanted = Boolean(nameInImage);
+                if (Boolean(asset.name_in_image) !== wanted) {
+                    await DB.transaction(async (transaction) => {
+                        await asset.update({ name_in_image: wanted }, { transaction });
+                        await audit(context, caller, {
+                            action: "asset_name_option", idTargetUser: forUser,
+                            detail: wanted ? "الصورة فيها الاسم والصفة — لا يُكتبان تحتها" : "يُكتب الاسم والصفة تحت التوقيع",
+                        }, { transaction });
+                    });
+                }
+                return await settingsFor(caller);
+            } catch (error) {
+                return rethrow("setSignatureNameInImage")(error);
             }
         },
 
@@ -854,7 +905,7 @@ export const resolvers = {
                             id_message: message.id,
                             id_user: caller.user.id,
                             signer_name: caller.name,
-                            signer_title: caller.title,
+                            signer_title: signingTitle(caller, grantInScope(grant, scope) ? grant : null),
                             id_signature_asset: sigAsset.id,
                             id_stamp_asset: withStamp ? stampAsset.id : null,
                             with_stamp: Boolean(withStamp),

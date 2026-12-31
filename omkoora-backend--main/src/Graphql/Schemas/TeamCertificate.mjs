@@ -115,5 +115,7 @@ export const typeDefs = gql`
         # data URL للفريق وناديه وحدهما، و@pii حزامٌ فوقه.
         signatureImage:  String @pii
         stampImage:      String @pii
+        # صورة التوقيع فيها الاسم والصفة: لا يُكتبان تحتها (2026-12-31).
+        signerInImage:   Boolean
     }
 `;

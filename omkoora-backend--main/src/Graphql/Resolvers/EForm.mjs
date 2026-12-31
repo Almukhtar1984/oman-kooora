@@ -21,6 +21,7 @@ import {
 import { flowParties, syncFlowForms } from "../../Helpers/eFormDocuments.mjs";
 import { requestTypeLabel, stageLabel } from "../../Helpers/requestFlow.mjs";
 import { assetDataUrl } from "../../Helpers/signatureVault.mjs";
+import { nameInImageOf } from "../../Helpers/signatureNameInImage.mjs";
 import { documentSignerState, prepareDocumentSign, recordDocumentSign } from "./Signature.mjs";
 
 const { Op } = sequelize;
@@ -215,6 +216,8 @@ export const resolvers = {
     EFormSlot: {
         signatureImage: (slot) => imageOf(slot._signature),
         stampImage: (slot) => imageOf(slot._stamp),
+        // صورة التوقيع فيها الاسم والصفة: لا يُكتبان تحتها (2026-12-31).
+        signerInImage: (slot) => nameInImageOf(slot._signature),
     },
 
     Mutation: {

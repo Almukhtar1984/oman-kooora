@@ -12,6 +12,7 @@ import * as MD from "../../Helpers/meetingDecisions.mjs";
 import { allocateSerial } from "../../Helpers/meetingCounter.mjs";
 import { richTextToPlain, sanitizeRichText } from "../../Helpers/safeHtml.mjs";
 import { assetDataUrl } from "../../Helpers/signatureVault.mjs";
+import { nameInImageOf } from "../../Helpers/signatureNameInImage.mjs";
 import {
     audit, callerName, listMeetings, meetingCaller, minutesOf, myInvitations, notifyOwner, notifyPeople, ownerOf, participantsFor, refuse,
     rethrow, scopeForList, typesById, viewable,
@@ -394,6 +395,8 @@ export const resolvers = {
         signatureImage: (signer) => frozenImage(signer.__signature?.id_signature_asset),
         stamped: (signer) => Boolean(signer.__signature?.id_stamp_asset),
         stampImage: (signer) => frozenImage(signer.__signature?.id_stamp_asset),
+        // صورة توقيعه فيها اسمه وصفته: لا يُكتبان تحتها (2026-12-31).
+        signerInImage: (signer) => nameInImageOf(signer.__signature?.id_signature_asset),
     },
 
     Mutation: {

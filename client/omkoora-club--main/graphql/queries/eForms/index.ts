@@ -92,6 +92,7 @@ export const EFormQuery = gql`
                 withStamp
                 signatureImage
                 stampImage
+                signerInImage
             }
         }
     }

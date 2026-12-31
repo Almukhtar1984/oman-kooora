@@ -15,7 +15,10 @@ export const typeDefs = gql`
 
     extend type Mutation {
         # kind: signature | stamp. idUser: توقيع حسابٍ بعينه (الختم للجهة وحدها).
-        uploadSignatureAsset(kind: String!, file: Upload!, idUser: ID): SignatureSettings @auth(requires: user)
+        # nameInImage: صورة التوقيع فيها الاسم والصفة — لا يُكتبان تحتها (للتوقيع وحده).
+        uploadSignatureAsset(kind: String!, file: Upload!, idUser: ID, nameInImage: Boolean): SignatureSettings @auth(requires: user)
+        # الخيار نفسه على صورة التوقيع الحالية، بعد الرفع — ويسري على ما وُقّع بها من قبل.
+        setSignatureNameInImage(nameInImage: Boolean!, idUser: ID): SignatureSettings @auth(requires: user)
         removeSignatureAsset(kind: String!, idUser: ID): SignatureSettings @auth(requires: user)
         # signerTitle: «الصفة في التوقيع» (رئيس النادي، أمين السر…) — تُرسل لتُحفظ، و"" يمحوها.
         setSignatureGrant(idUser: ID!, canSign: Boolean!, canStamp: Boolean!, signerTitle: String): SignatureSettings @auth(requires: user)
@@ -31,6 +34,8 @@ export const typeDefs = gql`
         # معاينة مصغّرة مخطّطة (JPEG data URL) — لا الصورة نفسها.
         preview:    String @pii
         updatedAt:  Date  @date(format: "yyyy-MM-dd HH:mm")
+        # صورة توقيعٍ فيها اسم الموقّع وصفته: لا يُكتبان تحتها في المستندات.
+        nameInImage: Boolean
     }
 
     type SignaturePinStatus {
@@ -106,6 +111,8 @@ export const typeDefs = gql`
         # data URL لطرفَي رسالةٍ موقّعة وحدهما (المحلِّل يقرّر)، و@pii حزامٌ فوقه.
         signatureImage:  String @pii
         stampImage:      String @pii
+        # صورة التوقيع الظاهرة فيها الاسم والصفة: لا يُكتبان تحتها (2026-12-31).
+        signerInImage:   Boolean
         # sender | receiver
         party:           String
         canSign:         Boolean

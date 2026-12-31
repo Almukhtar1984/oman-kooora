@@ -3,6 +3,7 @@ import {
     OfficialLetterQuery,
     RemoveSignatureAssetMutation,
     SetSignatureGrantMutation,
+    SetSignatureNameInImageMutation,
     SetSignaturePinMutation,
     SignatureSettingsQuery,
     SignMessageMutation,
@@ -17,4 +18,5 @@ export const useSignatureSettings = () => useLazyQuery(SignatureSettingsQuery, {
 export const useUploadSignatureAsset = () => useMutation(UploadSignatureAssetMutation);
 export const useRemoveSignatureAsset = () => useMutation(RemoveSignatureAssetMutation);
 export const useSetSignatureGrant = () => useMutation(SetSignatureGrantMutation);
+export const useSetSignatureNameInImage = () => useMutation(SetSignatureNameInImageMutation);
 export const useSetSignaturePin = () => useMutation(SetSignaturePinMutation);

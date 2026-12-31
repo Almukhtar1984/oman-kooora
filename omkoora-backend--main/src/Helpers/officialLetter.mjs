@@ -64,10 +64,11 @@ export const recipientOf = ({ clubSender, teamSender, teamReceiver, clubReceiver
  * @param {boolean} [input.valid]        التوقيع على النصّ الحالي نفسه
  * @param {object} [input.images]        {signature, stamp} — data URL، لطرفٍ مخوَّل وحده
  * @param {string} [input.senderName]    اسم الحساب المرسل إن عُرف
+ * @param {boolean} [input.nameInImage]  صورة التوقيع التي وُقّع بها فيها الاسم والصفة (2026-12-31)
  */
 export const buildOfficialLetter = ({
     message, clubSender = null, teamSender = null, teamReceiver = null, clubReceiver = null, senderTeamClub = null,
-    signature = null, valid = false, images = {}, senderName = null,
+    signature = null, valid = false, images = {}, senderName = null, nameInImage = false,
 } = {}) => {
     // ورق النادي: شعاره يميناً، وشعار الفريق الطرف — المرسل أو المستقبِل — يساراً.
     const club = clubSender || senderTeamClub || clubReceiver || null;
@@ -101,5 +102,7 @@ export const buildOfficialLetter = ({
         // الصورتان لا تخرجان إلا مع توقيعٍ صحيح على النصّ الحالي.
         signatureImage: shown ? (images.signature || null) : null,
         stampImage: shown && signature.with_stamp ? (images.stamp || null) : null,
+        // صورة التوقيع الظاهرة فيها الاسم والصفة: لا يُكتبان تحتها. وبلا صورةٍ يُكتبان دائماً.
+        signerInImage: Boolean(shown && images.signature && nameInImage),
     };
 };

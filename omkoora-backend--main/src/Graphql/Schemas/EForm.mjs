@@ -79,5 +79,7 @@ export const typeDefs = gql`
         # data URL — لأطراف الاستمارة وحدهم، كشهادة الانتساب.
         signatureImage: String
         stampImage:     String
+        # صورة التوقيع فيها الاسم والصفة: لا يُكتبان تحتها (2026-12-31).
+        signerInImage:  Boolean
     }
 `;

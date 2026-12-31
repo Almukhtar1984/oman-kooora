@@ -49,6 +49,7 @@ export const TeamCertificateQuery = gql`
             withStamp
             signatureImage
             stampImage
+            signerInImage
         }
     }
 `;

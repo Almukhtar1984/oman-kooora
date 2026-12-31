@@ -396,11 +396,18 @@ check("التوقيع صالح", await field("signatureValid", seen, team1()), t
 check("والفريق يأخذ الصورتين data URL", [String(await field("signatureImage", seen, team1())).startsWith("data:image/png;base64,"), String(await field("stampImage", seen, team1())).startsWith("data:image/png;base64,")], [true, true]);
 const clubView = await C.teamCertificate({}, { id: first.id }, director());
 check("وناديه كذلك", String(await field("signatureImage", clubView, director())).startsWith("data:image/png;base64,"), true);
+// «الصورة فيها الاسم والصفة» (2026-12-31): من صورة التوقيع التي وُقّعت بها، فيسري على ما صدر قبله.
+check("الخيار مطفأ: الاسم والصفة تحت التوقيع", await field("signerInImage", seen, team1()), false);
+T.assets.rows.find((a) => a.id === "asset-sig").name_in_image = true;
+check("وتشغيله بعد الصدور يسري على الشهادة", [await field("signerInImage", seen, team1()), await field("signerInImage", clubView, director())], [true, true]);
+T.assets.rows.find((a) => a.id === "asset-sig").name_in_image = false;
 check("وفريقٌ آخر لا يقرؤها أصلاً", await codeOf(() => C.teamCertificate({}, { id: first.id }, team2())), "CERTIFICATE_NOT_FOUND");
 check("ولا نادٍ آخر", await codeOf(() => C.teamCertificate({}, { id: first.id }, otherClub())), "CERTIFICATE_NOT_FOUND");
 first.club_name = "عُدّل في القاعدة";
 seen = await C.teamCertificate({}, { id: first.id }, team1());
-check("وشهادةٌ عُدّل صفّها بعد توقيعها لا يظهر عليها التوقيع", [await field("signatureValid", seen, team1()), await field("signatureImage", seen, team1())], [false, null]);
+T.assets.rows.find((a) => a.id === "asset-sig").name_in_image = true;
+check("وشهادةٌ عُدّل صفّها بعد توقيعها لا يظهر عليها التوقيع — ولا الخيار", [await field("signatureValid", seen, team1()), await field("signatureImage", seen, team1()), await field("signerInImage", seen, team1())], [false, null, false]);
+T.assets.rows.find((a) => a.id === "asset-sig").name_in_image = false;
 first.club_name = "نادي الاختبار الرياضي";
 
 // ── الإلغاء ──
